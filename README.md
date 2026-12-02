@@ -24,8 +24,9 @@ This one is from a real scope:
 
 **On the scope**
 
-- **Protocol decoding** from the capture memory: UART / RS485, DMX512 and RDM, and six more protocols (among
-  them I2C, SPI, CAN, WS2812 and infrared remote codes). Decoded bytes are drawn under the waveform.
+- **Protocol decoding** from the capture memory, in eight modes: DMX512 with RDM, UART / RS485, LIN, I2C, SPI,
+  CAN, WS2812 and NEC infrared codes. Decoded bytes are drawn under the waveform, or shown as packets.
+  [How decoding works, the settings and each protocol](docs/DECODING.md).
 - **Packet hunt**: the scope arms, captures, decodes and repeats until a packet matches what you asked for.
   A packet log keeps what went by.
 - **Analysis modes**: measurements over the whole record, math, FFT, a mask test, and a pulse test that finds
@@ -126,6 +127,8 @@ You need OWON's own `Scope.upp` for V2.5.1 and a web browser. The steps, the ris
 
 ## Building it yourself, and using the tools
 
+- [docs/DECODING.md](docs/DECODING.md): how decoding works on the scope, its settings, the hunt, and what
+  each of the eight protocols needs.
 - [docs/SETUP.md](docs/SETUP.md): from a fresh checkout to a built package, tests, the emulator and the app.
 - [docs/TOOLS.md](docs/TOOLS.md): what each tool is for and how to start it.
 - [docs/CONTINUING.md](docs/CONTINUING.md): how the patch is put together, what has been found out about the
