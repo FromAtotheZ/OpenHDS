@@ -30,7 +30,9 @@ From the `desktop` folder:
     .venv\Scripts\python -m scopeapp              the scope on USB
 
 Other choices: `--sim offline` (no scope there), `--sim stock` (original firmware), `--sim safe`
-(patched firmware in its safe mode), `--session FILE` (open a saved session at the start),
+(patched firmware in its safe mode), `--sim uart`, `--sim lin`, `--sim i2c`, `--sim spi`,
+`--sim can`, `--sim ws2812`, `--sim nec` (a made-up signal of that protocol on the inputs, and the
+decoder set to it), `--session FILE` (open a saved session at the start),
 `--compact` (start in the small window), `--keep N` (how many recordings the history holds; 2000
 if not given).
 
@@ -64,6 +66,18 @@ To be certain that a run cannot reach a real scope, set the environment variable
 - **Capture loop.** Takes one recording after another from the scope's memory, both channels at
   once, each stamped with the time. It keeps the newest 2000; you can step through them, pin the
   ones to keep, and give them names.
+- **Moving about on the waveform.** The wheel zooms in time, a double click shows the whole
+  recording again. Drag with the left mouse button to move the window: what is under the cursor
+  stays under it (up and down does nothing). At the start or end of a recording the window stops;
+  keep dragging a quarter of the plot's width further and the recording before or after it comes
+  on, at the edge that adjoins, so a long drag scrolls on through the history. With the whole
+  recording on show every quarter of the width is one recording. The History bar follows, and at
+  the oldest and the newest recording nothing more happens. Left / Right move the window by a tenth
+  of itself, Page Up / Page Down step to the recording before / after (click the plot first).
+  While the loop runs, a drag holds the recording you took hold of, as a step back does: the loop
+  goes on and the plot stays. Drag on past the end of the newest recording, or pick the newest one
+  in the History bar, to follow the loop again. The live trace can be moved the same way when it
+  is zoomed in; it has no recording before or after it.
 - **Window length.** The scope records 8000 samples whatever the timebase, so a longer recording
   means fewer samples for each bit. The Window section at the top of the settings offers three,
   each with what it costs (the figures are the measured ones of `analysis/low_rate_decode.md`):
@@ -109,6 +123,29 @@ To be certain that a run cannot reach a real scope, set the environment variable
   and listed as packets in a table with a filter. Click a packet to jump to it on the waveform, or
   click the waveform to find the packet. Two senders with different signal levels in one recording
   (a controller and a fixture) are each read with their own levels.
+- **Other protocols.** *Mode* in the Decoder section chooses what a recording is read as. Besides
+  DMX / RDM there are the seven other protocols the scope's own decoder has, read by the same rules
+  (see [DECODING.md](../docs/DECODING.md)):
+
+  | Mode | Wiring | Settings | What is listed |
+  |---|---|---|---|
+  | UART | one wire, or A − B on an RS-485 pair | baud (Auto, 9600 to 1,000,000), format (8N1 8N2 8E1 8O1 7E1 7O1), polarity | bytes, as text where they are text; framing and parity errors; a break. A pause of two character times ends a packet |
+  | LIN | one wire | baud, polarity | break, identifier with its parity, data, checksum (classic or enhanced) |
+  | I2C | clock and data on the two channels, either way round | which channel is the clock | start, repeated start, stop; address, read or write; every byte with ACK or NACK |
+  | SPI | clock and MOSI on the two channels | which channel is the clock | the bytes of each frame (mode 0); a pause in the clock starts a new frame; a partial byte |
+  | CAN | the bus as one logic signal, or CAN high − CAN low as A − B | bit rate, polarity | identifier (11 or 29 bit), remote request, length, data; CRC, acknowledge, stuff error |
+  | WS2812 | the data line | polarity | the colour of every LED; a reset gap starts a new frame |
+  | NEC IR | the output of an infrared receiver | polarity | address, command and its check byte; repeat codes |
+
+  Their packets are in the Packets table and as boxes under the waveform like those of DMX, with the
+  byte or field that is wrong in red: a framing or parity error, a NACK, a wrong CRC or checksum, a
+  stuff error, a partial byte. A baud or bit rate on Auto is measured from the recording and shown
+  under the setting. Polarity Auto tries the other way round when the first reading makes no sense.
+  A recording too coarse for the protocol is not guessed at: the table says what is missing (UART,
+  LIN and CAN need 2.5 samples per bit; WS2812 needs 5 MSa/s, so 100 µs/div or faster; an infrared
+  code needs a recording of 68 ms, so 10 ms/div). The hunt, the session log and the exports take
+  these packets as they take DMX ones. The DMX tab, the RDM tab and the Statistics are for DMX and
+  RDM alone: under another mode they say so and take nothing in, and no limit is judged.
 - **Measurements.** For each packet: break and mark-after-break length, gap between slots, bit
   rate, the delay before an RDM reply, and the high and low voltages. With both wires connected
   also the difference A minus B and the common-mode voltage. Values outside the limits are marked.
@@ -307,8 +344,12 @@ app does not ask it again until you press "Look again now".
   tab then says "reply not in window" or "reply cut off"; it does not guess.
 - The device list is passive: a device that never answers while a recording is being taken is not
   on it.
-- It reads DMX512 and RDM at 250000 baud only. The other choices in the Decoder section are not
-  there yet.
+- DMX512 and RDM are read at 250000 baud only. The seven other protocols have been tried on
+  computed signals alone - for I2C, SPI, CAN, WS2812 and NEC the ones the firmware's own tests
+  use, on which the app and the scope's decoder list the same events - and never on a real bus:
+  take them as untried until you have seen them work. For them there are no timing or voltage limits, no statistics, and no decoder for
+  recordings under 2.5 samples per bit. SPI is mode 0 with no chip select; CAN is classic CAN, not
+  CAN FD; an infrared code is NEC only.
 - The limits come from published summaries of the DMX and RDM standards, not from the standards
   themselves.
 - The trigger is the scope's edge trigger. The hunt does not make the scope trigger on a packet;
@@ -365,6 +406,11 @@ scope and a temporary folder as its drive (and its failures: no drive, a copy th
 wrong, a package the bootloader rejects, a scope that does not come back). The decoding and the
 measurements were also checked against recordings of a real RDM bus (not published) and recordings
 of the scope's own DMX test signal.
+
+The other protocols (UART, LIN, I2C, SPI, CAN, WS2812, NEC) were run on the simulated scope with
+computed signals only (`--sim uart` and so on: a good recording and one with a fault for each),
+and against the firmware's decoder built for the PC on the same signals. No real UART, LIN, I2C,
+SPI, CAN, LED strip or remote control was ever connected.
 
 For the longer windows the simulator plays, at 1 ms/div and slower: two made-up 32 ms recordings
 (a 512-slot frame; a 150-slot universe with RDM between its frames), the scope's own DMX test

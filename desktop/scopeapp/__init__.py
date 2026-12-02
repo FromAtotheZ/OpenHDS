@@ -24,6 +24,7 @@ Layout of the package (each module has one job):
   history     the last N captures, pin and label
   session     save and reopen a session file (.npz with JSON metadata)
   decoding    scopedecode on a capture: which signal, which polarity
+  protocols   the same, with rows and boxes, for the other protocols: UART, LIN, I2C, SPI, CAN, WS2812, NEC
   analysis    decode, measurements, rows and boxes of one capture in one go
   analyser    the same in a thread of its own, for the captures of the loop
   rdm         names for RDM parameters, responses and NACK reasons
@@ -70,6 +71,8 @@ Layout of the package (each module has one job):
   simbench    the simulated scope the app runs against: replays recorded captures of a DMX / RDM bus;
               its multimeter measures made-up values that move
   synth       made-up bus records (faults on demand) for the simulator and the tests
+  synthproto  made-up logic signals of the other protocols, for the same
+  simproto    the simulated scope with one of the other protocols on its inputs (`--sim i2c`, ...)
   simscreen   what the simulated scope shows on its own screen
   simdrive    its drive (a folder) and bootloader, for the firmware update
 

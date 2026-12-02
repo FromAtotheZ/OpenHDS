@@ -51,15 +51,45 @@ The caller knows two things this package cannot find out:
 
 The decoders are those of experiments/low_rate/lowrate.py, ported unchanged; the tests compare
 every event with that file on its device captures.
+
+The other protocols the scope's firmware decodes (fw/proto.c, fw/decoder.c) are here as well, each
+with a function of its own that returns ProtoPackets - a Packet (bytes, a flag and a span per byte,
+complete or not) with `protocol`, `title`, `summary`, `errors`, `fields` and `details` on top:
+
+    decode_uart(samples, sample_rate, baud=None, fmt="8N1", inverted=False)     RS-232 / RS-485 bytes
+    decode_lin(samples, sample_rate, baud=None, inverted=False)                 LIN frames
+    decode_i2c(scl, sda, sample_rate)                                           I2C transfers
+    decode_spi(clock, data, sample_rate)                                        SPI mode 0 frames
+    decode_can(samples, sample_rate, bit_rate=None, inverted=False)             CAN frames, 11 and 29 bit
+    decode_ws2812(samples, sample_rate, inverted=False)                         WS2812 colour bytes
+    decode_nec(samples, sample_rate, inverted=False)                            NEC infrared codes
+    decode_protocol(name, samples, sample_rate, second=None, **options)         any of them, by name
+
+A bit rate of None is measured from the record. They raise the same errors as decode(), and
+NoBitRate when a bit rate cannot be measured; a sample rate too low for the protocol is an
+UnsupportedRate, never a guess. What each one reads and how is in its module (`uart`, `i2c`,
+`spi`, `can`, `ws2812`, `nec`; `logic` for levels and bit time, `protocol` for the packet). They
+were tried on computed signals only - the ones the firmware's host tests use - not on a real bus.
 """
-from . import core, decoders, levels, packets, senders
-from .core import BIT_RATE, RATE_TOLERANCE, BadSamples, DecodeError, NoLevels, UnsupportedRate, decoder_for
+from . import can, core, decoders, i2c, levels, logic, nec, packets, protocol, senders, spi, uart, ws2812
+from .can import decode_can
+from .core import BIT_RATE, RATE_TOLERANCE, BadSamples, DecodeError, NoBitRate, NoLevels, UnsupportedRate, decoder_for
+from .i2c import decode_i2c
+from .nec import decode_nec
 from .packets import ByteFlag, Packet, PacketKind, RdmHeader
+from .protocol import ProtoPacket, Span
 from .senders import bursts, decode_senders, doubtful, good_bytes
+from .spi import decode_spi
+from .uart import FORMATS as UART_FORMATS
+from .uart import decode_lin, decode_uart
+from .ws2812 import decode_ws2812
 
 __all__ = ["decode", "decode_senders", "decoder_for", "good_bytes", "doubtful", "bursts", "Packet", "PacketKind",
            "ByteFlag", "RdmHeader", "DecodeError", "UnsupportedRate", "NoLevels", "BadSamples", "BIT_RATE",
-           "TAIL_SAMPLES", "core", "decoders", "levels", "packets", "senders"]
+           "TAIL_SAMPLES", "core", "decoders", "levels", "packets", "senders",
+           "decode_uart", "decode_lin", "decode_i2c", "decode_spi", "decode_can", "decode_ws2812", "decode_nec",
+           "decode_protocol", "PROTOCOL_NAMES", "TWO_WIRE", "UART_FORMATS", "ProtoPacket", "Span", "NoBitRate",
+           "logic", "protocol", "uart", "i2c", "spi", "can", "ws2812", "nec"]
 
 TAIL_SAMPLES = 32           # samples the experiment cut from the end of a two-channel record (see above)
 
@@ -76,3 +106,25 @@ def decode(samples, sample_rate, inverted=False):
     Raises UnsupportedRate, BadSamples or NoLevels instead of decoding what it cannot decode."""
     name, spb = decoder_for(sample_rate)
     return core.decode_codes(core.as_codes(samples, inverted), name, spb, sample_rate)
+
+
+PROTOCOL_NAMES = ("uart", "lin", "i2c", "spi", "can", "ws2812", "nec")     # what decode_protocol takes
+TWO_WIRE = ("i2c", "spi")                   # ... and which of them read two wires: clock, then data
+_ONE_WIRE = {"uart": decode_uart, "lin": decode_lin, "can": decode_can, "ws2812": decode_ws2812, "nec": decode_nec}
+
+
+def decode_protocol(name, samples, sample_rate, second=None, **options):
+    """The packets of one record read as protocol `name` (one of PROTOCOL_NAMES): a list of ProtoPacket.
+
+    samples   the signal - for I2C and SPI the clock wire
+    second    for I2C and SPI the data wire (SDA, MOSI); not taken by the others
+    options   what the protocol's own function takes (baud, fmt, bit_rate, inverted, differential)"""
+    if name in TWO_WIRE:
+        if second is None:
+            raise ValueError(f"{name} reads two wires: the clock as samples, the data as second")
+        return (decode_i2c if name == "i2c" else decode_spi)(samples, second, sample_rate, **options)
+    if name not in _ONE_WIRE:
+        raise ValueError(f"no decoder for {name!r}: one of {', '.join(PROTOCOL_NAMES)}")
+    if second is not None:
+        raise ValueError(f"{name} reads one wire")
+    return _ONE_WIRE[name](samples, sample_rate, **options)

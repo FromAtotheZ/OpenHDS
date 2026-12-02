@@ -11,12 +11,16 @@ what the scope is at (`set_window`, told by the Bench) and a click only reports 
 other control.
 
 Decoder and Hunt are settings of this program, not of the scope: changing them sends nothing.
+The Decoder section's Mode is the protocol a capture is read as; the rows under it are the ones
+that protocol has (scopeapp.protocols.uses): the signal or which channel is the clock, the bit
+rate, the frame format, the polarity. For DMX / RDM the bit rate and the format are fixed.
 """
+import dataclasses
 import time
 
 from PySide6 import QtCore, QtWidgets
 
-from .. import decoding, theme, units, window
+from .. import decoding, protocols, theme, units, window
 from ..scopestate import PROBES, show
 from ..widgets.basic import Check, Toggle, hbox, label, vbox
 from ..widgets.controls import Dropdown, Segmented, Stepper
@@ -29,6 +33,7 @@ NOTE_SECONDS = 6.0                  # how long "read back ... in 36 ms" stays un
 
 class SettingsPanel(QtWidgets.QFrame):
     decoderChanged = QtCore.Signal()
+    protocolShown = QtCore.Signal(str)          # the decoder's protocol (a key of protocols.NAMES), when it is another
     huntChanged = QtCore.Signal()
     windowChosen = QtCore.Signal(str)           # the key of a scopeapp.window.Window
 
@@ -170,24 +175,30 @@ class SettingsPanel(QtWidgets.QFrame):
 
     def _decoder(self):
         section = self._section("decoder", "Decoder")
-        self.mode = Dropdown([("dmx", "DMX / RDM")], "Decoder mode")
-        self.mode.set_value("dmx")
+        self.decoder_rows = {}                  # the rows a protocol may or may not have, by the setting they hold
+        self._protocol_shown = None
+        self.mode = Dropdown(list(protocols.PROTOCOLS), "Decoder mode")
+        self.mode.chosen.connect(lambda value: self._decoder_set("protocol", value))
         section.add_row("Mode", self.mode)
         self.signal = Dropdown([(s, decoding.SIGNAL_NAMES[s]) for s in decoding.SIGNALS], "Decoder signal")
         self.signal.chosen.connect(lambda value: self._decoder_set("signal", value))
-        section.add_row("Signal", self.signal)
+        self.decoder_rows["signal"] = section.add_row("Signal", self.signal)
+        self.clock = Dropdown(list(protocols.CLOCKS), "Which channel is the clock and which the data")
+        self.clock.chosen.connect(lambda value: self._decoder_set("clock", value))
+        self.decoder_rows["clock"] = section.add_row("Wires", self.clock)
         self.decoder_note = section.add_note()
         self.baud = Dropdown([("250000", "250000")], "Baud rate")
-        self.baud.set_value("250000")
-        section.add_row("Baud", self.baud)
+        self.baud.chosen.connect(lambda value: self._decoder_set("baud", value))
+        self.decoder_rows["baud"] = section.add_row("Baud", self.baud)
         self.format = Dropdown([("8N2", "8N2")], "Frame format")
-        self.format.set_value("8N2")
-        section.add_row("Format", self.format)
+        self.format.chosen.connect(lambda value: self._decoder_set("format", value))
+        self.decoder_rows["format"] = section.add_row("Format", self.format)
         self.polarity = Segmented([("auto", "Auto"), ("normal", "Normal"), ("inverted", "Inverted")], px=12.5, tip="Polarity")
         self.polarity.chosen.connect(lambda value: self._decoder_set("polarity", value))
-        section.add_row("Polarity", self.polarity)
-        for drop in (self.mode, self.baud, self.format):
-            drop.setToolTip(drop.toolTip() + ": decoded on this PC; DMX512 / RDM at 250000 baud, 8N2 is what it reads")
+        self.decoder_rows["polarity"] = section.add_row("Polarity", self.polarity)
+        self.mode.setToolTip("Decoder mode: what a capture is read as. It is decoded on this PC; nothing is sent to the scope")
+        self.baud.setToolTip("Baud rate: bits per second. DMX512 / RDM is always 250000; Auto measures it from the capture")
+        self.format.setToolTip("Frame format: data bits, parity, stop bits. DMX512 / RDM is always 8N2")
 
     def _hunt(self):
         section = self._section("hunt", "Hunt")
@@ -338,16 +349,47 @@ class SettingsPanel(QtWidgets.QFrame):
     # ---- decoder and hunt (this program's own settings) ----
 
     def _decoder_set(self, key, value):
+        if key in ("baud", "format") and self.decoder.protocol == "dmx":
+            return                              # fixed for DMX / RDM: the one entry of the list stands for it
         setattr(self.decoder, key, value)
         self.refresh_decoder()
         self.decoderChanged.emit()
 
+    def set_decoder(self, settings):
+        """Take over a whole set of decoder settings (a decoding.DecoderSettings), as if chosen here."""
+        for f in dataclasses.fields(settings):
+            setattr(self.decoder, f.name, getattr(settings, f.name))
+        self.refresh_decoder()
+        self.decoderChanged.emit()
+
+    @staticmethod
+    def _offer(drop, options, value):
+        """Give a list its entries and show the one that is set."""
+        drop.set_options(options)
+        drop.setText("")                        # so that the same value under a new list is written out again
+        drop.set_value(value)
+
     def refresh_decoder(self, note="", note_bad=False):
-        self.signal.set_value(self.decoder.signal)
-        self.polarity.set_value(self.decoder.polarity)
+        d = self.decoder
+        has = protocols.uses(d.protocol)
+        dmx = d.protocol == "dmx"
+        self.mode.set_value(d.protocol)
+        for key, row in self.decoder_rows.items():
+            row.setVisible(key in has or (dmx and key in ("baud", "format")))
+        if dmx:
+            self._offer(self.baud, [("250000", "250000")], "250000")
+            self._offer(self.format, [("8N2", "8N2")], "8N2")
+        else:
+            self._offer(self.baud, [(b, protocols.baud_text(b)) for b in protocols.BAUDS], d.baud)
+            self._offer(self.format, [(f, f) for f in protocols.FORMATS], d.format)
+        self.signal.set_value(d.signal)
+        self.clock.set_value(d.clock)
+        self.polarity.set_value(d.polarity)
         self.decoder_note.set(note, "bad" if note_bad else None)
-        short = {"A-B": "A − B", "A": "A", "B": "B"}[self.decoder.signal]
-        self.sections["decoder"].set_summary(f"DMX / RDM · {short} · 250000")
+        self.sections["decoder"].set_summary(protocols.summary(d))
+        if d.protocol != self._protocol_shown:
+            self._protocol_shown = d.protocol
+            self.protocolShown.emit(d.protocol)
 
     def _hunt_set(self, key, value):
         if key == "any_error":

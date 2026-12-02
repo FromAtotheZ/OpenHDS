@@ -3,7 +3,7 @@ mockups. It only arranges the parts; scopeapp.bench fills them and reacts to the
 """
 from PySide6 import QtCore, QtWidgets
 
-from .. import theme
+from .. import protocols, theme
 from ..widgets.basic import Dot, button, frame, hbox, label, vbox
 from .chrome import StatusLine, Toolbar
 from .historybar import HistoryBar
@@ -98,6 +98,8 @@ class BenchView(QtWidgets.QWidget):
         column.addWidget(self.results)
         middle.addWidget(main, 1)
         self.settings = SettingsPanel(state, decoder, hunt_settings)
+        self.settings.protocolShown.connect(self._protocol_shown)
+        self._protocol_shown(decoder.protocol)
         middle.addWidget(self.settings)
         outer.addLayout(middle, 1)
         self.status = StatusLine()
@@ -105,6 +107,10 @@ class BenchView(QtWidgets.QWidget):
         self.notice = OfflineNotice(self.plot.frame)
         self.notice.hide()
         self.plot.frame.installEventFilter(self)
+
+    def _protocol_shown(self, protocol):
+        """The decoder's protocol: the pages that are for DMX and RDM alone say so under another one."""
+        self.results.set_protocol("" if protocol == "dmx" else protocols.NAMES[protocol])
 
     def eventFilter(self, watched, event):
         if watched is self.plot.frame and event.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):

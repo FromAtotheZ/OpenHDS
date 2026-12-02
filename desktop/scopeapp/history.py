@@ -1,8 +1,8 @@
 """The history buffer: the last N captures of a session, with pin and label.
 
 A pinned capture is never dropped; of the others only the newest `limit` are kept. `current` is
-the capture on show: it follows the newest one until the user steps back (`following` False), and
-then stays where it was put.
+the capture on show: it follows the newest one until the user steps back or takes hold of it
+(`following` False), and then stays where it was put.
 
 No Qt: `listeners` are called with no arguments after every change.
 """
@@ -101,6 +101,15 @@ class History:
             return False
         self.current = capture
         self.following = capture is self.latest
+        self._changed()
+        return True
+
+    def hold(self):
+        """Stay on the capture on show while newer ones come in, as after a step back. False when
+        nothing is on show or it is held already."""
+        if self.current is None or not self.following:
+            return False
+        self.following = False
         self._changed()
         return True
 

@@ -16,12 +16,17 @@ class PacketKind(enum.Enum):
     RDM = "RDM"                 # break, start code 0xCC
     OTHER = "other"             # break, any other start code
     NO_BREAK = "no break"       # bytes with no break in front: there is no start code to go by
+    PROTOCOL = "protocol"       # a packet of another protocol (protocol.ProtoPacket says which and what)
 
 
 class ByteFlag(enum.Enum):
     OK = "ok"
     UNCERTAIN = "uncertain"     # decided on weak evidence (the decoders' W): usually right, not to be relied on
     FRAMING_ERROR = "framing error"     # a stop bit was not mark; the value is what the data bits read
+    # ---- the other protocols (scopedecode.protocol) ----
+    PARITY_ERROR = "parity error"       # UART: the parity bit does not fit the data bits
+    NACK = "not acknowledged"           # I2C: the ninth clock found SDA high (the end of a read, or nobody there)
+    PARTIAL = "partial byte"            # SPI: the clock stopped inside the byte; the value is the bits that came
 
 
 RDM_COMMANDS = {0x10: "DISC", 0x11: "DISC_RESP", 0x20: "GET", 0x21: "GET_RESP", 0x30: "SET", 0x31: "SET_RESP"}

@@ -29,6 +29,9 @@ def math_scale(difference_volts):
 
 class PlotBlock(QtWidgets.QWidget):
     packetPicked = QtCore.Signal(int)
+    panStarted = QtCore.Signal()                # a drag took hold of the waveform
+    edgePulled = QtCore.Signal(int)             # ... and went on past the start (-1) or the end (+1) of the record
+    stepAsked = QtCore.Signal(int)              # Page Up (-1) / Page Down (+1) on the waveform
 
     def __init__(self, with_lane=True, compact=False, parent=None):
         super().__init__(parent)
@@ -61,6 +64,9 @@ class PlotBlock(QtWidgets.QWidget):
         self._math_scale = None
         self.plot.viewChanged.connect(self._view_changed)
         self.plot.clicked.connect(self._plot_clicked)
+        self.plot.dragStarted.connect(self.panStarted)
+        self.plot.edgePulled.connect(self.edgePulled)
+        self.plot.stepAsked.connect(self.stepAsked)
         self.lane.packetPicked.connect(self.packetPicked)
         self.overview.packetPicked.connect(self.packetPicked)
         self.overview.windowMoved.connect(self._centre_on)
@@ -79,6 +85,7 @@ class PlotBlock(QtWidgets.QWidget):
         self.mode = "empty"
         self._capture = self._decoded = None
         self._strips(False)
+        self.plot.set_pannable(False)
         self.plot.blank()
         self.plot.set_total(1.0)
         self.axis.set_on(False)
@@ -89,6 +96,7 @@ class PlotBlock(QtWidgets.QWidget):
         self.mode = "live"
         self._capture = self._decoded = None
         self._strips(False)
+        self.plot.set_pannable(True)
         head = frame.head
         total = 12 * head.timebase
         self.plot.set_total(total, keep_view=True)
@@ -143,6 +151,7 @@ class PlotBlock(QtWidgets.QWidget):
         self._capture, self._decoded = capture, decoded
         self._sample_rate = capture.sample_rate
         self._strips(True)
+        self.plot.set_pannable(True)
         self.axis.set_on(True)
         self.plot.set_total(capture.duration, keep_view=not new)
         n = capture.valid
@@ -225,6 +234,11 @@ class PlotBlock(QtWidgets.QWidget):
 
     def set_view(self, t0, t1):
         self.plot.set_view(t0, t1)
+
+    def land(self, direction):
+        """After edgePulled: the capture before (-1) or after (+1) is on show; the window goes to
+        the edge that adjoins the one it came from, and the drag goes on."""
+        self.plot.land(direction)
 
     def show_packet(self, start, end, margin=0.06):
         """Bring the samples start..end into view with a little room around them."""

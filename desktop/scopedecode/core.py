@@ -30,6 +30,10 @@ class BadSamples(DecodeError):
     """Not a one-dimensional row of signed 8-bit codes."""
 
 
+class NoBitRate(DecodeError):
+    """No bit time could be measured from the record (too few edges): the bit rate must be given."""
+
+
 def decoder_for(sample_rate):
     """(name, samples per bit) of the decoder that takes this sample rate: ("mid1", 1), ("amp2", 2)
     or ("reference", n) with n a whole number from 4 up. UnsupportedRate for every other rate."""

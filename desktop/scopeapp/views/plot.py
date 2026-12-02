@@ -1,8 +1,10 @@
 """The waveform plot and the three strips that share its time axis.
 
     ScopePlot       the traces on a 12 x 8 division screen (pyqtgraph): CH1, CH2 and A - B in
-                    divisions, the trigger level and position, zoom and pan in time only
-    OverviewStrip   the whole capture with one box per packet and the window the plot shows
+                    divisions, the trigger level and position, zoom and pan in time only. A
+                    drag with the left button moves the window with the mouse; one that goes on
+                    past an end of the record asks for the capture before or after it
+    OverviewStrip  the whole capture with one box per packet and the window the plot shows
     ByteLane        the decoded bytes and fields under the waveform, at their sample positions
     TimeAxis        five time labels under it
 
@@ -45,12 +47,32 @@ def _tag(painter, text, colour, x=None, y=None, side="left", font=None):
     painter.drawText(rect, QtCore.Qt.AlignCenter, text)
 
 
+EDGE_PULL = 0.25                    # a drag steps to the next capture this share of the plot's width past the edge
+KEY_PAN = 0.1                       # an arrow key moves the window by this share of itself
+
+
+class _TimeBox(pg.ViewBox):
+    """The plot's view box. A drag with the left button is the plot's own (ScopePlot._dragged);
+    the other buttons and the wheel stay pyqtgraph's."""
+    dragged = None
+
+    def mouseDragEvent(self, ev, axis=None):
+        if ev.button() == QtCore.Qt.LeftButton and self.dragged is not None:
+            ev.accept()
+            self.dragged(ev)
+        else:
+            super().mouseDragEvent(ev, axis=axis)
+
+
 class ScopePlot(pg.PlotWidget):
     viewChanged = QtCore.Signal(float, float)           # the time range on show
     clicked = QtCore.Signal(float)                      # a click (not a drag) at this time
+    dragStarted = QtCore.Signal()                       # the left button took hold of the picture
+    edgePulled = QtCore.Signal(int)                     # a drag went on past the start (-1) or the end (+1)
+    stepAsked = QtCore.Signal(int)                      # Page Up (-1) / Page Down (+1): the capture before / after
 
     def __init__(self, parent=None):
-        super().__init__(parent=parent, background=theme.PLOT)
+        super().__init__(parent=parent, background=theme.PLOT, viewBox=_TimeBox())
         self.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.setMinimumHeight(160)
         item = self.getPlotItem()
@@ -65,8 +87,13 @@ class ScopePlot(pg.PlotWidget):
         self.box.setDefaultPadding(0.0)
         self.box.disableAutoRange()
         self.box.setYRange(-4, 4, padding=0)
+        self.box.dragged = self._dragged
         self.total = 1.0
-        self._tags = []                 # (text, colour, side, value): value is divisions (left / right) or seconds (top)
+        self._pannable = False
+        self._drag = None               # during a drag: [mouse x, start of the window, its length] where it took hold
+        self._pulled = False            # past the edge by EDGE_PULL, and said so
+        self._landing = None            # while edgePulled is out: (mouse x, length of the window)
+        self._tags = []               # (text, colour, side, value): value is divisions (left / right) or seconds (top)
         self._tag_font = theme.mono_font(10, 600)
         self.level = pg.InfiniteLine(angle=0, movable=False)
         pen = QtGui.QPen(QtGui.QColor(248, 124, 32, 140), 1, QtCore.Qt.CustomDashLine)
@@ -166,6 +193,95 @@ class ScopePlot(pg.PlotWidget):
     def wheelEvent(self, event):
         super().wheelEvent(event)
         self.box.setYRange(-4, 4, padding=0)
+
+    # ---- moving it by hand ----
+
+    def set_pannable(self, on):
+        """Is there a picture to take hold of? The cursor says so: an open hand."""
+        on = bool(on)
+        if on != self._pannable:
+            self._pannable = on
+            self._show_cursor()
+
+    def _show_cursor(self):
+        if self._drag is not None:
+            self.viewport().setCursor(QtCore.Qt.ClosedHandCursor)
+        elif self._pannable:
+            self.viewport().setCursor(QtCore.Qt.OpenHandCursor)
+        else:
+            self.viewport().unsetCursor()
+
+    def _window_at(self, start, length):
+        """Show `length` seconds from `start`, kept inside the record. Returns the start it got."""
+        length = min(length, self.total)
+        start = min(max(start, 0.0), self.total - length)
+        self.box.setXRange(start, start + length, padding=0)
+        return start
+
+    def _dragged(self, ev):
+        """A step of a drag with the left button: the window goes with the mouse, so that what was
+        under the cursor stays there; up and down does nothing. At an end of the record the window
+        stops, and once the mouse is EDGE_PULL of the plot's width further out, edgePulled goes
+        out - one time, until the mouse comes back inside that or somebody lands another capture."""
+        x = ev.scenePos().x()
+        t0, t1 = self.view()
+        length = t1 - t0
+        if ev.isStart():
+            self._drag = [ev.buttonDownScenePos().x(), t0, length]
+            self._pulled = False
+            self._show_cursor()
+            self.dragStarted.emit()
+        if self._drag is None:
+            return
+        pixels = self.box.width()
+        if pixels > 0 and length > 0:
+            if not math.isclose(length, self._drag[2], rel_tol=1e-9):     # zoomed meanwhile: take hold anew
+                self._drag = [x, t0, length]
+            per_pixel = length / pixels
+            wanted = self._drag[1] - (x - self._drag[0]) * per_pixel
+            over = (wanted - self._window_at(wanted, length)) / per_pixel   # pixels past the start (-) or the end (+)
+            if abs(over) < EDGE_PULL * pixels:
+                self._pulled = False
+            elif not self._pulled:
+                self._pulled = True
+                self._landing = (x, length)
+                try:
+                    self.edgePulled.emit(-1 if over < 0 else 1)
+                finally:
+                    self._landing = None
+        if ev.isFinish():
+            self._drag = None
+            self._show_cursor()
+
+    def land(self, direction):
+        """The answer to edgePulled: the capture before (-1) or after (+1) is on show now. The
+        window, as long as it was, goes to the edge that adjoins the capture it came from - the end
+        of the one before, the start of the one after - and the drag goes on from there."""
+        if self._landing is not None:
+            x, length = self._landing
+        else:
+            x, length = None, self.view()[1] - self.view()[0]
+        length = min(length, self.total)
+        start = self._window_at(self.total - length if direction < 0 else 0.0, length)
+        if self._drag is not None and x is not None:
+            self._drag = [x, start, self.view()[1] - self.view()[0]]
+            self._pulled = False
+
+    def pan(self, share):
+        """Move the window by this share of its length (negative: towards the start)."""
+        t0, t1 = self.view()
+        self._window_at(t0 + share * (t1 - t0), t1 - t0)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if event.modifiers() & ~QtCore.Qt.KeypadModifier:
+            super().keyPressEvent(event)
+        elif key in (QtCore.Qt.Key_Left, QtCore.Qt.Key_Right):
+            self.pan(-KEY_PAN if key == QtCore.Qt.Key_Left else KEY_PAN)
+        elif key in (QtCore.Qt.Key_PageUp, QtCore.Qt.Key_PageDown):
+            self.stepAsked.emit(-1 if key == QtCore.Qt.Key_PageUp else 1)
+        else:
+            super().keyPressEvent(event)
 
     # ---- the fixed parts of the picture ----
 
@@ -316,7 +432,7 @@ class ByteLane(QtWidgets.QWidget):
     def detailed(self):
         """Are single bytes wide enough to draw (else the rows show packets and timing)?"""
         t0, t1 = self._range
-        slot = 11 / 250_000                                               # one slot in seconds
+        slot = getattr(self._lane, "slot", None) or 11 / 250_000          # one slot in seconds (rows.Lane.slot: another protocol's)
         return (self.width() - 2) * slot / max(t1 - t0, 1e-12) >= 16
 
     def rows(self):

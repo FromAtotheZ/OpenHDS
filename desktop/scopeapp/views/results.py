@@ -365,6 +365,10 @@ class StatsPage(QtWidgets.QWidget):
         top.addWidget(self.reset)
         top.addWidget(self.export)
         layout.addLayout(top)
+        self.notice = label("", 12, theme.TEXT)             # the decoder reads another protocol: nothing new is counted here
+        self.notice.setWordWrap(True)
+        self.notice.hide()
+        layout.addWidget(self.notice)
         body = hbox(None, 14)
         left = vbox(None, 4)
         head = hbox(None, 10)
@@ -396,6 +400,11 @@ class StatsPage(QtWidgets.QWidget):
         self.table.cellChosen.connect(self._cell)
         self._payloads = {}
         self._chosen = None
+
+    def set_notice(self, text):
+        """A line over the tables (the decoder is set to another protocol), or "" for none."""
+        self.notice.setText(text)
+        self.notice.setVisible(bool(text))
 
     def set_stats(self, stats, chosen=None):
         """stats: a stats.SessionStats. chosen: (sender key, measure) of the row to mark."""
@@ -561,6 +570,15 @@ class ResultsPanel(QtWidgets.QFrame):
         if on != self.sessions_in_log:
             self.sessions_in_log = on
             self.set_tab(self.tab)
+
+    def set_protocol(self, name):
+        """name: the protocol the decoder is set to when it is not DMX / RDM (`I2C`), else "". The
+        RDM and the Statistics page are for DMX and RDM alone: under another protocol they say that
+        nothing of it comes to them, so that what they still list is not taken for it."""
+        self.rdm.set_notice(f"The decoder is set to {name}: no RDM transaction is looked for in its captures. What is "
+                            "listed here is from before." if name else "")
+        self.stats.set_notice(f"The decoder is set to {name}: its packets are not measured against the DMX and RDM limits "
+                              "and not counted here. What is listed is from before." if name else "")
 
     def set_counts(self, **counts):
         """The numbers on the tabs: set_counts(packets=3, log=58); None takes a number away."""

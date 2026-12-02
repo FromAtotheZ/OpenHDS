@@ -58,6 +58,10 @@ class RdmPage(QtWidgets.QWidget):
         layout.addLayout(bar)
         self.headline = label("", 12, theme.MUTED)
         layout.addWidget(self.headline)
+        self.notice = label("", 12, theme.TEXT)                        # the decoder reads another protocol: nothing new comes here
+        self.notice.setWordWrap(True)
+        self.notice.hide()
+        layout.addWidget(self.notice)
         self.stack = QtWidgets.QStackedWidget()
         self.table = FlatTable([Column("Time", 76), Column("Capture", 66), Column("Check", 172), Column("Request"),
                                 Column("Responder", 128), Column("TN", 34), Column("Response", 160),
@@ -119,6 +123,11 @@ class RdmPage(QtWidgets.QWidget):
         return self.search.text(), self.on["nack"], self.on["no_reply"], self.on["faults"]
 
     # ---- filling ----
+
+    def set_notice(self, text):
+        """A line over the lists (the decoder is set to another protocol), or "" for none."""
+        self.notice.setText(text)
+        self.notice.setVisible(bool(text))
 
     def set_book(self, book, chosen=None):
         """book: a transactions.Book; chosen: the Transaction to keep marked."""

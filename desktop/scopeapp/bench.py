@@ -163,6 +163,10 @@ class Bench(OtherScreens, InstrumentPanels, BenchFiles, QtCore.QObject):
         v.history.labelClicked.connect(self.label_clicked)
         v.history.captureChosen.connect(self.capture_chosen)
         v.plot.packetPicked.connect(lambda index: self.packet_chosen(index, zoom=False))
+        for block in (v.plot, self.compact.plot):
+            block.panStarted.connect(self.plot_taken)
+            block.edgePulled.connect(lambda direction, block=block: self.plot_step(direction, block))
+            block.stepAsked.connect(self.plot_step)
         r = v.results
         r.tabChosen.connect(self.tab_chosen)
         r.packets.packetChosen.connect(lambda index: self.packet_chosen(index, zoom=True))
@@ -503,6 +507,43 @@ class Bench(OtherScreens, InstrumentPanels, BenchFiles, QtCore.QObject):
             if self.mode != "loop":
                 self._set_mode("loop")
             self.history.show(capture)
+
+    def plot_taken(self):
+        """User: a drag took hold of the waveform. While the loop runs and the newest capture is
+        followed, the one in hand is held, as a step back in the history holds it: the loop goes
+        on and the plot stays. The newest capture (the right end of the history strip, a step up
+        to it, or a pull forward past its end) follows again."""
+        if self.mode == "loop" and self.loop.running and self.history.hold():
+            self._say_held()
+            self.refresh_history()
+
+    def _say_held(self):
+        self.say(f"Holding capture {units.thousands(self.history.current.number)} while the loop goes on. Drag on "
+                 "past the end of the newest capture, or pick it in the history, to follow the loop again.")
+
+    def plot_step(self, direction, landing=None):
+        """User: the capture before (-1) or after (+1) the one on show, as the arrows of the history
+        bar: Page Up / Page Down on the waveform, or a drag that went on past the edge of the
+        record - then `landing` is the plot it happened on, which goes on at the edge that adjoins.
+        At the ends of the history nothing happens, but that a pull forward at the newest capture
+        lets go of a capture held while the loop runs. The live trace has no captures around it."""
+        h = self.history
+        if self.mode != "loop" or h.current is None:
+            return
+        if h.older() if direction < 0 else h.newer():
+            if landing is not None:
+                landing.land(direction)
+            if self.notice.startswith("Holding capture"):       # said when this drag began: now about another one
+                if h.following:
+                    self.say("Following the newest capture again.")
+                else:
+                    self._say_held()
+        elif direction > 0 and self.loop.running and not h.following and h.current is h.latest:
+            h.show(h.current)
+            self.say("Following the newest capture again.")
+        else:
+            return
+        self.refresh_history()
 
     def _gone(self, number):
         """Why a capture that a row stands for cannot be opened any more."""

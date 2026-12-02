@@ -74,6 +74,7 @@ class Lane:
     fields: list = field(default_factory=list)      # what the bytes mean
     packets: list = field(default_factory=list)     # one box per packet (the overview, and zoomed out)
     timing: list = field(default_factory=list)      # the gaps between packets that are measured
+    slot: Optional[float] = None                    # seconds one byte box is wide; None: a DMX slot (44 µs)
 
 
 def _time(decoded, sample):
@@ -98,7 +99,18 @@ def _doubt_check(m):
     return first.text if first.code == "flagged" else DOUBT_WORDS.get(first.code, "unsure")
 
 
+def _other(decoded):
+    """scopeapp.protocols when the capture was read as another protocol than DMX / RDM, else None:
+    that module makes the rows, the detail and the boxes of its packets."""
+    if decoded.protocol == "dmx":
+        return None
+    from . import protocols
+    return protocols
+
+
 def packet_row(decoded, p, m):
+    if _other(decoded):
+        return _other(decoded).packet_row(decoded, p, m)
     packet, header = p.packet, m.header
     uid = pid = None
     if m.role == "request":
@@ -194,6 +206,8 @@ def _timing_text(m, tolerance, judged=True):
 
 
 def detail(decoded, measured, index):
+    if _other(decoded):
+        return _other(decoded).detail(decoded, measured, index)
     p, m = decoded.packets[index - 1], measured.packets[index - 1]
     row = packet_row(decoded, p, m)
     packet, header = p.packet, m.header
@@ -309,6 +323,8 @@ def _packet_label(row, p, m, long=False):
 
 def lane(decoded, measured):
     """The boxes for one decoded capture."""
+    if _other(decoded):
+        return _other(decoded).lane(decoded, measured)
     out = Lane()
     for p, m in zip(decoded.packets, measured.packets):
         packet, header = p.packet, m.header

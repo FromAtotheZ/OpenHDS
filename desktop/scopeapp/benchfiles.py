@@ -6,6 +6,7 @@ The exports themselves are text made by scopeapp.export (and scopeapp.report for
 report); here they are asked for and written.
 """
 import csv
+import dataclasses
 import datetime
 import os
 
@@ -60,7 +61,7 @@ class BenchFiles:
         """The session as it is now, ready to be written (session.Session)."""
         return session.Session(self.session_name, self.session_started, list(self.history.captures), self.history.taken,
                                self.log.to_json(), self.stats.to_json(),
-                               {"signal": self.decoder.signal, "polarity": self.decoder.polarity},
+                               dataclasses.asdict(self.decoder),
                                self.hunt.settings.to_json(), rdm=self.rdm.book.to_json(),
                                recorder=self.recording.recorder.to_json())
 
@@ -91,8 +92,10 @@ class BenchFiles:
         self.session_name, self.session_started, self.session_path = data.name, data.started, data.path
         self.log = SessionLog.from_json(data.log)
         self.stats = SessionStats.from_json(data.stats)
-        self.decoder.signal = data.decoder.get("signal", self.decoder.signal)
-        self.decoder.polarity = data.decoder.get("polarity", self.decoder.polarity)
+        self.decoder.protocol = "dmx"                       # a file from before the other protocols does not say
+        for f in dataclasses.fields(self.decoder):
+            if f.name in data.decoder:
+                setattr(self.decoder, f.name, type(f.default)(data.decoder[f.name]))
         if data.hunt:
             fresh = type(self.hunt.settings).from_json(data.hunt)
             self.hunt.settings.__dict__.update(fresh.__dict__)

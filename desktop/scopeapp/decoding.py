@@ -39,9 +39,15 @@ SIGNAL_NAMES = {"A-B": "A − B (CH1 − CH2)", "A": "A (CH1)", "B": "B (CH2)"}
 
 @dataclass
 class DecoderSettings:
-    """What the user chose in the Decoder section (settings of this program, not of the scope)."""
+    """What the user chose in the Decoder section (settings of this program, not of the scope).
+    The last four are for the protocols other than DMX / RDM (scopeapp.protocols says which of
+    them a protocol has)."""
     signal: str = "A-B"
     polarity: str = "auto"
+    protocol: str = "dmx"       # dmx, uart, lin, i2c, spi, can, ws2812, nec
+    baud: int = 0               # UART, LIN, CAN: bits per second; 0 = measured from the capture
+    format: str = "8N1"         # UART: data bits, parity, stop bits
+    clock: str = "A"            # I2C, SPI: the channel with the clock - "A" (CH1; data on CH2) or "B" (CH2; data on CH1)
 
 
 @dataclass(frozen=True)
@@ -85,6 +91,9 @@ class Decoded:
     packets: list = field(default_factory=list)
     error: Optional[str] = None     # why nothing could be decoded
     note: Optional[str] = None      # a fallback that was taken
+    protocol: str = "dmx"           # what it was read as (DecoderSettings.protocol). For another protocol than DMX
+    #                                 the packets carry scopedecode.ProtoPackets, samples_per_bit stays 0, and
+    bit_rate: Optional[float] = None    # is the bit rate it was read at, where the protocol has one
 
     def time_of(self, sample):
         return sample / self.sample_rate

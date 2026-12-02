@@ -3,6 +3,8 @@
     python -m scopeapp --sim              the simulated scope (a DMX / RDM bus on its inputs)
     python -m scopeapp --sim offline      a simulated scope that is not there (the offline screen)
     python -m scopeapp --sim stock        a simulated scope with the stock firmware
+    python -m scopeapp --sim i2c          a simulated scope with made-up I2C on its inputs and the decoder set
+                                          to it; likewise uart, lin, spi, can, ws2812, nec (scopeapp.simproto)
     python -m scopeapp                    the scope on USB
     python -m scopeapp --session FILE     open a saved session at the start
 
@@ -13,11 +15,15 @@ import os
 import sys
 
 
+SIM_PROTOCOLS = ("uart", "lin", "i2c", "spi", "can", "ws2812", "nec")       # simproto.PROTOCOLS
+
+
 def parse(argv=None):
     parser = argparse.ArgumentParser(prog="scopeapp", description="Desktop bench for the OWON HDS2202S.")
-    parser.add_argument("--sim", nargs="?", const="bus", choices=("bus", "offline", "stock", "safe"),
+    parser.add_argument("--sim", nargs="?", const="bus", choices=("bus", "offline", "stock", "safe") + SIM_PROTOCOLS,
                         help="use a simulated scope instead of USB (bus: with DMX / RDM traffic; offline: not there; "
-                             "stock / safe: other firmware states)")
+                             "stock / safe: other firmware states; uart, lin, i2c, spi, can, ws2812, nec: with a made-up "
+                             "signal of that protocol, and the decoder set to it)")
     parser.add_argument("--session", metavar="FILE", help="open this saved session at the start")
     parser.add_argument("--compact", action="store_true", help="start in the compact window")
     parser.add_argument("--keep", type=int, default=2000, metavar="N", help="captures the history keeps (default 2000)")
@@ -46,12 +52,24 @@ def make_app(argv=None):
 def make_simulator(kind="bus"):
     """The simulated scope for --sim <kind>."""
     from . import simbench
+    if kind in SIM_PROTOCOLS:
+        from . import simproto
+        return simproto.ProtocolSim(kind, build=simbench.CURRENT_BUILD)
     if kind in ("stock", "safe"):
         return simbench.BenchSim(firmware=kind)
     sim = simbench.BenchSim(build=simbench.CURRENT_BUILD)         # the patched firmware as it is now
     if kind == "offline":
         sim.disappear()
     return sim
+
+
+def sim_decoder(kind):
+    """The decoder settings the app starts with on the simulator `kind`: for one that plays another
+    protocol than DMX / RDM the settings its records are read with, else None (as they are)."""
+    if kind in SIM_PROTOCOLS:
+        from . import simproto
+        return simproto.decoder_settings(kind)
+    return None
 
 
 def make_client(sim=None, **link_options):
@@ -80,6 +98,8 @@ def main(argv=None):
     sim = make_simulator(args.sim) if args.sim else None
     client = make_client(sim)
     bench = Bench(client, history_limit=max(1, args.keep))
+    if sim_decoder(args.sim) is not None:
+        bench.view.settings.set_decoder(sim_decoder(args.sim))
     bench.window.show()
     if args.compact:
         bench.window.set_compact(True)

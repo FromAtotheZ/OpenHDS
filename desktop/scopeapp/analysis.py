@@ -28,6 +28,9 @@ class Analysis:
 def analyse(capture, settings=None):
     """Decode and measure a capture with the decoder settings (a decoding.DecoderSettings)."""
     settings = settings or decoding.DecoderSettings()
+    if settings.protocol != "dmx":          # UART, LIN, I2C, SPI, CAN, WS2812, NEC: read and laid out in protocols
+        from . import protocols
+        return protocols.analyse(capture, settings)
     decoded = decoding.decode_capture(capture, settings.signal, settings.polarity)
     measured = measure.measure_capture(capture, decoded)
     return Analysis(decoded, measured, rows.capture_rows(decoded, measured), rows.lane(decoded, measured),
