@@ -547,6 +547,9 @@ int pkt_line(const dec_t *d, unsigned k, unsigned page, int view, unsigned line,
         return 0;
     }
     int kind = pkt_kind(d, &p, view);
+    int head = page == PKT_HEAD;                  /* line 0 for the whole packet: no page in it */
+    if (head)
+        page = 0;
     if (line == 0) {                              /* "2/5 " prefix */
         odec(&o, k + 1, 0);
         oc(&o, '/');
@@ -590,12 +593,18 @@ int pkt_line(const dec_t *d, unsigned k, unsigned page, int view, unsigned line,
             os(&o, b(d, &p, 0) ? "SC " : "DMX");
             if (b(d, &p, 0))
                 ohex(&o, b(d, &p, 0), 2);
-            os(&o, "  slots ");
-            odec(&o, from + 1, 0);
-            oc(&o, '-');
-            odec(&o, from + DMX_PER_PAGE < slots ? from + DMX_PER_PAGE : slots, 0);
-            os(&o, " of ");
-            odec(&o, slots, 0);
+            if (head) {                           /* "DMX  512 slots" */
+                os(&o, "  ");
+                odec(&o, slots, 0);
+                os(&o, " slots");
+            } else {
+                os(&o, "  slots ");
+                odec(&o, from + 1, 0);
+                oc(&o, '-');
+                odec(&o, from + DMX_PER_PAGE < slots ? from + DMX_PER_PAGE : slots, 0);
+                os(&o, " of ");
+                odec(&o, slots, 0);
+            }
             if (p.errs)
                 os(&o, " err");
             weak_text(&o, &p);
@@ -632,7 +641,7 @@ int pkt_line(const dec_t *d, unsigned k, unsigned page, int view, unsigned line,
         break;
     }
     }
-    if (line == 0 && kind != PK_DMX && kind != PK_RDM) {   /* (those two say it in their own words) */
+    if (line == 0 && !head && kind != PK_DMX && kind != PK_RDM) {   /* (those two say it in their own words) */
         unsigned pages = pkt_pages(d, &p, view);
         if (pages > 1) {
             os(&o, "  p");

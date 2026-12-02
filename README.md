@@ -15,10 +15,13 @@ file, which you get from OWON. See [Installing](#installing-the-patch).
 | ![The System menu as a list](docs/img/scope_system.png) | ![The Save menu as a list, with the Decode menu on top](docs/img/scope_save.png) | ![The multimeter screen](docs/img/scope_meter.png) |
 | Stock menus as lists | The decoder sits in the Save menu | The multimeter screen |
 
-Pictures of the scope's screen on this page come from the emulator, which shows the menu layer without traces.
-This one is from a real scope:
+The pictures above come from the emulator, which shows the menu layer without traces. These are from a real
+scope, decoding a DMX test frame from its own generator:
 
-![The Decode settings on a real scope](docs/img/list_menu_side.png)
+| | | |
+|---|---|---|
+| ![A decode result: one line at the bottom edge of the plot](docs/img/decode_line.png) | ![The Decode soft keys](docs/img/decode_bar.png) | ![Details: the frame's values as a list beside the waveform](docs/img/decode_details_dmx.png) |
+| The result is one line; the waveform stays clear | The Decode soft keys | Details: the values as a list |
 
 ## Disclaimer
 

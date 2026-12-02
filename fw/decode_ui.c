@@ -1323,7 +1323,7 @@ static void draw_hex(void *fb, int y0)
 {
     char line[56], *p = line;
     pkt_t pk;
-    unsigned n = ev_count(&S.dec), first = S.page * PER_PAGE;
+    unsigned n = ev_count(&S.dec), first = 0;
     p = put_str(p, "spb ");
     p = put_spb(p);
     p = put_str(p, " thr ");
@@ -1343,35 +1343,12 @@ static void draw_hex(void *fb, int y0)
         if (cs >= 0)
             p = put_str(p, cs ? " RDM OK" : " RDM BAD");
     }
-    if (n > PER_PAGE) {
-        p = put_str(p, " p");
-        p = put_uint(p, S.page + 1u);
-        *p++ = '/';
-        p = put_uint(p, (n + PER_PAGE - 1u) / PER_PAGE);
-    }
     if (first < n && ev_pos(&S.dec, first) != EV_NO_POS) {
         p = put_str(p, " @");
         p = put_uint(p, ev_pos(&S.dec, first));
     }
     *p = 0;
     fw_draw_text(X0, y0, line, FONT, COLOUR0, 0, fb);
-
-    for (unsigned i = first, shown = 0; i < n && shown < PER_PAGE; i++, shown++) {
-        unsigned type = ev_type(&S.dec, i), v = ev_val(&S.dec, i);
-        char t[4];
-        if (type >= EV_BREAK) {
-            t[0] = type == EV_BREAK ? 'B' : 'M';
-            t[1] = type == EV_BREAK ? 'K' : 'B';
-            t[2] = 0;
-        } else {
-            t[0] = HEX[v >> 4];
-            t[1] = HEX[v & 15];
-            t[2] = type == EV_BYTE_ERR ? '!' : ev_weak(&S.dec, i) ? '?' : 0;
-            t[3] = 0;
-        }
-        fw_draw_text(X0 + (int)(shown % PER_ROW) * DX, y0 + DY + (int)(shown / PER_ROW) * DY,
-                     t, FONT, COLOUR0, 0, fb);
-    }
 }
 
 /* Black backing behind `lines` text lines starting at y0 (4 bpp, 160 bytes per row). */
@@ -1458,19 +1435,11 @@ static __attribute__((noinline)) int draw_overlay(void *fb)
         fw_draw_text(X0, y0, line, FONT, COLOUR0, 0, fb);
         return over_y(y0);
     }
-    /* the lines this result has; the block and its backing are as high as that */
+    /* One line of a result, at the plot's edge: the hex view's header, or the first line the packet or
+     * the analysis has. Everything else it has is the Details list (res_draw), so that a result never
+     * lies across the waveform. */
     int hex = S.proto < P_COUNT && S.view == VIEW_HEX, none = S.proto < P_COUNT && !hex && !pkt_count(&S.dec);
-    if (hex) {                                    /* the header and the rows of this page */
-        int left = (int)ev_count(&S.dec) - S.page * PER_PAGE;
-        lines = 1 + ((left > PER_PAGE ? PER_PAGE : left < 0 ? 0 : left) + PER_ROW - 1) / PER_ROW;
-    } else if (none) {
-        lines = 1;
-    } else {
-        lines = 0;
-        for (unsigned l = 0; l < 4; l++)
-            lines += S.proto >= P_COUNT ? ana_line(ANA, S.proto, S.aopt, S.ch, l, line) != 0
-                                        : pkt_line(&S.dec, S.pkt, S.sub, S.view, l, line) != 0;
-    }
+    lines = 1;
     y0 = block_y(lines + extra);
     panel(fb, y0, lines + extra);
     if (extra) {
@@ -1482,9 +1451,11 @@ static __attribute__((noinline)) int draw_overlay(void *fb)
     } else if (none) {
         fw_draw_text(X0, y0, "No bytes decoded (Hex view shows details)", FONT, COLOUR0, 0, fb);
     } else {
-        for (unsigned l = 0, k = 0; l < 4; l++)   /* the lines that are there, packed */
-            if (S.proto >= P_COUNT ? ana_line(ANA, S.proto, S.aopt, S.ch, l, line) : pkt_line(&S.dec, S.pkt, S.sub, S.view, l, line))
-                fw_draw_text(X0, y0 + (int)k++ * DY, line, FONT, COLOUR0, 0, fb);
+        for (unsigned l = 0; l < 4; l++)          /* the first line that is there */
+            if (S.proto >= P_COUNT ? ana_line(ANA, S.proto, S.aopt, S.ch, l, line) : pkt_line(&S.dec, S.pkt, PKT_HEAD, S.view, l, line)) {
+                fw_draw_text(X0, y0, line, FONT, COLOUR0, 0, fb);
+                break;
+            }
     }
     return over_y(y0);
 }
@@ -1719,18 +1690,299 @@ static __attribute__((noinline)) void draw_dmm_log(void *fb)      /* below the D
     fw_draw_text(X0, 44, t, FONT, COLOUR0, 0, fb);
 }
 
+/* ---- Details: the result as a list (step 22) -------------------------------------------------
+ * The plot keeps one line of a result (draw_overlay). What else the result has is this list, opened
+ * and closed with the Decode menu's soft key 2 ("Details"; Back closes it too), drawn by the list
+ * engine like the settings list and in its layout (Menu style):
+ *   a packet        its bytes, RES_PER_ROW a row in hex ('!' a framing error, '?' an uncertain byte);
+ *                   the row's name is the number of its first byte
+ *   a DMX frame     RES_DMX_ROW values a row in decimal; byte 0 is the start code, byte k slot k
+ *   an RDM message  a row per field (packets.h pkt_field), with the field's bytes where they are few
+ *   the Hex view    every event of the capture, RES_PER_ROW a row (BK a break, MB the mark after it)
+ *   an analysis     its further lines, one a row, at the full width
+ * The engine counts rows in a byte: a result of more than RES_ROWS rows is listed in parts of that many,
+ * and the title says which ("p2/3"). Left and right go to the part before and after, and from a
+ * packet's last part to the next packet, from its first to the one before. The part's number is S.sub,
+ * in the Hex view S.page. */
+static RAM2 uint8_t res_open;                     /* the Details list is open */
+static RAM2 char res_text[PKT_LINE];              /* a row's name */
+static RAM2 char res_count[PKT_LINE];             /* (what counting the rows writes: never a name that is in use) */
+#define RES_PER_ROW 5u                            /* 5 cells of up to 3 characters and 4 blanks: MENU_VALUE_MAX - 1 */
+#define RES_DMX_ROW 4u
+#define RES_ROWS    250u
+enum { RES_NONE, RES_ANA, RES_HEX, RES_DMX, RES_RDM };
+
+static int res_kind(pkt_t *p, unsigned *first, unsigned *n)
+{
+    *first = *n = 0;
+    if (S.status != ST_OK || S.proto >= M_END)
+        return RES_NONE;
+    if (S.proto >= P_COUNT)
+        return RES_ANA;
+    pkt_proto(S.proto);
+    if (S.view != VIEW_HEX && pkt_get(&S.dec, S.pkt, p)) {
+        int k = pkt_kind(&S.dec, p, S.view);
+        *first = p->first;
+        *n = p->n;
+        return k == PK_RDM ? RES_RDM : k == PK_DMX ? RES_DMX : RES_HEX;
+    }
+    *n = ev_count(&S.dec);
+    return RES_HEX;
+}
+
+/* Field `row` of the RDM message p (n bytes): its name into `name`, its first byte into *at; the
+ * number of bytes it has, 0 = there is no such row. row = ~0u counts: the number of fields. */
+static unsigned res_field(const pkt_t *p, unsigned n, unsigned row, char *name, unsigned *at)
+{
+    unsigned r = 0;
+    for (unsigned j = 0; j < n;) {
+        unsigned nb = pkt_field(&S.dec, p, j, name);
+        if (!nb) {
+            j++;
+            continue;
+        }
+        if (r++ == row) {
+            *at = j;
+            return nb;
+        }
+        j += nb;
+    }
+    *at = r;
+    return 0;
+}
+
+static unsigned res_total(void)                   /* the rows the result has */
+{
+    pkt_t p;
+    unsigned first, n, r = 0;
+    switch (res_kind(&p, &first, &n)) {
+    case RES_ANA:
+        for (unsigned l = 1; l < 4; l++)
+            r += ana_line(ANA, S.proto, S.aopt, S.ch, l, res_count) != 0;
+        break;
+    case RES_HEX:
+        r = (n + RES_PER_ROW - 1u) / RES_PER_ROW;
+        break;
+    case RES_DMX:
+        r = (n + RES_DMX_ROW - 1u) / RES_DMX_ROW;
+        break;
+    case RES_RDM:
+        res_field(&p, n, ~0u, res_count, &r);
+        break;
+    }
+    return r;
+}
+
+static unsigned res_from(void)                    /* the first of them that the list shows: the part's first row */
+{
+    unsigned from = (S.proto >= P_COUNT ? 0u : S.view == VIEW_HEX ? S.page : S.sub) * RES_ROWS;
+    return from < res_total() ? from : 0;
+}
+
+static unsigned res_parts(void)
+{
+    return (res_total() + RES_ROWS - 1u) / RES_ROWS;
+}
+
+static unsigned res_rows(void)                    /* the rows of the list */
+{
+    unsigned left = res_total() - res_from();
+    return left > RES_ROWS ? RES_ROWS : left;
+}
+
+static const char *res_label(unsigned row)
+{
+    pkt_t p;
+    unsigned first, n, at;
+    row += res_from();
+    switch (res_kind(&p, &first, &n)) {
+    case RES_ANA:
+        for (unsigned l = 1, k = 0; l < 4; l++)
+            if (ana_line(ANA, S.proto, S.aopt, S.ch, l, res_text) && k++ == row)
+                return res_text;
+        break;
+    case RES_RDM:
+        if (res_field(&p, n, row, res_text, &at))
+            return res_text;
+        break;
+    case RES_HEX:
+        *put_uint(res_text, row * RES_PER_ROW) = 0;
+        return res_text;
+    case RES_DMX:
+        *put_uint(res_text, row * RES_DMX_ROW) = 0;
+        return res_text;
+    }
+    return "";
+}
+
+static char *res_cell(char *o, unsigned e)        /* event e as the Hex view writes it */
+{
+    unsigned type = ev_type(&S.dec, e), v = ev_val(&S.dec, e);
+    if (type >= EV_BREAK) {
+        *o++ = type == EV_BREAK ? 'B' : 'M';
+        *o++ = type == EV_BREAK ? 'K' : 'B';
+    } else {
+        *o++ = HEX[v >> 4];
+        *o++ = HEX[v & 15];
+        if (type == EV_BYTE_ERR)
+            *o++ = '!';
+        else if (ev_weak(&S.dec, e))
+            *o++ = '?';
+    }
+    return o;
+}
+
+static int res_value(unsigned row, char *out)     /* (out has MENU_VALUE_MAX characters) */
+{
+    pkt_t p;
+    char name[PKT_FIELD], *o = out;
+    unsigned first, n, at = 0, lo = 0, hi = 0, more = 0;
+    int kind = res_kind(&p, &first, &n);
+    row += res_from();
+    if (kind == RES_HEX || kind == RES_DMX) {
+        unsigned per = kind == RES_HEX ? RES_PER_ROW : RES_DMX_ROW;
+        lo = row * per;
+        hi = lo + per < n ? lo + per : n;
+    } else if (kind == RES_RDM) {                 /* a field's bytes: all of up to five, the first five of more; */
+        unsigned nb = res_field(&p, n, row, name, &at);   /* a device id is in the field's name already */
+        if (nb && nb != 6) {
+            lo = at;
+            hi = at + (nb > RES_PER_ROW ? RES_PER_ROW : nb);
+            more = nb > RES_PER_ROW;
+        }
+    }
+    for (unsigned i = lo; i < hi; i++) {
+        if (o != out)
+            *o++ = ' ';
+        o = kind == RES_DMX ? put_uint(o, ev_val(&S.dec, first + i)) : res_cell(o, first + i);
+    }
+    if (more)
+        o = put_str(o, "..");
+    *o = 0;
+    return MV_TEXT;
+}
+
+static void res_change(unsigned row, int dir)     /* left / right: the part, then the packet, before / after */
+{
+    unsigned hex = S.view == VIEW_HEX, parts = res_parts(), part = res_from() / RES_ROWS;
+    unsigned n = hex ? 0 : pkt_count(&S.dec);
+    (void)row;
+    if (S.proto >= P_COUNT)
+        return;
+    if (dir > 0 && part + 1u < parts) {
+        part++;
+    } else if (dir < 0 && part) {
+        part--;
+    } else if (n > 1) {
+        S.pkt = (uint8_t)((S.pkt + (dir > 0 ? 1u : n - 1u)) % n);
+        S.sub = 0;                                /* (res_parts is the new packet's now) */
+        part = dir > 0 || !res_parts() ? 0 : res_parts() - 1u;
+    } else if (parts > 1) {                       /* one packet, or the Hex view: round its parts */
+        part = dir > 0 ? 0 : parts - 1u;
+    } else {
+        return;
+    }
+    if (hex)
+        S.page = (uint8_t)part;
+    else
+        S.sub = (uint8_t)part;
+    S.menu.sel = S.menu.top = 0;
+}
+
+static void res_def(menu_def_t *def, char *title) /* (title: 24 characters) */
+{
+    char *t;
+    if (S.proto >= P_COUNT) {
+        t = put_str(title, "RESULT");
+    } else if (S.view == VIEW_HEX) {
+        t = put_uint(put_str(title, "EVENTS "), ev_count(&S.dec));
+    } else {
+        t = put_uint(put_str(title, "PACKET "), S.pkt + 1u);
+        *t++ = '/';
+        t = put_uint(t, pkt_count(&S.dec));
+    }
+    if (res_parts() > 1) {
+        t = put_uint(put_str(t, " p"), res_from() / RES_ROWS + 1u);
+        *t++ = '/';
+        t = put_uint(t, res_parts());
+    }
+    *t = 0;
+    def->title = title;
+    def->nrows = (uint8_t)res_rows();
+    def->label = res_label;
+    def->value = res_value;
+    def->change = res_change;
+}
+
+static void res_close(void)
+{
+    res_open = 0;
+    S.menu.flags = 0;
+    S.menu.sel = S.menu.top = 0;
+}
+
+static void res_toggle(void)                      /* soft key 2 */
+{
+    if (!list_open())
+        res_open = 0;
+    if (list_open() && res_open) {
+        res_close();
+    } else if (!list_open() && res_rows()) {      /* (not over the settings list; not without a result) */
+        res_open = 1;
+        L.open = 0;
+        S.menu.flags = MENU_OPEN;
+        S.menu.sel = S.menu.top = 0;
+    }
+}
+
+static __attribute__((noinline)) void res_draw(void *fb)
+{
+    menu_def_t def;
+    char title[24];
+    menu_state_t t = S.menu;
+    res_def(&def, title);
+    if (!def.nrows)                               /* the result has gone since the list was opened */
+        return;
+    if (t.sel >= def.nrows)
+        t.sel = t.top = 0;
+    if (S.proto >= P_COUNT) {                     /* an analysis' lines are long: the full width */
+        t.flags = MENU_OPEN | MENU_FULL;
+        menu_draw(&t, &def, fb);
+    } else {
+        sm_draw_menu(&t, &def, fb);
+    }
+}
+
+static int res_key(int key)                       /* a key while the list is open: 1 = used */
+{
+    menu_def_t def;
+    char title[24];
+    res_def(&def, title);
+    if (key == KEY_BACK || !def.nrows) {
+        res_close();
+        return 1;
+    }
+    if (S.menu.sel >= def.nrows)
+        S.menu.sel = S.menu.top = 0;
+    return menu_key(&S.menu, &def, key);
+}
+
 /* Everything of ours that lies over the stock picture (S.magic == MAGIC), drawn with fb: the
  * framebuffer, or a strip of it (strip.h). Returns the line for a stock message: the bottom one,
  * or above our block. */
 FAR static int draw_ours(void *fb)
 {
     int y = Y_LAST;
+    /* (res_open is not touched here: it is in RAM2, which nothing of ours may read or write while the
+     * scope idles - tools/scpi_proof.py counts on that. The two keys that open a list put it right.) */
     /* S survives warm resets; never trust it further than the bounds draw_overlay relies on */
     if (sm_shown(&S.menu)) {                      /* the list of a stock menu (its rows read the firmware's own settings) */
         sm_draw(&S.menu, fb);
     } else if (bar_shown() && list_open() && S.proto < M_END && S.ch < SRC_COUNT) {
         if (L.open)
             plog_draw(fb);
+        else if (res_open)
+            res_draw(fb);
         else
             sm_draw_menu(&S.menu, &DECODE_MENU, fb);
     } else if (S.place < PLACE_OFF && S.view < VIEW_COUNT && S.filter < F_COUNT && S.proto < M_END && FW_MODE == 0 &&
@@ -1826,7 +2078,7 @@ void decode_menu_label(void *fb, int key)
     if (!ensure_init())
         return;
     label(fb, "Decode", REGION_TITLE);
-    label(fb, key == 0 && S.hunt ? "Stop" : keys[key & 3], REGION_KEY(key & 3));
+    label(fb, key == 0 && S.hunt ? "Stop" : key == 1 && !lane_view() ? "Details" : keys[key & 3], REGION_KEY(key & 3));
 }
 
 /* The analysis modes after Meas (Math, FFT, Mask) draw their trace into reference slot R4
@@ -2065,8 +2317,11 @@ void decode_menu_key(int key)
             hunt_start();
         }
         break;
-    case 1:
-        next_page();
+    case 1:                                       /* the lane: the next packet; else the result as a list */
+        if (lane_view())
+            next_page();
+        else
+            res_toggle();
         break;
     case 2:                                       /* Learn PID + UID from the shown packet */
         if (S.proto == M_MASK || S.proto == M_PULSE) {   /* Mask: envelope, Pulse: limits, from the capture on screen */
@@ -2082,6 +2337,7 @@ void decode_menu_key(int key)
         S.menu.flags = list_open() ? 0 : MENU_OPEN;
         S.menu.sel = S.menu.top = 0;
         L.open = 0;                               /* (the Decode list, not the packet log) */
+        res_open = 0;                             /* (nor the result's list) */
         break;
     }
     fw_redraw_wave();                             /* clear the old overlay */
@@ -2109,7 +2365,7 @@ static __attribute__((noinline)) int our_key(int key)    /* 1 = dealt with; 2 = 
     if (bar_shown() && list_open()) {
         if (key >= KEY_UP && key <= KEY_RIGHT && !arrow_step(key))
             return 1;                             /* a held arrow between two steps */
-        if (L.open ? plog_key(key) : menu_key(&S.menu, &DECODE_MENU, key)) {
+        if (L.open ? plog_key(key) : res_open ? res_key(key) : menu_key(&S.menu, &DECODE_MENU, key)) {
             for (int k = 0; k < 4; k++)
                 FW_KEY_REDRAW(k) = 1;
             fw_redraw_wave();

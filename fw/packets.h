@@ -45,6 +45,8 @@ unsigned pkt_pages(const dec_t *d, const pkt_t *p, int view);
  * where the page is in the packet: DMX "slots 241-270 of 512", RDM from its second page on
  * "RDM PD 13-48 of 231", every other packet of more than one page "p2/8". */
 int      pkt_line(const dec_t *d, unsigned k, unsigned page, int view, unsigned line, char *buf);
+#define PKT_HEAD 0xFFFFu           /* as `page` with line 0: the line for the whole packet, without a page in it
+                                    * ("1/1 DMX  512 slots  brk 100 mab 12", "1/1 no BREAK, 2048 bytes") */
 /* One summary line for packet k (no newline) streamed to put(). */
 void     pkt_emit(const dec_t *d, unsigned k, void (*put)(int));
 /* ---- a packet as the packet log keeps it (decode_ui.c): 8 bytes, and its two texts ------------- */

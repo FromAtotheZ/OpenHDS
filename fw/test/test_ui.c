@@ -1586,6 +1586,8 @@ static void strip_display(void)                          /* the display task in 
 static int failures;
 /* a recording that is not in the folder: said, not counted (the recordings of a real bus are not published) */
 #define SKIP(...) do { printf("skipped: "); printf(__VA_ARGS__); printf("\n"); } while (0)
+/* a recording that is not in the folder: said, not counted (the recordings of a real bus are not published) */
+#define SKIP(...) do { printf("skipped: "); printf(__VA_ARGS__); printf("\n"); } while (0)
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 static void counters_reset(void)
@@ -2896,7 +2898,15 @@ int main(int argc, char **argv)
     f_mode = 0;
     for (int k = 0; k < 4; k++)
         decode_menu_label(fb, k);
-    CHECK(!strcmp(labels[0], "Decode") && !strcmp(labels[2], "Run") && !strcmp(labels[3], "Next") &&
+    {
+        uint8_t view = S.view;
+        S.view = VIEW_LANE;                              /* the lane: the key goes to the next packet, and says so */
+        decode_menu_label(fb, 1);
+        CHECK(!strcmp(labels[3], "Next"), "bar label of key 2 in the lane view: %s", labels[3]);
+        S.view = view;
+        decode_menu_label(fb, 1);
+    }
+    CHECK(!strcmp(labels[0], "Decode") && !strcmp(labels[2], "Run") && !strcmp(labels[3], "Details") &&
           !strcmp(labels[4], "Learn") && !strcmp(labels[5], "Settings"), "bar labels: %s | %s | %s | %s | %s",
           labels[0], labels[2], labels[3], labels[4], labels[5]);
 
@@ -3070,8 +3080,54 @@ int main(int argc, char **argv)
         S.menu.flags = 0;
         /* the bar's keys */
         S.pkt = 0;
+        decode_menu_key(1);                              /* Details: the result as a list (step 22) */
+        CHECK(list_open() && S.pkt == 0, "Details: the list is %s, packet %u", list_open() ? "open" : "closed", S.pkt);
+        counters_reset();
+        overlay_flush(fb);
+        CHECK(any_drawn("PACKET 1/2") && !any_drawn("DECODE") && !any_drawn("1/2 RDM"), "Details: its title is '%s'", title_drawn());
+        {
+            /* an RDM message: a row per field; a field of few bytes has them beside its name, a device
+             * id is in the name already, parameter data of more than five bytes ends in ".." */
+            unsigned to = 0, from = 0, tn = 0, sum = 0, wide = 0;
+            char v[MENU_VALUE_MAX];
+            for (unsigned r = 0; r < res_rows(); r++) {
+                const char *name = res_label(r);
+                res_value(r, v);
+                if (getenv("SHOW_DETAILS"))
+                    printf("    row %2u  %-20s %s\n", r, name, v);
+                to += !strncmp(name, "to ", 3) && strlen(name) == 16 && !*v;
+                from += !strncmp(name, "from ", 5) && strlen(name) == 18 && !*v;
+                tn += !strcmp(name, "tn") && strlen(v) == 2;
+                sum += !strcmp(name, "sum") && strlen(v) == 5 && v[2] == ' ';
+                wide += strlen(name) + strlen(v) > 24;
+            }
+            CHECK(res_rows() >= 10 && to == 1 && from == 1 && tn == 1 && sum == 1 && !wide,
+                  "Details of an RDM message: %u rows; to %u, from %u, tn %u, sum %u; %u rows too wide for the side panel", res_rows(), to, from, tn, sum, wide);
+        }
+        press(KEY_RIGHT);                                /* the next packet, the previous one, round the end */
+        CHECK(S.pkt == 1 && list_open(), "Details, right: packet %u", S.pkt);
+        press(KEY_RIGHT);
+        CHECK(S.pkt == 0, "Details, right at the last packet: packet %u", S.pkt);
+        press(KEY_LEFT);
+        CHECK(S.pkt == 1, "Details, left at the first packet: packet %u", S.pkt);
+        decode_menu_key(1);                              /* the key again closes it; so does Back */
+        CHECK(!list_open(), "Details again: the list stayed open");
         decode_menu_key(1);
-        CHECK(S.pkt == 1, "Next: packet %u", S.pkt);
+        key_hook(KEY_BACK);
+        CHECK(!list_open() && S.status == ST_OK, "Back in Details: the list is %s, status %u", list_open() ? "open" : "closed", S.status);
+        decode_menu_key(3);                              /* not over the settings list */
+        decode_menu_key(1);
+        counters_reset();
+        overlay_flush(fb);
+        CHECK(list_open() && any_drawn("DECODE") && !any_drawn("PACKET"), "Details over the settings list: '%s'", title_drawn());
+        decode_menu_key(3);
+        {
+            uint8_t status = S.status;                   /* and not without a result */
+            S.status = ST_NONE;
+            decode_menu_key(1);
+            CHECK(!list_open(), "Details without a result: a list opened");
+            S.status = status;
+        }
         S.pkt = 0;
         S.filter = F_ANY;
         decode_menu_key(2);
@@ -4312,17 +4368,17 @@ int main(int argc, char **argv)
             set("RUN");                                  /* page below needs, lies in what step 13 no longer reads) */
             depth_table[1] = 8000;
             n = frame(ys, &p0, &p1, &solid);
-            CHECK(S.dec.nev == 37 && n == 4 && ys[0] == 132 && ys[1] == 146 && ys[2] == 160 && ys[3] == 174 && p0 == 131 && p1 == 186 && solid,
-                  "hex view, Bottom: %u events, %u lines at %d %d %d %d, backing %d..%d", S.dec.nev, n, ys[0], ys[1], ys[2], ys[3], p0, p1);
+            CHECK(S.dec.nev == 37 && n == 1 && ys[0] == 174 && p0 == 173 && p1 == 186 && solid && any_drawn("spb "),
+                  "hex view, Bottom: %u events, %u lines, the first at %d, backing %d..%d", S.dec.nev, n, ys[0], p0, p1);
             S.place = PLACE_TOP;
             n = frame(ys, &p0, &p1, &solid);
-            CHECK(n == 4 && ys[0] == 20 && ys[1] == 34 && ys[2] == 48 && ys[3] == 62 && p0 == 19 && p1 == 74 && solid,
-                  "hex view, Top: %u lines at %d %d %d %d, backing %d..%d", n, ys[0], ys[1], ys[2], ys[3], p0, p1);
+            CHECK(n == 1 && ys[0] == 20 && p0 == 19 && p1 == 32 && solid, "hex view, Top: %u lines, the first at %d, backing %d..%d", n, ys[0], p0, p1);
             S.place = PLACE_BOTTOM;
-            S.page = 1;                                  /* the second page holds one event: two lines */
+            S.page = 1;                                  /* (a page number left by an older build changes nothing) */
             n = frame(ys, &p0, &p1, &solid);
-            CHECK(n == 2 && ys[0] == 160 && ys[1] == 174 && p0 == 159 && p1 == 186 && solid, "hex view, page 2: %u lines at %d %d, backing %d..%d",
-                  n, ys[0], ys[1], p0, p1);
+            CHECK(n == 1 && ys[0] == 174 && p0 == 173 && p1 == 186 && solid, "hex view, an old page number: %u lines, the first at %d, backing %d..%d",
+                  n, ys[0], p0, p1);
+            S.page = 0;
             S.view = VIEW_AUTO;                          /* a packet: the lines it has, the last one at the edge */
             set("RUN");
             n = frame(ys, &p0, &p1, &solid);
@@ -4333,24 +4389,24 @@ int main(int argc, char **argv)
                     have += pkt_line(&S.dec, S.pkt, S.sub, S.view, i, l) != 0;
                 for (unsigned i = 1; i < n; i++)
                     even &= ys[i] == ys[i - 1] + 14;
-                CHECK(have >= 2 && n == have && even && ys[n - 1] == 174 && p0 == ys[0] - 1 && p1 == 186 && solid && any_drawn("1/2 RDM"),
-                      "packet view, Bottom: %u lines of %u, first at %d, last at %d, backing %d..%d", n, have, ys[0], ys[n - 1], p0, p1);
+                CHECK(have >= 2 && n == 1 && even && ys[0] == 174 && p0 == 173 && p1 == 186 && solid && any_drawn("1/2 RDM"),
+                      "packet view, Bottom: %u lines (the packet has %u), the first at %d, backing %d..%d", n, have, ys[0], p0, p1);
                 S.place = PLACE_TOP;
                 n = frame(ys, &p0, &p1, &solid);
-                CHECK(n == have && ys[0] == 20 && p0 == 19 && p1 == 19 + 14 * (int)have - 1 && solid, "packet view, Top: %u lines from %d, backing %d..%d",
+                CHECK(n == 1 && ys[0] == 20 && p0 == 19 && p1 == 32 && solid, "packet view, Top: %u lines from %d, backing %d..%d",
                       n, ys[0], p0, p1);
                 S.place = PLACE_BOTTOM;
                 S.logging = 1;                           /* a logging hunt adds its status line below the block */
                 S.hunt = HUNT_WAIT;
                 n = frame(ys, &p0, &p1, &solid);
-                CHECK(n == have + 1 && ys[n - 1] == 174 && y_of("Log ") == 174 && p0 == ys[0] - 1 && p1 == 186 && ys[0] == 174 - 14 * (int)have && solid,
+                CHECK(n == 2 && ys[n - 1] == 174 && y_of("Log ") == 174 && p0 == ys[0] - 1 && p1 == 186 && ys[0] == 160 && solid,
                       "packet view while logging: %u lines, first at %d, last at %d, the log line at %d", n, ys[0], ys[n - 1], y_of("Log "));
                 set("STOP");                             /* STOP ends the hunt and leaves the result; once more takes it off */
                 CHECK(S.hunt == HUNT_OFF && S.status == ST_OK, "STOP during a logging hunt: hunt %u, status %u", S.hunt, S.status);
                 S.logging = 0;
                 log_toggled();
                 n = frame(ys, &p0, &p1, &solid);
-                CHECK(n == have, "the result after the hunt was stopped: %u lines", n);
+                CHECK(n == 1, "the result after the hunt was stopped: %u lines", n);
                 set("STOP");
                 n = frame(ys, &p0, &p1, &solid);
                 CHECK(S.status == ST_NONE && !n && p0 < 0, "second STOP: status %u, %u lines", S.status, n);
@@ -4358,11 +4414,11 @@ int main(int argc, char **argv)
             ch_coupling[0] = 1;                          /* the warning line stays at the other edge */
             set("RUN");
             n = frame(ys, &p0, &p1, &solid);
-            CHECK((S.warn & W_AC) && n >= 3 && y_of("Channel is AC coupled") == 20 && ys[1] > 100 && ys[n - 1] == 174 && y_of("1/2 RDM") == ys[1],
+            CHECK((S.warn & W_AC) && n == 2 && y_of("Channel is AC coupled") == 20 && ys[n - 1] == 174 && y_of("1/2 RDM") == 174,
                   "warning with Bottom: the warning at %d, the block from %d to %d", y_of("Channel is AC coupled"), ys[1], ys[n - 1]);
             S.place = PLACE_TOP;
             n = frame(ys, &p0, &p1, &solid);
-            CHECK(n >= 3 && y_of("Channel is AC coupled") == 174 && y_of("1/2 RDM") == 20 && ys[n - 2] < 100,
+            CHECK(n == 2 && y_of("Channel is AC coupled") == 174 && y_of("1/2 RDM") == 20,
                   "warning with Top: the warning at %d, the block from %d to %d", y_of("Channel is AC coupled"), ys[0], ys[n - 2]);
             S.place = PLACE_BOTTOM;
             ch_coupling[0] = 0;
@@ -7759,13 +7815,13 @@ int main(int argc, char **argv)
             P.mode = 2;
             P.id = 0x25;
             n = frame(ys, &p0, &p1, &solid);
-            CHECK(S.status == ST_OK && lines >= 2 && n == lines + 1 && ys[0] == top - 14 && ys[1] == top && y_of("Sucess") == top - 14 && ys[n - 1] == 174 &&
+            CHECK(S.status == ST_OK && lines == 1 && n == lines + 1 && ys[0] == top - 14 && ys[1] == top && y_of("Sucess") == top - 14 && ys[n - 1] == 174 &&
                   p0 == top - 15 && p1 == 186 && solid, "a message over a result of %u lines: %u lines, first at %d, block at %d", lines, n, ys[0], top);
             for (unsigned k = 1; k < n; k++)
                 CHECK(ys[k] == ys[k - 1] + 14, "line %u at %d after %d", k, ys[k], ys[k - 1]);
-            S.view = VIEW_HEX;                           /* the hex view: header and three rows */
+            S.view = VIEW_HEX;                           /* the hex view: its header, the message above it */
             n = frame(ys, &p0, &p1, &solid);
-            CHECK(p0 == 174 - 4 * 14 - 1 && p1 == 186 && solid && n_draws == 38, "a message over the hex view: backing %d..%d, %u texts", p0, p1, n_draws);
+            CHECK(p0 == 174 - 14 - 1 && p1 == 186 && solid && n_draws == 2, "a message over the hex view: backing %d..%d, %u texts", p0, p1, n_draws);
             S.view = VIEW_AUTO;
             S.place = PLACE_TOP;                         /* the block at the top: the bottom line is free */
             n = frame(ys, &p0, &p1, &solid);
@@ -10768,6 +10824,25 @@ static void strips_set(int on)                           /* strips on = the free
     PASS();
 }
 
+/* Row `row` of the Details list as it is now (step 22), "name|value" */
+static const char *details(unsigned row)
+{
+    static char t[4][96];
+    static unsigned k;
+    char v[MENU_VALUE_MAX];
+    char *o = t[k++ & 3];
+    res_value(row, v);
+    snprintf(o, 96, "%s|%s", res_label(row), v);
+    return o;
+}
+
+static int details_is(unsigned row, const char *name, const char *value)
+{
+    char want[96];
+    snprintf(want, sizeof want, "%s|%s", name, value);
+    return !strcmp(details(row), want);
+}
+
 static unsigned sdraw(void)                              /* our part of a strip pass: the texts drawn */
 {
     counters_reset();
@@ -11030,18 +11105,16 @@ static void section31(void)
           ev_lost(&S.dec), area_changed(0));
     CHECK(strstr(report(), " events=232 lost=6 weak=0 list=short packets=1 "), "strips off, report: %s", reply);
     frame(ys, &p0, &p1, &solid);
-    CHECK(drawn_is("1/1 DMX  slots 1-30 of 229  brk 100 mab 12"), "strips off, the frame: '%s'", drawn[0]);
+    CHECK(drawn_is("1/1 DMX  229 slots  brk 100 mab 12"), "strips off, the frame: '%s'", drawn[0]);
     S.view = VIEW_HEX;
     frame(ys, &p0, &p1, &solid);
-    sprintf(want, "spb 3.00 thr %d 232+ ev p1/7", S.thresh);
-    CHECK(drawn_is(want), "strips off, hex head: '%s' ('%s' expected)", drawn[0], want);
-    for (unsigned k = 0; k < 6; k++)
-        soft_key(1);
-    n = frame(ys, &p0, &p1, &solid);
-    sprintf(want, "spb 3.00 thr %d 232+ ev p7/7", S.thresh);
-    CHECK(S.page == 6 && drawn_is(want) && n == 3 && n_draws == 17, "strips off, hex page 7: page %u, '%s', %u lines, %u texts", S.page, drawn[0], n, n_draws);
+    sprintf(want, "spb 3.00 thr %d 232+ ev", S.thresh);
+    CHECK(drawn_is(want) && n_draws == 1, "strips off, hex head: '%s' ('%s' expected), %u texts", drawn[0], want, n_draws);
+    soft_key(1);                                         /* Details: every event of the short list, five a row */
+    CHECK(list_open() && res_rows() == 47 && details_is(0, "0", "BK MB 00 01 02") && details_is(46, "230", "E4 E5"),
+          "strips off, the events as a list: %u rows, the first '%s', the last '%s'", res_rows(), details(0), details(46));
     soft_key(1);
-    CHECK(S.page == 0, "strips off: Next after the last hex page: page %u", S.page);
+    CHECK(!list_open(), "strips off: Details again left the list open");
     S.view = VIEW_AUTO;
     report_core(core_a, sizeof core_a);
     snapshot(&S.dec, snap_a);
@@ -11051,7 +11124,7 @@ static void section31(void)
     f_mode = 0;
     decode_task(2);
     frame(ys, &p0, &p1, &solid);
-    CHECK(S.status == ST_OK && drawn_is("1/1 DMX  slots 1-30 of 229  brk 100 mab 12"), "a short result after the multimeter: status %u, '%s'", S.status, drawn[0]);
+    CHECK(S.status == ST_OK && drawn_is("1/1 DMX  229 slots  brk 100 mab 12"), "a short result after the multimeter: status %u, '%s'", S.status, drawn[0]);
 
     /* 31d. strips on: the same record, all of it, in the first 8192 bytes of the freed area */
     strips_set(1);
@@ -11073,29 +11146,25 @@ static void section31(void)
         CHECK(!bad, "strips on: %u events are not what was sent, or not where (BREAK at %u, first byte at %u)", bad, ev_pos(&S.dec, 0), ev_pos(&S.dec, 2));
     }
     sdraw();
-    CHECK(drawn_is("1/1 DMX  slots 1-30 of 235  brk 100 mab 12") && drawn_is("  1:   1   2   3   4   5   6   7   8   9  10"), "strips on, the frame: '%s'", drawn[0]);
-    for (unsigned k = 0; k < 7; k++)
-        soft_key(1);
+    CHECK(drawn_is("1/1 DMX  235 slots  brk 100 mab 12") && n_draws == 1, "strips on, the frame: '%s', %u texts", drawn[0], n_draws);
+    soft_key(1);                                         /* Details: the start code and the 235 slots, four a row */
     sdraw();
-    CHECK(S.sub == 7 && S.pkt == 0 && drawn_is("1/1 DMX  slots 211-235 of 235  brk 100 mab 12") && drawn_is("231: 231 232 233 234 235"),
-          "strips on, the last page: page %u, '%s'", S.sub, drawn[0]);
+    CHECK(list_open() && any_drawn("PACKET 1/1") && res_rows() == 59 && details_is(0, "0", "0 1 2 3") && details_is(58, "232", "232 233 234 235"),
+          "strips on, the frame as a list: '%s', %u rows, the first '%s', the last '%s'", drawn[0], res_rows(), details(0), details(58));
     soft_key(1);
     sdraw();
-    CHECK(S.sub == 0 && S.pkt == 0 && drawn_is("1/1 DMX  slots 1-30 of 235  brk 100 mab 12"), "strips on, Next after the last page: page %u, '%s'", S.sub, drawn[0]);
+    CHECK(!list_open() && drawn_is("1/1 DMX  235 slots  brk 100 mab 12"), "strips on, Details again: '%s'", drawn[0]);
     S.view = VIEW_HEX;
     sdraw();
-    sprintf(want, "spb 3.00 thr %d 238 ev p1/7 @30", S.thresh);
-    CHECK(drawn_is(want) && n_draws == 37 && !strcmp(drawn[1], "BK") && !strcmp(drawn[2], "MB") && !strcmp(drawn[3], "00") && !strcmp(drawn[36], "21"),
-          "strips on, hex head: '%s' ('%s' expected), %u texts", drawn[0], want, n_draws);
-    for (unsigned k = 0; k < 6; k++)
-        soft_key(1);
-    sdraw();
-    sprintf(want, "spb 3.00 thr %d 238 ev p7/7 @%u", S.thresh, 114 + 33 * 214);
-    show31("236 bytes at 3 samples a bit, strips on: hex view, last page", 0);
-    CHECK(S.page == 6 && drawn_is(want) && n_draws == 23 && !strcmp(drawn[1], "D6") && !strcmp(drawn[22], "EB"),
-          "strips on, hex page 7: page %u, '%s', %u texts, last '%s'", S.page, drawn[0], n_draws, drawn[22]);
+    sprintf(want, "spb 3.00 thr %d 238 ev @30", S.thresh);
+    CHECK(drawn_is(want) && n_draws == 1, "strips on, hex head: '%s' ('%s' expected), %u texts", drawn[0], want, n_draws);
     soft_key(1);
-    CHECK(S.page == 0, "strips on: Next after the last hex page: page %u", S.page);
+    sdraw();
+    show31("236 bytes at 3 samples a bit, strips on: the events as a list", 0);
+    CHECK(list_open() && any_drawn("EVENTS 238") && res_rows() == 48 && details_is(0, "0", "BK MB 00 01 02") && details_is(47, "235", "E9 EA EB"),
+          "strips on, the events as a list: '%s', %u rows, the first '%s', the last '%s'", drawn[0], res_rows(), details(0), details(47));
+    soft_key(1);
+    CHECK(!list_open() && S.page == 0, "strips on: Details again: page %u", S.page);
     S.view = VIEW_AUTO;
     /* the hunt and the log file read the long list: one row with all 235 slots */
     {
@@ -11123,7 +11192,7 @@ static void section31(void)
         f_stopped = 1;
         decode_task(2);
         sdraw();
-        CHECK(S.hunt == HUNT_OFF && S.status == ST_OK && drawn_is("1/1 DMX  slots 1-30 of 235  brk 100 mab 12"), "the hunt on a long frame: hunt %u, '%s'",
+        CHECK(S.hunt == HUNT_OFF && S.status == ST_OK && drawn_is("1/1 DMX  235 slots  brk 100 mab 12"), "the hunt on a long frame: hunt %u, '%s'",
               S.hunt, drawn[0]);
     }
 
@@ -11137,7 +11206,7 @@ static void section31(void)
             S.view = way & 1 ? VIEW_HEX : VIEW_AUTO;
             set("RUN");
             sdraw();
-            CHECK(S.status == ST_OK && S.dec.use_ll && n_draws >= 4, "%s: no long result to begin with (status %u)", name[way], S.status);
+            CHECK(S.status == ST_OK && S.dec.use_ll && n_draws >= 1, "%s: no long result to begin with (status %u)", name[way], S.status);
             switch (way) {
             case 0:
                 fa_lose();
@@ -11230,19 +11299,18 @@ static void section31(void)
         report_core(k ? core_b : core_a, sizeof core_a);
         snapshot(&S.dec, k ? snap_b : snap_a);
         S.view = VIEW_HEX;
-        do {                                             /* the hex view, page by page */
-            if (k)
-                frame(ys, &p0, &p1, &solid);
-            else
-                sdraw();
-            for (unsigned i = 0; i < n_draws && i < MAXD; i++) {
-                char *at = i ? 0 : strstr(drawn[i], " @");
-                if (at)
-                    *at = 0;                             /* (the long list's position mark) */
-                h += sprintf(h, "%s|", drawn[i]);
-            }
-            soft_key(1);
-        } while (S.page);
+        if (k)                                           /* the hex view: its head, and every event as the list has it */
+            frame(ys, &p0, &p1, &solid);
+        else
+            sdraw();
+        {
+            char *at = strstr(drawn[0], " @");
+            if (at)
+                *at = 0;                                 /* (the long list's position mark) */
+            h += sprintf(h, "%s|", drawn[0]);
+        }
+        for (unsigned r = 0; r < res_rows(); r++)
+            h += sprintf(h, "%s|", details(r));
         CHECK(S.status == ST_OK && S.dec.use_ll == !k && ev_count(&S.dec) == 62, "the short record, %s: status %u, %u events", k ? "strips off" : "strips on",
               S.status, ev_count(&S.dec));
         if (k)
@@ -11295,27 +11363,23 @@ static void section31(void)
     CHECK(S.status == ST_OK && S.spb_q8 == 0x400 && S.dec.use_ll && ev_count(&S.dec) == 515 && pkt_count(&S.dec) == 1 && ev_pos(&S.dec, 0) == 160 &&
           ev_pos(&S.dec, 2) == 272 && ev_pos(&S.dec, 514) == 272 + 44 * 512 && ev_val(&S.dec, 514) == 0,
           "the whole frame: status %u, %u events, BREAK at %u, last slot at %u", S.status, ev_count(&S.dec), ev_pos(&S.dec, 0), ev_pos(&S.dec, 514));
-    for (unsigned k = 0; k < 8; k++)
-        soft_key(1);
     sdraw();
-    show31("a whole DMX frame: page 9 of 18", 1);
-    CHECK(S.sub == 8 && drawn_is("1/1 DMX  slots 241-270 of 512  brk 100 mab 12") && drawn_is("241: 241 242 243 244 245 246 247 248 249 250") &&
-          drawn_is("261:   5   6   7   8   9  10  11  12  13  14") && n_draws == 4, "the whole frame, page 9: '%s' '%s'", drawn[0], drawn[1]);
-    for (unsigned k = 0; k < 9; k++)
-        soft_key(1);
-    sdraw();
-    CHECK(S.sub == 17 && drawn_is("1/1 DMX  slots 511-512 of 512  brk 100 mab 12") && drawn_is("511: 255   0") && n_draws == 2,
-          "the whole frame, page 18: '%s' '%s'", drawn[0], drawn[1]);
+    CHECK(drawn_is("1/1 DMX  512 slots  brk 100 mab 12") && n_draws == 1, "the whole frame: '%s', %u texts", drawn[0], n_draws);
     soft_key(1);
-    CHECK(S.sub == 0 && S.pkt == 0, "the whole frame: Next after the last page: packet %u page %u", S.pkt, S.sub);
+    sdraw();
+    show31("a whole DMX frame: the list", 1);
+    CHECK(list_open() && res_rows() == 129 && details_is(60, "240", "240 241 242 243") && details_is(65, "260", "4 5 6 7") && details_is(128, "512", "0"),
+          "the whole frame as a list: %u rows, '%s' '%s' '%s'", res_rows(), details(60), details(65), details(128));
+    soft_key(1);
+    CHECK(!list_open() && S.sub == 0 && S.pkt == 0, "the whole frame: Details again: packet %u part %u", S.pkt, S.sub);
     S.view = VIEW_HEX;
-    for (unsigned k = 0; k < 14; k++)
-        soft_key(1);
     sdraw();
-    sprintf(want, "spb 4.00 thr %d 515 ev p15/15 @%u", S.thresh, 272 + 44 * 502);
-    CHECK(S.page == 14 && drawn_is(want) && n_draws == 12 && !strcmp(drawn[11], "00"), "the whole frame, hex page 15: '%s' ('%s' expected), %u texts", drawn[0], want, n_draws);
+    sprintf(want, "spb 4.00 thr %d 515 ev @160", S.thresh);
+    CHECK(drawn_is(want) && n_draws == 1, "the whole frame, hex head: '%s' ('%s' expected), %u texts", drawn[0], want, n_draws);
     soft_key(1);
-    CHECK(S.page == 0, "the whole frame: Next after the last hex page: %u", S.page);
+    CHECK(res_rows() == 103 && details_is(102, "510", "FC FD FE FF 00"), "the whole frame, the events as a list: %u rows, the last '%s'", res_rows(), details(102));
+    soft_key(1);
+    CHECK(!list_open() && S.page == 0, "the whole frame: Details again in the hex view: page %u", S.page);
     S.view = VIEW_AUTO;
     {
         /* the report: the packet's line as pkt_emit writes it, in lines of at most 240 characters; a
@@ -11338,15 +11402,18 @@ static void section31(void)
           ev_count(&S.dec), pkt_count(&S.dec));
     {
         unsigned steps = 0, longest;
+        soft_key(1);                                     /* Details: right goes from packet to packet, and round */
         do {
-            soft_key(1);
+            res_change(0, 1);
             steps++;
         } while ((S.pkt || S.sub) && steps < 100);
-        CHECK(steps == 24, "four frames of six pages: back at the first after %u steps", steps);
-        for (unsigned k = 0; k < 20; k++)
-            soft_key(1);
+        CHECK(list_open() && steps == 4, "four frames: back at the first after %u steps to the right", steps);
+        res_change(0, -1);
+        CHECK(S.pkt == 3 && S.sub == 0 && res_rows() == 46 && details_is(45, "180", "180"), "four frames, one to the left: packet %u, %u rows, the last '%s'",
+              S.pkt, res_rows(), details(45));
+        soft_key(1);
         sdraw();
-        CHECK(S.pkt == 3 && S.sub == 2 && drawn_is("4/4 DMX  slots 61-90 of 180  brk 100 mab 12"), "four frames, 20 steps on: '%s'", drawn[0]);
+        CHECK(!list_open() && drawn_is("4/4 DMX  180 slots  brk 100 mab 12"), "four frames, the last one's line: '%s'", drawn[0]);
         longest = unwrap(report(), core_a);
         CHECK(strstr(reply, " events=732 lost=0 weak=0 list=long packets=4 ") && count_str(core_a, "\nDMX n=180 brk=100us mab=12us: 1 2 3 ") == 4 &&
               count_str(core_a, " 178 179 180\n") == 4 && count_str(core_a, "\n") == 6 && longest <= 240 && reply_n < 4400 && !strstr(reply, "# cut"),
@@ -11373,17 +11440,28 @@ static void section31(void)
           ev_val(&S.dec, ev_count(&S.dec) - 1) == big[2047] && ev_pos(&S.dec, ev_count(&S.dec) - 1) == (40 + 2047 * 10) * 3 && !area_changed(AREA_LIST_BYTES),
           "a full long list: status %u, %u events, %u lost, %u bytes written behind it", S.status, ev_count(&S.dec), ev_lost(&S.dec), area_changed(AREA_LIST_BYTES));
     S.view = VIEW_HEX;
-    for (unsigned k = 0; k < 56; k++)
-        soft_key(1);
     sdraw();
-    sprintf(want, "spb 3.00 thr %d 2048+ ev p57/57 @%u", S.thresh, (40 + 2016 * 10) * 3);
-    CHECK(S.page == 56 && drawn_is(want) && n_draws == 33, "a full long list, hex page 57: '%s' ('%s' expected), %u texts", drawn[0], want, n_draws);
+    sprintf(want, "spb 3.00 thr %d 2048+ ev @120", S.thresh);
+    CHECK(drawn_is(want) && n_draws == 1, "a full long list, hex head: '%s' ('%s' expected), %u texts", drawn[0], want, n_draws);
+    soft_key(1);                                         /* 410 rows: two parts, left and right go between them */
+    sdraw();
+    CHECK(list_open() && res_parts() == 2 && res_rows() == 250 && any_drawn("EVENTS 2048 p1/2"), "a full long list, the first part: %u parts, %u rows, '%s'",
+          res_parts(), res_rows(), drawn[0]);
+    res_change(0, 1);
+    sdraw();
+    sprintf(want, "%02X %02X %02X", big[2045], big[2046], big[2047]);
+    CHECK(S.page == 1 && res_rows() == 160 && any_drawn("EVENTS 2048 p2/2") && details_is(159, "2045", want),
+          "a full long list, the second part: page %u, %u rows, '%s', the last '%s' ('%s' expected)", S.page, res_rows(), drawn[0], details(159), want);
+    res_change(0, 1);
+    CHECK(S.page == 0 && res_rows() == 250, "a full long list: right after the last part: page %u", S.page);
+    res_change(0, -1);
+    CHECK(S.page == 1, "a full long list: left before the first part: page %u", S.page);
+    S.page = 0;
     soft_key(1);
-    CHECK(S.page == 0, "a full long list: Next after the last hex page: %u", S.page);
     S.view = VIEW_AUTO;
     sdraw();
     show31("2100 bytes of UART: packet view", 1);
-    CHECK(drawn_is("1/1 no BREAK, 2048 bytes  p1/57"), "a full long list, packet view: '%s'", drawn[0]);
+    CHECK(!list_open() && drawn_is("1/1 no BREAK, 2048 bytes"), "a full long list, packet view: '%s'", drawn[0]);
     {
         /* the report: 4000 characters of packet lines at most, then the line that says where it was cut */
         unsigned longest = unwrap(report(), core_a);
@@ -11565,10 +11643,10 @@ static void section32(void)
           S.status, S.spb_q8, bad, text);
     sdraw();
     show31("the generator's frame at 500 kSa/s", 1);
-    CHECK(any_drawn("1/") && n_draws >= 2, "500 kSa/s: nothing on screen");
+    CHECK(any_drawn("1/") && n_draws == 1, "500 kSa/s: %u texts on screen", n_draws);
     S.view = VIEW_HEX;
     sdraw();
-    CHECK(!strncmp(drawn[0], "spb 2.00 thr ", 13) && strstr(drawn[0], " ev p1/") && !strchr(drawn[0], '?'), "500 kSa/s, hex head: '%s'", drawn[0]);
+    CHECK(!strncmp(drawn[0], "spb 2.00 thr ", 13) && strstr(drawn[0], " ev") && !strchr(drawn[0], '?'), "500 kSa/s, hex head: '%s'", drawn[0]);
     S.view = VIEW_AUTO;
     /* 32b. 250 kSa/s (2.0 ms/div): lr_mid1; almost four frames in the record */
     if (load_any("gen_dmx_inverted_250k_0.bin", sig[0], 8000) == 8000) {
@@ -11609,15 +11687,14 @@ static void section32(void)
             errs -= ev_type(&S.dec, e) == EV_BYTE_ERR;
         CHECK(!errs, "uncertain bytes were counted as errors (%u)", errs);
         S.view = VIEW_HEX;
-        do {
-            sdraw();
-            for (unsigned i = 1; i < n_draws && i < MAXD; i++)
-                marks += strlen(drawn[i]) == 3 && drawn[i][2] == '?';
-            if (!S.page)
-                CHECK(strstr(drawn[0], " ev 3?"), "uncertain bytes, hex head: '%s'", drawn[0]);
-            soft_key(1);
-        } while (S.page);
-        CHECK(marks == 3, "uncertain bytes: %u '?' marks in the hex view", marks);
+        sdraw();
+        CHECK(strstr(drawn[0], " ev 3?"), "uncertain bytes, hex head: '%s'", drawn[0]);
+        for (S.page = 0; S.page < res_parts(); S.page++)     /* every row of the list, part by part */
+            for (unsigned r = 0; r < res_rows(); r++)
+                for (const char *c = details(r); *c; c++)
+                    marks += *c == '?';
+        S.page = 0;
+        CHECK(marks == 3, "uncertain bytes: %u '?' marks in the list of the events", marks);
         S.view = VIEW_AUTO;
         f_depth_idx = 1;
     } else {

@@ -9,7 +9,8 @@ page says how that works, what each protocol needs, and where the limits are.
 2. **The capture is stopped.** A decode always works on a stopped capture, because only then can the whole
    sample memory be read: 4,000 or 8,000 samples per channel, depending on the memory depth.
 3. **The patch reads the sample memory** and runs the decoder over it, one sample at a time.
-4. **The result is drawn**: bytes under the waveform, or a packet view in text.
+4. **The result is shown**: one line at the bottom edge of the plot, and everything else in a list that you
+   open when you want it. Nothing is drawn across the waveform.
 
 So what can be decoded is what fits in one capture. At 1 MSa/s and 8K depth that is 8 ms of signal: one RDM
 exchange, or the start of a DMX frame. A slower time base holds more time with fewer samples per bit.
@@ -28,7 +29,7 @@ Press **Save**, then the top row **Decode menu**. The four soft keys are:
 | Key | What it does |
 |---|---|
 | **Run** | Decodes the capture that is on the screen. If the scope is running, it takes one capture first |
-| **Next** | Goes to the next packet or page of the result |
+| **Details** | Opens the result as a list at the side; press it again, or Back, to close it. In the Lane view the key is **Next** and goes to the next packet |
 | **Learn** | For the Mask and Pulse modes: takes the capture on the screen as the good example |
 | **Settings** | Opens the list below |
 
@@ -49,14 +50,48 @@ Press **Save**, then the top row **Decode menu**. The four soft keys are:
 
 The rows Menu style, Theme and Menus are the same as in the System list.
 
+## The result on the screen
+
+These pictures are from a real scope. Its generator plays a DMX test frame into CH1.
+
+| The result: one line | Details: a DMX frame | Details: another packet |
+|---|---|---|
+| ![One line at the bottom edge of the plot](img/decode_line.png) | ![The DMX frame's values as a list](img/decode_details_dmx.png) | ![A packet's bytes in hex](img/decode_details_hex.png) |
+
+**The line** stays at the bottom edge of the plot (or the top, with Result text = Top) and says what was
+found: which packet of how many, its kind, its size, and for DMX the break and mark-after-break times.
+
+**The Details list** opens with soft key 2. It leaves the left half of the plot visible.
+
+| In the list | What it does |
+|---|---|
+| Up, Down | Scroll through the rows |
+| Left, Right | The packet before, the packet after |
+| Back, or soft key 2 again | Close the list |
+
+What the rows hold depends on what was decoded:
+
+- **A packet**: its bytes in hex, five to a row. The row's name is the number of its first byte. `!` after a
+  byte is a framing error, `?` a byte the decoder is not sure of.
+- **A DMX frame**: four values to a row in decimal. The row's name is the slot number of its first value;
+  value 0 is the start code.
+- **An RDM message**: one row per field: start, sub, len, to, from, tn, port, msgs, subdev, the command,
+  PID, pdl, data, sum. Short fields show their bytes beside the name.
+- **The Hex view**: every event of the capture, five to a row. `BK` is a break, `MB` the mark after it.
+- **An analysis mode** (Meas, Math, FFT, Mask, Pulse): its further lines, at the full width.
+
+A result of more than 250 rows is listed in parts; the title says which ("p2/3"), and Left and Right go
+through the parts before they go to the next packet.
+
 ## The views
 
-- **Lane**: the bytes drawn under the waveform, each under the bits it came from. Needs Screen memory = Strips,
-  because it has to remember where every byte was.
-- **Hex**: every byte of the capture in hex, with breaks and errors marked.
-- **DMX**: the frame's start code and its slots as numbers.
-- **RDM**: the message taken apart: from, to, command, parameter, data, and whether the checksum is right.
-- **Auto**: picks the view that fits what was found.
+The View row decides how the result is read:
+
+- **Auto**: each packet as what it is (a DMX frame, an RDM message, or plain bytes).
+- **Hex**: every event of the capture, with breaks and errors marked.
+- **DMX**, **RDM**: read every packet as that kind.
+- **Lane**: the bytes drawn as boxes right under the waveform, each under the bits it came from. Needs Screen
+  memory = Strips, because it has to remember where every byte was.
 
 ## The hunt
 
