@@ -35,10 +35,11 @@ Other choices: `--sim offline` (no scope there), `--sim stock` (original firmwar
 if not given).
 
 The simulated scope behaves like a scope probing a DMX / RDM line: wire A on channel 1, wire B on
-channel 2. It replays eight real recordings of RDM traffic, and some made-up ones that each
-contain one fault, so that there is something to find. In the real recordings only wire A was
-measured; wire B is made up to match. Voltage figures for B and for A minus B in the simulator are
-therefore not measurements. Its "own screen" on the Remote page is a drawing of the simulator's,
+channel 2. It plays made-up DMX / RDM traffic: a healthy exchange, and records that each contain
+one fault, so that there is something to find, plus two recordings of the scope's own DMX test
+signal. Recordings of a real bus are not part of this repository; if you put your own into
+`scopeapp/simdata` under the names `bus_rdm_1M_1.bin` to `bus_rdm_1M_8.bin`, the simulator plays
+them too. Voltage figures in the simulator are made up and are not measurements. Its "own screen" on the Remote page is a drawing of the simulator's,
 not the real scope's menus, and its firmware update writes to a temporary folder. Its multimeter
 measures made-up values that move (a 12 V battery under a load that switches, a current that goes
 over range for a few seconds every two minutes, a 120 Ω terminator with the leads coming off now
@@ -362,13 +363,13 @@ What changes it, each only after a click:
 Tried on the simulated scope: everything above, including the firmware update against a simulated
 scope and a temporary folder as its drive (and its failures: no drive, a copy that reads back
 wrong, a package the bootloader rejects, a scope that does not come back). The decoding and the
-measurements were also checked against eight real recordings of RDM traffic and recordings of the
-scope's own DMX test signal.
+measurements were also checked against recordings of a real RDM bus (not published) and recordings
+of the scope's own DMX test signal.
 
 For the longer windows the simulator plays, at 1 ms/div and slower: two made-up 32 ms recordings
 (a 512-slot frame; a 150-slot universe with RDM between its frames), the scope's own DMX test
-signal really sampled at 500 kSa/s and 250 kSa/s, and the eight real bus recordings thinned 2:1
-or 4:1, which then fill the middle of the window with a flat line either side. The recorder was
+signal really sampled at 500 kSa/s and 250 kSa/s, and, where they are present, real bus recordings
+thinned 2:1 or 4:1, which then fill the middle of the window with a flat line either side. The recorder was
 run for minutes, not hours.
 
 The Multimeter and the Generator page have run on the simulated scope only. For the multimeter
@@ -428,3 +429,43 @@ few minutes: the simulated scope keeps the real one's pace, and the update is ru
 slot table, the RDM lists, the recorder, and the session report as a browser shows it (that last
 one needs Edge or Chrome on the PC, and is left out without). `tools\shoot.py --only panels` takes
 the pictures of the Multimeter and the Generator page (`Meter-...`, `Gen-...`; about two minutes).
+
+## Running without Python
+
+The app can be built into a Windows program that needs no Python on the PC it runs on (the build
+itself needs Python 3.12 and PyInstaller). From the `desktop` folder:
+
+    python -m venv ..\..\exe_build\venv
+    ..\..\exe_build\venv\Scripts\python -m pip install -r requirements.txt pyinstaller
+    ..\..\exe_build\venv\Scripts\python tools\build_exe.py
+
+Everything goes into a folder `exe_build` beside the repository (`--out DIR` names another), nothing
+into the repository. The program is the folder `exe_build\dist\OpenHDS-Desktop`, about 110 MB:
+`OpenHDS-Desktop.exe` and `_internal`. The two belong together; copy or zip the whole folder. It
+takes the same options as `python -m scopeapp`:
+
+    OpenHDS-Desktop.exe --sim         the simulated scope
+    OpenHDS-Desktop.exe               the scope on USB
+
+- **No console window.** What the app would print, and any error that stops it, is written to
+  `logs\OpenHDS-Desktop-start.log` beside the exe. An error at start-up also shows a message box
+  that names the file.
+- **Its folders** `logs`, `sessions` and `meterlogs` are beside the exe (run from source they are in
+  `desktop`). If the exe sits where it may not write, they are in `%LOCALAPPDATA%\OpenHDS-Desktop`.
+  Building again keeps the three folders of the program in `exe_build\dist`.
+- **Checking a build.** `OpenHDS-Desktop.exe --selfcheck` opens no window and no USB device. It
+  writes to the start log which bundled files it finds (the simulator's recordings, the icon, the Qt
+  plugins, the libusb DLL) and ends with exit code 0 when none is missing.
+- **Shortcuts.** `python tools\build_exe.py --shortcut` puts a shortcut named "OpenHDS Desktop
+  (standalone)" to the built exe on your Desktop and into the Start menu. `--to DIR` writes it into
+  DIR instead, `--shortcut-name NAME` gives it another name, and `--shortcut-args=--sim` makes it
+  start the simulated scope. The shortcut points at the exe where it is: make it again after moving
+  the folder.
+- **Smaller by default.** The build leaves out the parts of Qt the app does not use (translations,
+  the software OpenGL renderer, network, some picture formats). `--full` keeps them, should a
+  later version of the app need one.
+- **The icon** is `scopeapp\icon.ico`, drawn by `tools\make_icon.py` (needs Pillow; only to be run
+  again when the drawing changes).
+
+The Windows driver for the scope is not part of the program: the scope needs the WinUSB driver
+exactly as it does when the app runs from source (see "What you need").

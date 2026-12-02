@@ -29,12 +29,14 @@ def make_app(argv=None):
     if os.environ.get("QT_QPA_PLATFORM") == "offscreen" and os.name == "nt":
         # the offscreen platform knows no system fonts unless it is told where they are
         os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
-    from PySide6 import QtWidgets
+    from PySide6 import QtGui, QtWidgets
     from . import theme
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(argv or sys.argv[:1])
     if not app.property("scopeapp_look"):           # once: setting a style sheet restyles every widget alive
         app.setProperty("scopeapp_look", True)
         app.setApplicationName("Scope bench")
+        # title bar and taskbar; the file sits beside this module, also inside a built program
+        app.setWindowIcon(QtGui.QIcon(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.ico")))
         app.setStyle("Fusion")
         app.setFont(theme.ui_font(14))
         app.setStyleSheet(theme.stylesheet())
