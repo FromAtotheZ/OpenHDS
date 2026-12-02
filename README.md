@@ -20,6 +20,26 @@ This one is from a real scope:
 
 ![The Decode settings on a real scope](docs/img/list_menu_side.png)
 
+## Disclaimer
+
+**You use everything in this repository entirely at your own risk.**
+
+- The firmware patch changes the program inside your oscilloscope. It can make the scope unusable, erase its
+  calibration or settings, or make it measure wrongly. A failed install may need the scope opened and a debug
+  probe to repair, and may not be repairable at all.
+- Installing it is your own decision and your own responsibility. It may end the manufacturer's warranty
+  and support for your device.
+- The authors and contributors accept **no responsibility and no liability** for any damage, loss, wrong
+  measurement, injury or cost that comes from using, or not being able to use, the patch, the tools, the
+  desktop app or the documentation. That includes damage to the scope, to equipment connected to it, and to
+  anything you decide on the basis of what it shows.
+- Nothing here has been checked for safety or accuracy by anyone but its authors, and it was tested on one
+  scope. Do not rely on a patched scope for safety-critical, medical, mains-voltage or certification work.
+- No support is promised. The findings in the notes may be wrong or incomplete.
+- This project is not affiliated with OWON.
+
+The software is provided "as is", without warranty of any kind, as the [licence](LICENSE) says in full.
+
 ## What you get
 
 **On the scope**
