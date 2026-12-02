@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>System menu as a full list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 960px; height: 720px; position: relative; overflow: hidden; background: #05080b; font-family: 'VT323', monospace; font-size: 48px; line-height: 42px; color: #e8edf2">
+
+  <div style="position: absolute; left: 0; top: 0; width: 960px; height: 60px; box-sizing: border-box; border-bottom: 3px solid #1f2933; background: #0d1319; display: flex; align-items: center; gap: 15px; padding: 0 9px">
+    <div style="background: #2bd66b; color: #000000; padding: 0 9px; height: 42px">RUN</div>
+    <div>1.0ms</div>
+    <div style="color: #8a96a1">250KSa/s 8K</div>
+    <div style="flex: 1"></div>
+    <div style="color: #8a96a1">on 01:42:10</div>
+    <svg width="45" height="24" viewBox="0 0 45 24" role="img" aria-label="Battery, charged"><rect x="1.5" y="1.5" width="36" height="21" fill="none" stroke="#8a96a1" stroke-width="3"></rect><rect x="39" y="7.5" width="4.5" height="9" fill="#8a96a1"></rect><rect x="6" y="6" width="27" height="12" fill="#2bd66b"></rect></svg>
+  </div>
+
+  <div style="position: absolute; left: 18px; top: 72px; width: 924px; height: 564px; box-sizing: border-box; border: 3px solid #2a3440; background: #0d1319; padding: 6px 12px; display: flex; flex-direction: column">
+    <div style="height: 54px; display: flex; align-items: center; padding: 0 15px">
+      <div style="color: #2bd66b">SYSTEM</div>
+      <div style="flex: 1"></div>
+      <div style="color: #8a96a1">1-8 of 12</div>
+    </div>
+    <div style="height: 54px; box-sizing: border-box; border: 3px solid #2bd66b; background: #1b2633; display: flex; align-items: center; gap: 18px; padding: 0 12px">
+      <div>Brightness</div>
+      <div style="flex: 1"></div>
+      <div style="width: 240px; height: 18px; background: #33404d"><div style="width: 60%; height: 18px; background: #2bd66b"></div></div>
+      <div style="color: #2bd66b">60%</div>
+    </div>
+    <div style="height: 54px; display: flex; align-items: center; padding: 0 15px">
+      <div>Backlight time</div>
+      <div style="flex: 1"></div>
+      <div>Unlimited</div>
+    </div>
+    <div style="height: 54px; display: flex; align-items: center; padding: 0 15px">
+      <div>Menu time</div>
+      <div style="flex: 1"></div>
+      <div>10 s</div>
+    </div>
+    <div style="height: 54px; display: flex; align-items: center; padding: 0 15px">
+      <div>Shutdown time</div>
+      <div style="flex: 1"></div>
+      <div>Unlimited</div>
+    </div>
+    <div style="height: 54px; display: flex; align-items: center; padding: 0 15px">
+      <div>Buzzer</div>
+      <div style="flex: 1"></div>
+      <div style="width: 78px; height: 36px; box-sizing: border-box; background: #2bd66b; padding: 3px; display: flex; justify-content: flex-end">
+        <div style="width: 30px; height: 30px; background: #f4f7fa"></div>
+      </div>
+    </div>
+    <div style="height: 54px; display: flex; align-items: center; padding: 0 15px">
+      <div>Language</div>
+      <div style="flex: 1"></div>
+      <div>English</div>
+    </div>
+    <div style="height: 54px; display: flex; align-items: center; padding: 0 15px">
+      <div>USB</div>
+      <div style="flex: 1"></div>
+      <div>HID (PC control)</div>
+    </div>
+    <div style="height: 54px; display: flex; align-items: center; padding: 0 15px">
+      <div>About</div>
+      <div style="flex: 1"></div>
+      <div style="color: #8a96a1">open</div>
+    </div>
+    <div style="flex: 1"></div>
+    <div style="height: 42px; display: flex; align-items: center; padding: 0 15px; color: #8a96a1">
+      <div>below: Upgrade, Default setting, Auto cal, Default</div>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; top: 645px; width: 960px; height: 75px; box-sizing: border-box; padding: 0 6px 6px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px">
+    <div style="box-sizing: border-box; border: 3px solid #2a3440; background: #141c25; padding: 0 12px; display: flex; align-items: center">Darker</div>
+    <div style="box-sizing: border-box; border: 3px solid #2a3440; background: #141c25; padding: 0 12px; display: flex; align-items: center">Brighter</div>
+    <div style="box-sizing: border-box; border: 3px solid #2a3440; background: #141c25"></div>
+    <div style="box-sizing: border-box; border: 3px solid #2a3440; background: #141c25"></div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

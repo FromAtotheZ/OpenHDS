@@ -1,0 +1,26 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-12-01T00:40:00Z"},
+  "title": "Scope desktop app mockups",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 0, "y": 0, "w": 1360, "h": 860, "title": "Bench: capture loop, hunt and log running, packets", "expand": "fill"},
+    "Bench-Live.dc.html": {"x": 1440, "y": 0, "w": 1360, "h": 860, "title": "Bench: live view, readings, a setting waiting for its read-back", "expand": "fill"},
+    "Bench-Log.dc.html": {"x": 2880, "y": 0, "w": 1360, "h": 860, "title": "Bench: session log after an hour, errors only, one error opened", "expand": "fill"},
+    "Bench-Stats.dc.html": {"x": 4320, "y": 0, "w": 1360, "h": 860, "title": "Bench: statistics against the limits, the latest reply opened", "expand": "fill"},
+    "Bench-Offline.dc.html": {"x": 0, "y": 980, "w": 1360, "h": 860, "title": "Bench: no scope connected", "expand": "fill"},
+    "Remote.dc.html": {"x": 1440, "y": 980, "w": 1360, "h": 860, "title": "Remote: the scope's own screen and keys, a new picture on its way", "expand": "fill"},
+    "Compact.dc.html": {"x": 2880, "y": 980, "w": 760, "h": 520, "title": "Compact mode: the same window with the panels hidden", "expand": "fill"},
+    "Device.dc.html": {"x": 0, "y": 1960, "w": 760, "h": 640, "title": "Dialog: device and link, command log", "expand": "fill"},
+    "Update.dc.html": {"x": 840, "y": 1960, "w": 640, "h": 600, "title": "Dialog: firmware update, before installing", "expand": "fill"},
+    "Update-Running.dc.html": {"x": 1560, "y": 1960, "w": 640, "h": 600, "title": "Dialog: firmware update, installing", "expand": "fill"},
+    "Update-Done.dc.html": {"x": 2280, "y": 1960, "w": 640, "h": 600, "title": "Dialog: firmware update, installed", "expand": "fill"},
+    "Update-Failed.dc.html": {"x": 3000, "y": 1960, "w": 640, "h": 600, "title": "Dialog: firmware update, not confirmed", "expand": "fill"}
+  },
+  "order": ["Main.dc.html", "Bench-Live.dc.html", "Bench-Log.dc.html", "Bench-Stats.dc.html", "Bench-Offline.dc.html", "Remote.dc.html", "Compact.dc.html", "Device.dc.html", "Update.dc.html", "Update-Running.dc.html", "Update-Done.dc.html", "Update-Failed.dc.html"],
+  "notes": {
+    "heading": {"x": 0, "y": -300, "text": "Scope desktop app", "kind": "title1", "maxW": 5680}
+  },
+  "designSystems": []
+}

@@ -1,0 +1,111 @@
+before: time base 1e-03 depth 4K | generator {':FUNCtion?': 'SINe', ':FUNCtion:FREQuency?': '1.000000e+03', ':FUNCtion:AMPLitude?': '0.000000e+00', ':CHANnel?': 'OFF'} | st=0 st=short st=1/32/1/236/326 fp=0/0/0/1 build=28934558
+A. roll at 100 ms/div: rate 2500, status SCAN, fp (3, 0, 500, 1)
+   fp half a second apart, nothing read: (3, 0, 500, 1) -> (3, 0, 500, 1)
+   with readout mode (X 401): 12 reads, lengths [4000], a read takes 32 .. 62 ms
+      jumps inside a read (not its last 32 samples): [3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+      min / max of the first reads: [(-51, 53), (-51, 53), (-51, 53)]
+      between two reads: seconds, shift that fits best, misfit, samples that went by at the sample rate
+         0.170 s   3288   0.56       426
+         0.171 s   3648   0.56       426
+         0.186 s   3611   0.53       465
+         0.170 s   3651   0.46       426
+         0.186 s   3611   0.54       465
+         0.154 s   3650   0.47       384
+         0.186 s   3609   0.53       464
+         0.170 s   3648   0.49       425
+      11 of 11 pairs overlap cleanly; shift / samples gone by = 7.791 (1.000 = nothing lost, nothing stalled)
+   after: status SCAN, fp (3, 0, 500, 1)
+   without readout mode (X 403): 12 reads, lengths [4000], a read takes 52 .. 120 ms
+      jumps inside a read (not its last 32 samples): [7, 3, 7, 4, 4, 5, 3, 5, 8, 3, 6, 2]
+      min / max of the first reads: [(-51, 53), (-51, 53), (-51, 53)]
+      between two reads: seconds, shift that fits best, misfit, samples that went by at the sample rate
+         0.247 s   3254   2.22       618
+         0.201 s   3054   4.49       504
+         0.186 s   3094   7.63       465
+         0.186 s   3086   6.19       465
+         0.185 s   3062   4.71       464
+         0.201 s   3118   4.92       503
+         0.185 s   3081   7.36       464
+         0.201 s   3086   6.90       503
+   after: status SCAN, fp (3, 0, 500, 1)
+B. running at 1 ms/div, auto sweep: rate 250000, status TRIG, fp (3, 0, 0, 1)
+   without readout mode (X 403): 8 reads, lengths [4000], a read takes 46 .. 58 ms
+      jumps inside a read (not its last 32 samples): [2, 0, 1, 0, 1, 0, 0, 0]
+      min / max of the first reads: [(-52, 53), (-51, 51), (-51, 52)]
+      between two reads: seconds, shift that fits best, misfit, samples that went by at the sample rate
+         0.185 s   3796  16.37     46180
+         0.170 s      5   0.59     42537
+         0.185 s      0   1.33     46280
+         0.185 s      0   1.35     46372
+         0.170 s      1   0.61     42502
+         0.186 s      0   0.18     46383
+         0.186 s      1   0.19     46501
+      3 of 7 pairs overlap cleanly; shift / samples gone by = 0.000 (1.000 = nothing lost, nothing stalled)
+   after: status TRIG, fp (3, 0, 0, 1)
+   with readout mode (X 401): 8 reads, lengths [4000], a read takes 30 .. 54 ms
+      jumps inside a read (not its last 32 samples): [1268, 914, 2, 2279, 1746, 387, 1586, 2]
+      min / max of the first reads: [(-51, 53), (-51, 53), (-50, 52)]
+      between two reads: seconds, shift that fits best, misfit, samples that went by at the sample rate
+         0.154 s   1229  22.50     38608
+         0.170 s   2720  11.38     42494
+         0.170 s   2815   6.42     42595
+         0.185 s   3639  22.93     46358
+         0.155 s   2667  14.41     38773
+         0.186 s   3799   5.56     46483
+         0.155 s   2753   8.76     38839
+   after: status TRIG, fp (3, 0, 0, 1)
+C. 10ms/div: rate 25000, status TRIG, fp (3, 0, 0, 1)
+   roll flag written: status TRIG, fp (3, 0, 500, 1) -> (3, 0, 500, 1)
+   roll flag on, without readout mode (X 403): 10 reads, lengths [4000], a read takes 47 .. 72 ms
+      jumps inside a read (not its last 32 samples): [334, 398, 366, 430, 370, 395, 302, 270, 302, 238]
+      min / max of the first reads: [(-51, 53), (-51, 53), (-51, 53)]
+      between two reads: seconds, shift that fits best, misfit, samples that went by at the sample rate
+         0.185 s   3042   0.00      4627
+         0.185 s   2978   0.00      4636
+         0.202 s   3010   0.00      5038
+         0.186 s   2946   1.87      4650
+         0.186 s   3006   0.00      4650
+         0.185 s   2981   0.00      4636
+         0.201 s   3074   0.00      5024
+         0.186 s   3106   0.00      4650
+      9 of 9 pairs overlap cleanly; shift / samples gone by = 0.642 (1.000 = nothing lost, nothing stalled)
+   after: status TRIG, fp (3, 0, 500, 1)
+C. 1.0ms/div: rate 250000, status TRIG, fp (3, 0, 0, 1)
+   roll flag written: status TRIG, fp (3, 0, 500, 1) -> (3, 0, 500, 1)
+   roll flag on, without readout mode (X 403): 10 reads, lengths [4000], a read takes 50 .. 74 ms
+      jumps inside a read (not its last 32 samples): [7, 3, 6, 3, 3, 8, 3, 7, 3, 4]
+      min / max of the first reads: [(-52, 53), (-51, 53), (-51, 53)]
+      between two reads: seconds, shift that fits best, misfit, samples that went by at the sample rate
+         0.185 s   3769   7.43     46184
+         0.186 s   3280   6.49     46566
+         0.201 s   3102   9.15     50302
+         0.186 s   3752   4.08     46510
+         0.185 s   3772   4.85     46367
+         0.185 s   3786   7.16     46366
+         0.201 s   3132   9.29     50138
+         0.186 s   3210  11.15     46420
+   after: status TRIG, fp (3, 0, 500, 1)
+C. 100us/div: rate 2500000, status TRIG, fp (3, 0, 0, 1)
+   roll flag written: status TRIG, fp (3, 0, 500, 1) -> (3, 0, 500, 1)
+   roll flag on, without readout mode (X 403): 10 reads, lengths [4000], a read takes 47 .. 76 ms
+      jumps inside a read (not its last 32 samples): [7, 4, 8, 9, 2, 3, 4, 2, 7, 8]
+      min / max of the first reads: [(-50, 52), (-50, 53), (-51, 53)]
+      between two reads: seconds, shift that fits best, misfit, samples that went by at the sample rate
+         0.201 s   3054   2.45    503160
+         0.186 s   3178   9.39    464882
+         0.202 s   3368   3.33    503861
+         0.171 s   3240   4.41    428700
+         0.201 s   3432   0.32    501352
+         0.186 s   3240   6.76    465117
+         0.201 s   2990   2.70    503663
+         0.186 s   3797   0.68    464570
+      2 of 9 pairs overlap cleanly; shift / samples gone by = 0.008 (1.000 = nothing lost, nothing stalled)
+   after: status TRIG, fp (3, 0, 500, 1)
+D. stopped at 1 ms/div, 4K. The report alone: 16 ms
+   Pulse LEARN (3 passes): 100 .. 300 ms with the report, 84 ms more than the report alone
+   Pulse RUN (1 pass): 113 .. 358 ms with the report, 97 ms more than the report alone
+   Meas RUN (3 passes, CH2 off): 153 .. 433 ms with the report, 136 ms more than the report alone
+   DMX RUN (a decode): 222 .. 369 ms with the report, 206 ms more than the report alone
+end: settings that differ from before: none
+generator now: {':FUNCtion?': 'SINe', ':FUNCtion:FREQuency?': '1.000000e+03', ':FUNCtion:AMPLitude?': '2.000000e+00', ':CHANnel?': 'OFF'} | time base 1e-03 | status AUTo
+proto=DMX status=none st=0 st=short hunt=off theme=4 st=1/32/30/237/2532 fp=0/0/0/1 build=28934558

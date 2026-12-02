@@ -1,0 +1,178 @@
+"""The identity gate on connect: *IDN?, :MODel?, then :DECode? (analysis/desktop_app.md 5.5)."""
+import unittest
+
+import helpers
+from helpers import WAIT
+from scopelink import Firmware, LinkState, SimScope
+from scopelink.errors import ForeignDevice, LinkLost, NotAvailable
+
+
+class IdentityGate(helpers.LinkCase):
+    def test_patched_firmware_with_build_id(self):
+        events = []
+        link, sim = self.make(SimScope(firmware="patched", build=28771234), listener=events.append)
+        ident = link.identity
+        self.assertEqual((ident.firmware, ident.build, ident.patch, ident.foreign),
+                         (Firmware.PATCHED, 28771234, True, False))
+        self.assertEqual((ident.idn, ident.model), ("OWON,HDS2202S,SIM00001,V2.5.1", "HDS2202S_LS"))
+        self.assertEqual(sim.received, [b"*IDN?", b":MODel?", b":DECode?"])
+        self.assertEqual(link.state, LinkState.CONNECTED)
+        self.assertEqual([e.state for e in events], [LinkState.CONNECTING, LinkState.CONNECTED])
+        self.assertEqual(events[-1].identity, ident)
+        self.assertIn("DMX", link.query(":DECode").result(WAIT))
+        self.assertEqual(len(link.query(":SNAP").result(WAIT)), 153600)
+
+    def test_the_identity_of_the_real_scope(self):
+        """What the scope answered on 2026-12-01, played back by the simulator."""
+        real = helpers.real_queries()
+        link, sim = self.make(SimScope(idn=real["*IDN?"], model=real[":MODel?"], build=28856937))
+        ident = link.identity
+        self.assertEqual((ident.firmware, ident.build, ident.patch, ident.foreign),
+                         (Firmware.PATCHED, 28856937, True, False))
+        self.assertEqual(ident.idn, real["*IDN?"])
+        self.assertTrue(ident.idn.endswith(",V2.5.1"))
+
+    def test_safe_mode(self):
+        link, sim = self.make(SimScope(firmware="safe", build=28771234))
+        ident = link.identity
+        self.assertEqual((ident.firmware, ident.build, ident.patch, ident.safe, ident.foreign),
+                         (Firmware.SAFE_MODE, 28771234, False, True, False))
+        self.assertEqual(link.state, LinkState.CONNECTED)
+        before = len(sim.received)
+        for request in (lambda: link.set(":DECode", "RUN"), lambda: link.set(":DECode", "HUNT"),
+                        lambda: link.set(":MEMory", "CH1"), lambda: link.query(":MEMory")):
+            with self.assertRaises(NotAvailable):
+                request().result(WAIT)
+        self.assertEqual(len(sim.received), before)                    # refused before anything was written
+        self.assertEqual(link.set(":CH1:COUPling", "AC").result(WAIT), "AC")     # stock commands work
+        self.assertIn("safe mode", link.query(":DECode").result(WAIT))
+        self.assertEqual(len(link.query(":SNAP").result(WAIT)), 153600)
+        link.set(":DECode", "REBOOT", confirmed=True).result(WAIT)      # the way out of safe mode
+        self.assertEqual(sim.reboots, 1)
+        self.assertEqual(link.state, LinkState.RESTARTING)
+
+    def test_stock_firmware(self):
+        link, sim = self.make(SimScope(firmware="stock"))
+        ident = link.identity
+        self.assertEqual((ident.firmware, ident.build, ident.patch, ident.foreign),
+                         (Firmware.STOCK, None, False, False))
+        # no answer to :DECode? (an unknown node is harmless), then the probe that shows the scope is alive
+        self.assertEqual(sim.received, [b"*IDN?", b":MODel?", b":DECode?", b"*IDN?"])
+        self.assertEqual(link.state, LinkState.CONNECTED)
+        for request in (lambda: link.query(":DECode"), lambda: link.query(":SNAP"), lambda: link.query(":MEMory"),
+                        lambda: link.set(":DECode", "RUN"), lambda: link.set(":DECode", "UPDATE", confirmed=True),
+                        lambda: link.set(":MEMory", "CH2")):
+            with self.assertRaises(NotAvailable):
+                request().result(WAIT)
+        self.assertEqual(len(sim.received), 4)
+        self.assertEqual(link.set(":CH1:COUPling", "AC").result(WAIT), "AC")
+        self.assertEqual(sim.crashes, [])
+
+    def test_patch_from_before_build_ids_is_not_trusted_by_default(self):
+        link, sim = self.make(SimScope(firmware="patched", build=None))
+        ident = link.identity
+        self.assertEqual((ident.firmware, ident.build, ident.patch), (Firmware.PATCHED, None, False))
+        with self.assertRaises(NotAvailable):
+            link.set(":DECode", "RUN").result(WAIT)
+        self.assertEqual(link.query(":CH1:SCALe").result(WAIT), "1e+00")
+
+    def test_the_caller_decides_which_builds_it_accepts(self):
+        link, sim = self.make(SimScope(firmware="patched", build=None), accept_build=lambda build: True)
+        self.assertTrue(link.identity.patch)
+        link.set(":DECode", "PROTO UART").result(WAIT)
+        link2, sim2 = self.make(SimScope(firmware="patched", build=100), accept_build=lambda build: build in (200, 300))
+        self.assertEqual((link2.identity.firmware, link2.identity.build, link2.identity.patch),
+                         (Firmware.PATCHED, 100, False))
+        with self.assertRaises(NotAvailable):
+            link2.query(":SNAP").result(WAIT)
+        link3, sim3 = self.make(SimScope(firmware="safe", build=100), accept_build=lambda build: build in (200, 300))
+        with self.assertRaises(NotAvailable):                           # safe mode of a build nobody vouched for
+            link3.set(":DECode", "REBOOT", confirmed=True).result(WAIT)
+        self.assertEqual(sim3.reboots, 0)
+
+    def refuses_everything(self, link, sim, sent):
+        """After the identity queries nothing at all goes to a device that is not this scope."""
+        self.assertEqual(sim.received, sent)
+        self.assertTrue(link.identity.foreign)
+        self.assertFalse(link.identity.patch)
+        self.assertEqual(link.state, LinkState.FOREIGN)
+        polled = []
+        link.poll(":TRIGger:STATus", 0.0, lambda *a: polled.append(a))
+        for request in (lambda: link.query(":CH1:SCALe"), lambda: link.query("*IDN"), lambda: link.query(":MODel"),
+                        lambda: link.query(":DATa:WAVe:SCReen:HEAD"), lambda: link.query(":DECode"),
+                        lambda: link.query(":SNAP"), lambda: link.set(":CH1:SCALe", "1V"),
+                        lambda: link.set(":RUNNing", "STOP"), lambda: link.set("*RST", confirmed=True),
+                        lambda: link.set(":AUToseton", confirmed=True),
+                        lambda: link.set(":DECode", "REBOOT", confirmed=True)):
+            with self.assertRaises(ForeignDevice):
+                request().result(WAIT)
+        self.wait_for(lambda: link._transport.closed, "the device to be released")
+        self.assertEqual(sim.received, sent)
+        self.assertEqual(polled, [])
+
+    def test_foreign_model_in_idn_nothing_more_is_sent(self):
+        events = []
+        link, sim = self.make(SimScope(idn="OWON,HDS272S,2212345,V4.0.1"), listener=events.append)
+        self.assertEqual(link.identity.firmware, Firmware.UNKNOWN)
+        self.assertEqual(link.identity.idn, "OWON,HDS272S,2212345,V4.0.1")       # what did answer is still reported
+        self.assertEqual([e.state for e in events], [LinkState.CONNECTING, LinkState.FOREIGN])
+        self.assertEqual(events[-1].identity, link.identity)
+        self.refuses_everything(link, sim, [b"*IDN?"])                  # not even :MODel? was tried on it
+
+    def test_foreign_model_string_nothing_more_is_sent(self):
+        link, sim = self.make(SimScope(model="HDS2102S"))
+        self.assertEqual(link.identity.model, "HDS2102S")
+        self.refuses_everything(link, sim, [b"*IDN?", b":MODel?"])      # no :DECode? on an unknown tree
+
+    def test_both_model_spellings_are_this_scope(self):
+        for model in ("HDS2202S_LS", "HDS2202S"):
+            link, sim = self.make(SimScope(model=model))
+            self.assertFalse(link.identity.foreign, model)
+
+    def test_an_unexpected_decode_reply_is_an_unknown_firmware(self):
+        class Odd(SimScope):
+            def _decode_query(self):
+                self._out(b"hello\n")
+        link, sim = self.make(Odd())
+        self.assertEqual(link.identity.firmware, Firmware.UNKNOWN)
+        self.refuses_everything(link, sim, [b"*IDN?", b":MODel?", b":DECode?"])
+
+    def test_requests_queued_before_a_foreign_device_identified_itself(self):
+        link, sim = self.make(SimScope(idn="OWON,HDS272S,2212345,V4.0.1"), connect=False)
+        queued = [link.query(":CH1:SCALe"), link.set(":RUNNing", "STOP")]
+        link.connect().result(WAIT)
+        for f in queued:
+            with self.assertRaises(ForeignDevice):
+                f.result(WAIT)
+        self.assertEqual(sim.received, [b"*IDN?"])
+
+    def test_a_scope_that_does_not_answer(self):
+        events = []
+        sim = SimScope()
+        sim.go_silent()
+        link, sim = self.make(sim, listener=events.append, connect=False)
+        with self.assertRaises(LinkLost):
+            link.connect().result(WAIT)
+        self.assertEqual(sim.received, [b"*IDN?", b"*IDN?"])            # the command, one probe, then nothing
+        self.assertEqual(link.state, LinkState.LOST)
+        self.assertEqual([e.state for e in events], [LinkState.CONNECTING, LinkState.LOST])
+        self.assertIsNone(link.identity)
+
+    def test_a_device_that_is_not_there(self):
+        sim = SimScope()
+        sim.disappear()
+        link, sim = self.make(sim, connect=False)
+        with self.assertRaises(LinkLost):
+            link.connect().result(WAIT)
+        self.assertEqual(link.state, LinkState.LOST)
+
+    def test_one_slow_idn_reply_is_survived(self):
+        sim = SimScope()
+        sim.drop_replies(1)
+        link, sim = self.make(sim)
+        self.assertEqual(link.identity.firmware, Firmware.PATCHED)
+        self.assertEqual(sim.received[:2], [b"*IDN?", b"*IDN?"])
+
+
+if __name__ == "__main__":
+    unittest.main()

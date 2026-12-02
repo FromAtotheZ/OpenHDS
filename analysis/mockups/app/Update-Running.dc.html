@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Update running</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9aa6b2}a:hover{color:#e8edf2}
+</style>
+</helmet>
+<div role="dialog" aria-label="Firmware update: installing" style="min-height: 600px; display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid #616e7a; background: #0a0f14; color: #e8edf2; font-family: 'Inter', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+<div style="flex: 0 0 auto; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 16px; box-sizing: border-box; background: #0d1319; border-bottom: 1px solid #1f2933">
+<div style="flex: 1 1 0; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Firmware update: installing</div>
+<button type="button" aria-label="Close" disabled="disabled" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: #2c3946"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M4 4 L12 12 M12 4 L4 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+</div>
+<div style="flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 10px"><div style="flex: 1 1 0; min-width: 0; padding: 8px 12px; border: 1px solid #1f2933; border-radius: 6px; background: #05080b"><div style="font-size: 12px; line-height: 16px; color: #9aa6b2">On the scope now</div><div style="font: 17px/24px 'JetBrains Mono', monospace; white-space: nowrap">28853997</div><div style="font: 12px/16px 'JetBrains Mono', monospace; color: #9aa6b2; white-space: nowrap">30 Nov 2026</div></div><span style="color: #9aa6b2"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M3 8 H13 M9 4 L13 8 L9 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><div style="flex: 1 1 0; min-width: 0; padding: 8px 12px; border: 1px solid #1f2933; border-radius: 6px; background: #05080b"><div style="font-size: 12px; line-height: 16px; color: #9aa6b2">Package</div><div style="font: 17px/24px 'JetBrains Mono', monospace; white-space: nowrap">28861502</div><div style="font: 12px/16px 'JetBrains Mono', monospace; color: #9aa6b2; white-space: nowrap">1 Dec 2026 · newer</div></div></div>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px">
+<li style="display: flex; flex-direction: column"><div style="display: flex; align-items: center; gap: 10px"><span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 1px solid #2bd66b; color: #2bd66b; flex: 0 0 auto"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><div style="flex: 1 1 0; min-width: 0; color: #e8edf2; font-weight: 400">Check the package: CRC, model, version</div><div style="font: 12.5px 'JetBrains Mono', monospace; color: #9aa6b2; white-space: nowrap">0.2 s</div></div></li>
+<li style="display: flex; flex-direction: column"><div style="display: flex; align-items: center; gap: 10px"><span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 1px solid #2bd66b; color: #2bd66b; flex: 0 0 auto"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><div style="flex: 1 1 0; min-width: 0; color: #e8edf2; font-weight: 400">Ask the scope to become a drive</div><div style="font: 12.5px 'JetBrains Mono', monospace; color: #9aa6b2; white-space: nowrap">1.1 s</div></div></li>
+<li style="display: flex; flex-direction: column"><div style="display: flex; align-items: center; gap: 10px"><span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 1px solid #e8edf2; color: #e8edf2; flex: 0 0 auto"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M8 2.5 a5.5 5.5 0 1 1 -5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><div style="flex: 1 1 0; min-width: 0; color: #e8edf2; font-weight: 600">Copy Scope.upp and read it back</div><div style="font: 12.5px 'JetBrains Mono', monospace; color: #9aa6b2; white-space: nowrap">6.2 of about 9 s</div></div><div role="progressbar" aria-label="Copy and read back" aria-valuemin="0" aria-valuemax="100" aria-valuenow="69" style="margin: 2px 0 0 30px; height: 8px; border: 1px solid #616e7a; border-radius: 5px; background: #05080b; overflow: hidden"><div style="width: 69%; height: 100%; background: #cfd7df"></div></div></li>
+<li style="display: flex; flex-direction: column"><div style="display: flex; align-items: center; gap: 10px"><span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 1px dashed #616e7a; flex: 0 0 auto"></span><div style="flex: 1 1 0; min-width: 0; color: #9aa6b2; font-weight: 400">Scope restarts and installs</div><div style="font: 12.5px 'JetBrains Mono', monospace; color: #9aa6b2; white-space: nowrap">about 7 s</div></div></li>
+<li style="display: flex; flex-direction: column"><div style="display: flex; align-items: center; gap: 10px"><span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 1px dashed #616e7a; flex: 0 0 auto"></span><div style="flex: 1 1 0; min-width: 0; color: #9aa6b2; font-weight: 400">Reconnect and compare the build number</div><div style="font: 12.5px 'JetBrains Mono', monospace; color: #9aa6b2; white-space: nowrap"></div></div></li>
+</ol>
+<div style="display: flex; gap: 10px; padding: 10px 12px; border: 1px solid #616e7a; border-radius: 6px; background: #0d1319; font-size: 13px; line-height: 19px"><span style="margin-top: 2px"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M4.5 7.5 H11.5 V13 H4.5 Z M6 7.5 V5.5 a2 2 0 0 1 4 0 V7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></span><div>Leave the USB cable in and the scope switched on. Bench, Remote and the other controls are locked until this ends, and the scope shows as a drive, not as a scope, for a few seconds.</div></div>
+<div style="font: 12.5px 'JetBrains Mono', monospace; color: #9aa6b2">7.5 s so far · about 11 s to go</div>
+</div>
+<div style="flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid #1f2933; background: #0d1319">
+<button type="button" disabled="disabled" style="height: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #66727e; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none">Close</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":600}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

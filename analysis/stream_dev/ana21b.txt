@@ -1,0 +1,5 @@
+ 100ms/div   2500 Sa/s: each read's first 3040 samples against one sine: worst rms 29.97; 28 of 29 reads continue the one before bit for bit with 190 .. 191 new samples (the clock: 187 a read); 1 reads did not reach back to the one before
+  50ms/div   5000 Sa/s: each read's first 3040 samples against one sine: worst rms 33.30; 28 of 29 reads continue the one before bit for bit with 381 .. 382 new samples (the clock: 377 a read); 1 reads did not reach back to the one before
+  20ms/div  12500 Sa/s: each read's first 3040 samples against one sine: worst rms 30.90; 28 of 29 reads continue the one before bit for bit with 952 .. 953 new samples (the clock: 935 a read); 1 reads did not reach back to the one before
+  10ms/div  25000 Sa/s: each read's first 3040 samples against one sine: worst rms 30.23; 28 of 29 reads continue the one before bit for bit with 1905 .. 1906 new samples (the clock: 1872 a read); 1 reads did not reach back to the one before
+ 5.0ms/div  50000 Sa/s: each read's first 3040 samples against one sine: worst rms 24.40; 0 of 29 reads continue the one before bit for bit; 29 reads did not reach back to the one before

@@ -1,0 +1,148 @@
+# OpenHDS
+
+Open tools and a firmware patch for the OWON HDS2202S handheld oscilloscope: protocol decoding on the scope,
+list menus, colour themes, full sample memory and screenshots over USB, a PC app, and an emulator that runs the
+firmware without the scope.
+
+This is an unofficial project. It is not made, endorsed or supported by OWON. "OWON" and "HDS2202S" are names of
+their owner and are used here only to say what the project works with.
+
+**The project contains no OWON firmware.** The patch is a set of changes that you apply to OWON's own update
+file, which you get from OWON. See [Installing](#installing-the-patch).
+
+| | | |
+|---|---|---|
+| ![The System menu as a list](docs/img/scope_system.png) | ![The Save menu as a list, with the Decode menu on top](docs/img/scope_save.png) | ![The multimeter screen](docs/img/scope_meter.png) |
+| Stock menus as lists | The decoder sits in the Save menu | The multimeter screen |
+
+Pictures of the scope's screen on this page come from the emulator, which shows the menu layer without traces.
+This one is from a real scope:
+
+![The Decode settings on a real scope](docs/img/list_menu_side.png)
+
+## What you get
+
+**On the scope**
+
+- **Protocol decoding** from the capture memory: UART / RS485, DMX512 and RDM, and six more protocols (among
+  them I2C, SPI, CAN, WS2812 and infrared remote codes). Decoded bytes are drawn under the waveform.
+- **Packet hunt**: the scope arms, captures, decodes and repeats until a packet matches what you asked for.
+  A packet log keeps what went by.
+- **Analysis modes**: measurements over the whole record, math, FFT, a mask test, and a pulse test that finds
+  pulses that are too short, too long, or runts.
+- **List menus** in place of the bar along the bottom, for the trigger, channel, time base and system menus.
+- **Colour themes**, and a browser tool to make your own.
+- **A reworked multimeter screen**: a large reading, minimum / average / maximum, a log.
+- **Safe mode**: hold Back while switching on and the patch stays off until the next power-off.
+
+**Over USB**
+
+- The whole sample memory (`:MEMory?`), the screen as a picture (`:SNAP?`), the decoder's report (`:DECode?`),
+  remote keys, and firmware updates without touching the scope.
+
+**On the PC**
+
+- **A desktop app** ([desktop/](desktop/)): live view, recordings one after another with DMX / RDM timing and
+  voltage checks, the scope's screen and keys, multimeter and generator pages, firmware update. It has a
+  simulated scope, so it can be tried with no hardware.
+- **An emulator** ([tools/emu/](tools/emu/)) that boots the firmware image on the PC and shows its screen. Every
+  build was run there before it went on a scope.
+
+![The desktop app: a capture with its decoded packets](docs/img/app_capture.png)
+
+The app on its simulated scope: a capture loop, the bytes under the waveform, the packet list, and one packet
+opened. The bus and the device IDs in the picture are made up by the simulator.
+
+![The desktop app: timing and voltage statistics against the limits](docs/img/app_stats.png)
+
+## Themes
+
+The scope draws its bars, labels and menus from 16 colours. The patch lets you change 13 of them.
+
+| Matrix | Synthwave | Vaporwave | Game Boy |
+|---|---|---|---|
+| ![Matrix](docs/img/scope_theme1.png) | ![Synthwave](docs/img/scope_theme2.png) | ![Vaporwave](docs/img/scope_theme3.png) | ![Game Boy](docs/img/scope_theme4.png) |
+
+**Built-in themes.** Press **System** and change the **Theme** row: Stock, Matrix, Synthwave, Vaporwave or
+Game Boy. Over USB the same is `:DECode THEme 0` to `4`.
+
+**Your own theme.** Open [tools/theme_editor.html](tools/theme_editor.html) in a browser. It needs no install
+and no network.
+
+![The theme editor](docs/img/theme_editor.png)
+
+1. Pick a preset to start from, or keep Stock.
+2. Click anything on the preview screen to find which colour it uses, then change that colour. The preview
+   has four views: the scope screen, a list menu at the side, a full list menu, and a colour test. The editor
+   warns when a text colour becomes hard to read on its background.
+3. Give the theme a name and press **Save theme file**. You get a small JSON file, like the fifteen in
+   [themes/](themes/).
+
+**Getting a theme onto the scope.** With the scope connected over USB ([docs/SETUP.md](docs/SETUP.md), step 7):
+
+    python tools/theme_apply.py themes/matrix.json            show the commands, send nothing
+    python tools/theme_apply.py themes/matrix.json --send     send them to the scope
+
+The editor's **Copy scope commands** button gives you the same thirteen commands as text, if you want to send
+them with another tool. A theme sent this way lasts until the scope is switched off or its Auto key is
+pressed; send it again afterwards. The built-in themes do not need a PC.
+
+## What it works on, and how well it is tested
+
+- **One model, one firmware version**: HDS2202S (model string `HDS2202S_LS`) with OWON's firmware **V2.5.1**.
+  The tools refuse any other update file.
+- **One scope so far.** Everything here was developed and tested on a single unit.
+- A failed install can leave the scope dark. Recovery then needs a debug probe on the SWD pins inside the scope.
+  **Use it at your own risk.** There is no warranty (see [LICENSE](LICENSE)).
+- The patch removes the seven languages other than English to make room.
+
+## Installing the patch
+
+You need OWON's own `Scope.upp` for V2.5.1 and a web browser. The steps, the risks and the way back are in
+[release/INSTALL.md](release/INSTALL.md). In short:
+
+1. Open the patcher page from the [latest release](https://github.com/FromAtotheZ/OpenHDS/releases/latest) and choose OWON's `Scope.upp`.
+   The page runs on your computer only and gives you a patched `Scope.upp`.
+2. Put the patched file on the scope the way OWON's updates are installed.
+
+## Building it yourself, and using the tools
+
+- [docs/SETUP.md](docs/SETUP.md): from a fresh checkout to a built package, tests, the emulator and the app.
+- [docs/TOOLS.md](docs/TOOLS.md): what each tool is for and how to start it.
+- [docs/CONTINUING.md](docs/CONTINUING.md): how the patch is put together, what has been found out about the
+  scope, the rules that keep a scope alive, and what is still open.
+
+## What is where
+
+| Folder | Contents |
+|---|---|
+| [fw/](fw/) | The patch: C and a little assembly, the linker script, and host tests that run on the PC |
+| [tools/](tools/) | Build, checks, patch maker, USB tools, emulator, Ghidra scripts |
+| [desktop/](desktop/) | The PC app, its simulator and its tests |
+| [themes/](themes/) | Colour themes |
+| [analysis/](analysis/) | The findings: hardware, memory map, FPGA registers, bootloader, storage, SCPI, menus, and the working notes |
+| [release/](release/) | The patch file, the patcher page and the install notes for the current build |
+| [docs/](docs/) | Setup, tools, and how to continue the work |
+
+## What is not here, and why
+
+OWON's firmware is OWON's. This repository therefore has no update file, no firmware image, no patched image,
+no decompiled code and no dump of the firmware's texts. Everything that needs the firmware takes it from the
+file you supply ([docs/SETUP.md](docs/SETUP.md)). The patch file in [release/](release/) holds only bytes this
+project adds; the tool that makes it checks that ([tools/fwpatch.py](tools/fwpatch.py)).
+
+The notes in [analysis/](analysis/) describe how the scope works: addresses, register maps, file formats,
+command lists, and what routines do, in this project's own words.
+
+Recordings of a real DMX / RDM bus are not included either. The recordings in the test folders come from the
+scope's own signal generator or are computed, and the device IDs in examples and tests are made up. Tests that
+replay recordings of a real bus skip them.
+
+## Thanks
+
+[OpenOSC](https://github.com/bve/OpenOSC), a firmware for another handheld scope, was a source of ideas for
+features. No code was taken from it.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). It covers this project's own code and documents, not OWON's firmware.

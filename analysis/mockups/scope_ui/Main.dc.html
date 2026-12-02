@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scope screen, proposed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 960px; height: 720px; position: relative; overflow: hidden; background: #05080b; font-family: 'VT323', monospace; font-size: 48px; line-height: 42px; color: #e8edf2">
+
+  <div style="position: absolute; left: 0; top: 0; width: 960px; height: 60px; box-sizing: border-box; border-bottom: 3px solid #1f2933; background: #0d1319; display: flex; align-items: center; gap: 15px; padding: 0 9px">
+    <div style="background: #e5484d; color: #ffffff; padding: 0 9px; height: 42px">STOP</div>
+    <div>500us</div>
+    <div style="color: #8a96a1">1MSa/s 8K</div>
+    <div style="flex: 1; height: 18px; background: #1a232d; position: relative">
+      <div style="position: absolute; left: 12.5%; top: 0; width: 75%; height: 18px; box-sizing: border-box; border: 3px solid #c9d2db"></div>
+      <div style="position: absolute; left: calc(50% - 1.5px); top: -6px; width: 3px; height: 30px; background: #ff8a1f"></div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 9px">
+      <div style="background: #ff8a1f; color: #000000; padding: 0 6px; height: 42px">T</div>
+      <svg width="30" height="36" viewBox="0 0 30 36" aria-hidden="true"><path d="M3 31.5 H13.5 V4.5 H27" fill="none" stroke="#ff8a1f" stroke-width="3"></path></svg>
+      <div style="color: #ffd400">1</div>
+      <div>2.00V</div>
+    </div>
+    <svg width="45" height="24" viewBox="0 0 45 24" role="img" aria-label="Battery, charged"><rect x="1.5" y="1.5" width="36" height="21" fill="none" stroke="#8a96a1" stroke-width="3"></rect><rect x="39" y="7.5" width="4.5" height="9" fill="#8a96a1"></rect><rect x="6" y="6" width="27" height="12" fill="#2bd66b"></rect></svg>
+  </div>
+
+  <svg width="900" height="600" viewBox="0 0 900 600" style="position: absolute; left: 33px; top: 60px; display: block" shape-rendering="crispEdges" aria-hidden="true">
+    <defs>
+      <pattern id="main-gh" width="15" height="75" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="#3d4853"></rect></pattern>
+      <pattern id="main-gv" width="75" height="15" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="#3d4853"></rect></pattern>
+      <pattern id="main-b1" width="9" height="9" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="9" fill="#ffd400"></rect></pattern>
+      <pattern id="main-b2" width="9" height="9" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="9" fill="#19c8ff"></rect></pattern>
+    </defs>
+    <rect x="0" y="0" width="900" height="600" fill="#000000"></rect>
+    <rect x="0" y="0" width="900" height="600" fill="url(#main-gh)"></rect>
+    <rect x="0" y="0" width="900" height="600" fill="url(#main-gv)"></rect>
+    <rect x="1.5" y="1.5" width="897" height="597" fill="none" stroke="#3d4853" stroke-width="3"></rect>
+    <rect x="501" y="54" width="249" height="231" fill="url(#main-b1)"></rect>
+    <path d="M0,133.5 H439.5 V55.5 H472.5 V286.5 H499.5 V55.5 H750 M501,286.5 H750 M751.5,55.5 V133.5 H900" fill="none" stroke="#ffd400" stroke-width="3"></path>
+    <rect x="501" y="357" width="249" height="114" fill="url(#main-b2)"></rect>
+    <path d="M0,406.5 H439.5 V472.5 H472.5 V358.5 H499.5 V472.5 H750 M501,358.5 H750 M751.5,472.5 V406.5 H900" fill="none" stroke="#19c8ff" stroke-width="3"></path>
+  </svg>
+
+  <div style="position: absolute; left: 474px; top: 60px; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-top: 12px solid #ff8a1f"></div>
+  <div style="position: absolute; left: 0; top: 285px; width: 30px; height: 30px; background: #ffd400; color: #000000; font-size: 36px; line-height: 30px; text-align: center">1</div>
+  <div style="position: absolute; left: 0; top: 495px; width: 30px; height: 30px; background: #19c8ff; color: #000000; font-size: 36px; line-height: 30px; text-align: center">2</div>
+  <div style="position: absolute; left: 933px; top: 135px; width: 27px; height: 30px; background: #ff8a1f; color: #000000; font-size: 36px; line-height: 30px; text-align: center">T</div>
+
+  <div style="position: absolute; left: 39px; top: 555px; width: 888px; height: 96px; box-sizing: border-box; border: 3px solid #2a3440; background: #0d1319; padding: 3px 9px; display: flex; flex-direction: column">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="background: #e04bd0; color: #000000; padding: 0 9px; height: 42px">RDM</div>
+      <div>GET DEVICE_INFO</div>
+      <div style="flex: 1"></div>
+      <div style="color: #2bd66b">checksum OK</div>
+      <div style="color: #8a96a1">1/2</div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 18px">
+      <div>7FF2:00000045 &gt; 7FF1:00000101</div>
+      <div style="flex: 1"></div>
+      <div style="color: #8a96a1">brk 180 mab 21</div>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; top: 660px; width: 960px; height: 60px; box-sizing: border-box; border-top: 3px solid #1f2933; background: #0d1319; display: flex; align-items: center; gap: 18px; padding: 0 9px">
+    <div style="display: flex; align-items: center; gap: 9px">
+      <div style="background: #ffd400; color: #000000; padding: 0 9px; height: 42px">1</div>
+      <div>1.00V</div>
+      <div style="color: #8a96a1">DC</div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 9px">
+      <div style="background: #19c8ff; color: #000000; padding: 0 9px; height: 42px">2</div>
+      <div>2.00V</div>
+      <div style="color: #8a96a1">DC</div>
+    </div>
+    <div style="flex: 1"></div>
+    <div style="display: flex; align-items: center; gap: 9px">
+      <div style="background: #e04bd0; color: #000000; padding: 0 9px; height: 42px">DMX</div>
+      <div>CH1-CH2</div>
+      <div style="color: #8a96a1">found, try 3</div>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

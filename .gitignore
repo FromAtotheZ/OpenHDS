@@ -1,0 +1,27 @@
+# OWON's firmware in any form: never commit it
+*.upp
+/extracted/
+/fw/build/
+/backups/
+/ghidra/
+/ghidra_boot/
+*_decomp.c
+strings_en.txt
+
+# build and run leftovers
+__pycache__/
+*.pyc
+*.o
+*.elf
+*.map
+*.exe
+/fw/test/test_ui
+/fw/test/test_menu
+/fw/test/test_analyze
+/fw/test/test_lowrate
+/fw/test/test_keepset
+/fw/test/test_decoder
+/desktop/.venv/
+/desktop/logs/
+/tools/emu/.cache/
+/patched/

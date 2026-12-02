@@ -1,0 +1,30 @@
+:FUNCtion?	SINe
+
+:FUNCtion:FREQuency?	1.000000e+03
+
+:FUNCtion:PERiod?	1.000000e-03
+
+:FUNCtion:AMPLitude?	0.000000e+00
+
+:FUNCtion:OFFSet?	0.000000e+00
+
+:FUNCtion:HIGHt?	5.000000e-01
+
+:FUNCtion:LOW?	-5.000000e-01
+
+:FUNCtion:SYMMetry?	0.0
+
+:FUNCtion:DTYCycle?	500.000
+
+:FUNCtion:WIDTh?	5.000000e-04
+
+:FUNCtion:RISing?	1.953120e-06
+
+:FUNCtion:FALing?	1.953120e-06
+
+:FUNCtion:LOAD?	INF
+
+:FUNCtion:BUZZer?	ON
+
+:CHANnel?	OFF
+

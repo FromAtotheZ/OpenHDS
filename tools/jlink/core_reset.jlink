@@ -1,0 +1,6 @@
+connect
+w4 E0042004, 00000300
+rsettype 1
+r
+g
+exit

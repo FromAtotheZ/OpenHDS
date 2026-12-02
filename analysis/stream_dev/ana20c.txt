@@ -1,0 +1,13 @@
+reads 0 -> 1: stretch 2123 and 3070 samples; the later one has 440 new samples at its end (the clock says 426); over the 2123 samples they share: mean difference 0.000 counts, 2123 identical
+reads 1 -> 2: stretch 3070 and 3069 samples; the later one has 456 new samples at its end (the clock says 426); over the 2613 samples they share: mean difference 0.000 counts, 2613 identical
+reads 2 -> 3: stretch 3069 and 3066 samples; the later one has 416 new samples at its end (the clock says 465); over the 2650 samples they share: mean difference 0.000 counts, 2650 identical
+reads 3 -> 4: stretch 3066 and 3064 samples; the later one has 456 new samples at its end (the clock says 426); over the 2608 samples they share: mean difference 0.000 counts, 2608 identical
+reads 4 -> 5: stretch 3064 and 3061 samples; the later one has 416 new samples at its end (the clock says 465); over the 2645 samples they share: mean difference 0.000 counts, 2645 identical
+reads 5 -> 6: stretch 3061 and 3067 samples; the later one has 464 new samples at its end (the clock says 384); over the 2603 samples they share: mean difference 0.000 counts, 2603 identical
+reads 6 -> 7: stretch 3067 and 3064 samples; the later one has 416 new samples at its end (the clock says 464); over the 2648 samples they share: mean difference 0.000 counts, 2648 identical
+reads 7 -> 8: stretch 3064 and 3063 samples; the later one has 456 new samples at its end (the clock says 425); over the 2607 samples they share: mean difference 0.000 counts, 2607 identical
+reads 8 -> 9: stretch 3063 and 3068 samples; the later one has 424 new samples at its end (the clock says 463); over the 2644 samples they share: mean difference 0.000 counts, 2644 identical
+reads 9 -> 10: stretch 3068 and 3066 samples; the later one has 456 new samples at its end (the clock says 426); over the 2610 samples they share: mean difference 0.000 counts, 2610 identical
+reads 10 -> 11: stretch 3066 and 3063 samples; the later one has 416 new samples at its end (the clock says 464); over the 2647 samples they share: mean difference 0.000 counts, 2647 identical
+stitched: 6939 samples = 2.78 s from 12 reads (4816 new samples after the first); one sine over all of it: amplitude 50.6 counts, residual rms 0.66, worst 2.5 counts
+the time between the first and the last read by the clock: 1.935 s = 4837 samples

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Device and link</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9aa6b2}a:hover{color:#e8edf2}
+</style>
+</helmet>
+<div role="dialog" aria-label="Device and link" style="min-height: 640px; display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid #616e7a; background: #0a0f14; color: #e8edf2; font-family: 'Inter', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+<div style="flex: 0 0 auto; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 16px; box-sizing: border-box; background: #0d1319; border-bottom: 1px solid #1f2933">
+<div style="flex: 1 1 0; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Device and link</div>
+<a href="Main.dc.html" aria-label="Close" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; color: #9aa6b2"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M4 4 L12 12 M12 4 L4 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
+</div>
+<div style="flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px; box-sizing: border-box">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap">Connected scope</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="6">
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid #1f2933; white-space: nowrap"><div style="color: #9aa6b2">{{f.name}}</div><div style="font: 13px/20px 'JetBrains Mono', monospace; color: {{f.color}}; overflow: hidden; text-overflow: ellipsis">{{f.value}}</div></div>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><button type="button" style="height: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none">Disconnect</button><button type="button" style="height: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none">Restart scope</button><a href="Update.dc.html" style="height: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M3 8 H13 M9 4 L13 8 L9 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>Update firmware</a><div style="flex: 1 1 200px; min-width: 0; color: #9aa6b2; font-size: 12.5px; line-height: 17px">Disconnect frees the USB link for the command-line tools. Only one program can hold it.</div></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px"><h2 style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap">Command log</h2><label style="display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 13px; white-space: nowrap"><input type="checkbox" checked="checked" style="width: 15px; height: 15px; margin: 0; flex: 0 0 auto; accent-color: #cfd7df">Hide the polling of traces and status</label><div style="flex: 1 1 10px"></div><button type="button" style="height: 28px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; text-decoration: none">Measure link speed</button><button type="button" style="height: 28px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; text-decoration: none">Open log file</button></div>
+<table style="width: 100%; table-layout: fixed; border-collapse: collapse; font: 12.5px/18px 'JetBrains Mono', monospace">
+<thead><tr style="color: #9aa6b2"><th scope="col" style="width: 110px; box-sizing: border-box; padding: 3px 8px; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden">Time</th><th scope="col" style="width: 210px; box-sizing: border-box; padding: 3px 8px; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden">Sent</th><th scope="col" style="box-sizing: border-box; padding: 3px 8px; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden">Reply</th><th scope="col" style="width: 76px; box-sizing: border-box; padding: 3px 8px; font-weight: 500; text-align: right; white-space: nowrap; overflow: hidden">Took</th></tr></thead>
+<tbody>
+<sc-for list="{{log}}" as="l" hint-placeholder-count="7">
+<tr style="border-top: 1px solid #1f2933">
+<td style="padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #9aa6b2">{{l.t}}</td><td style="padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.cmd}}</td><td style="padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="display: inline-flex; align-items: center; gap: 5px; color: {{l.color}}"><sc-if value="{{l.ok}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if><sc-if value="{{l.bad}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M4 4 L12 12 M12 4 L4 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>{{l.reply}}</span></td><td style="padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; color: #9aa6b2">{{l.ms}}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+<div style="display: flex; align-items: center; gap: 8px"><input type="text" value=":CH1:SCALe?" aria-label="Command to send" style="height: 32px; width: 100%; min-width: 0; padding: 0 8px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #05080b; color: #e8edf2; font: 13px 'JetBrains Mono', monospace"><button type="button" style="height: 32px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none">Send</button></div>
+<div style="color: #9aa6b2; font-size: 12.5px; line-height: 17px">Only commands on the fixed safe list are sent. A refused command shows in the log and never reaches the scope.</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 2px 14px; font: 12.5px/18px 'JetBrains Mono', monospace; color: #9aa6b2"><span style="font-family: 'Inter', system-ui, sans-serif; font-weight: 600; color: #e8edf2">Link speed, measured 14:01:50</span><span>live plot 9 updates/s</span><span>setting and read-back 36 ms</span><span>capture 55 ms</span><span>screen picture 5.5 s</span></div>
+</div>
+<div style="flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid #1f2933; background: #0d1319">
+<a href="Main.dc.html" style="height: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none">Close</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":760,"height":640}}'>
+class Component extends DCLogic {
+renderVals() {
+return {
+ "facts": [
+  {
+   "name": "Model",
+   "value": "HDS2202S_LS",
+   "color": "#e8edf2"
+  },
+  {
+   "name": "Stock firmware",
+   "value": "V2.5.1",
+   "color": "#e8edf2"
+  },
+  {
+   "name": "Patch",
+   "value": "active",
+   "color": "#2bd66b"
+  },
+  {
+   "name": "Patch build",
+   "value": "28853997 · 30 Nov 2026",
+   "color": "#e8edf2"
+  },
+  {
+   "name": "Safe mode",
+   "value": "off",
+   "color": "#e8edf2"
+  },
+  {
+   "name": "USB",
+   "value": "5345:1234 · WinUSB",
+   "color": "#e8edf2"
+  }
+ ],
+ "log": [
+  {
+   "t": "14:03:05.204",
+   "cmd": ":MEMory?",
+   "reply": "8000 samples",
+   "ms": "55 ms",
+   "color": "#e8edf2",
+   "ok": false,
+   "bad": false
+  },
+  {
+   "t": "14:03:06.870",
+   "cmd": ":CH2:SCALe 1V",
+   "reply": "read back 1.00V",
+   "ms": "36 ms",
+   "color": "#2bd66b",
+   "ok": true,
+   "bad": false
+  },
+  {
+   "t": "14:03:09.102",
+   "cmd": ":CH1:SCALe?? (typed)",
+   "reply": "refused: not on the list",
+   "ms": "not sent",
+   "color": "#ff6b6b",
+   "ok": false,
+   "bad": true
+  },
+  {
+   "t": "14:03:19.310",
+   "cmd": ":SNAP?",
+   "reply": "153600 bytes",
+   "ms": "5.5 s",
+   "color": "#e8edf2",
+   "ok": false,
+   "bad": false
+  },
+  {
+   "t": "14:03:21.412",
+   "cmd": "key F2",
+   "reply": "sent",
+   "ms": "36 ms",
+   "color": "#2bd66b",
+   "ok": true,
+   "bad": false
+  }
+ ]
+};
+}
+}
+</script>
+</body>
+</html>

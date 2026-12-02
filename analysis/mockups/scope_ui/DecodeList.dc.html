@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Decode as a packet list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 960px; height: 720px; position: relative; overflow: hidden; background: #05080b; font-family: 'VT323', monospace; font-size: 48px; line-height: 42px; color: #e8edf2">
+
+  <div style="position: absolute; left: 0; top: 0; width: 960px; height: 60px; box-sizing: border-box; border-bottom: 3px solid #1f2933; background: #0d1319; display: flex; align-items: center; gap: 15px; padding: 0 9px">
+    <div style="background: #2bd66b; color: #000000; padding: 0 9px; height: 42px">LOG</div>
+    <div>500us</div>
+    <div style="color: #8a96a1">1MSa/s 8K</div>
+    <div style="flex: 1; height: 18px; background: #1a232d; position: relative">
+      <div style="position: absolute; left: 12.5%; top: 0; width: 75%; height: 18px; box-sizing: border-box; border: 3px solid #c9d2db"></div>
+      <div style="position: absolute; left: calc(50% - 1.5px); top: -6px; width: 3px; height: 30px; background: #ff8a1f"></div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 9px">
+      <div style="background: #ff8a1f; color: #000000; padding: 0 6px; height: 42px">T</div>
+      <svg width="30" height="36" viewBox="0 0 30 36" aria-hidden="true"><path d="M3 31.5 H13.5 V4.5 H27" fill="none" stroke="#ff8a1f" stroke-width="3"></path></svg>
+      <div style="color: #ffd400">1</div>
+      <div>2.00V</div>
+    </div>
+    <svg width="45" height="24" viewBox="0 0 45 24" role="img" aria-label="Battery, charged"><rect x="1.5" y="1.5" width="36" height="21" fill="none" stroke="#8a96a1" stroke-width="3"></rect><rect x="39" y="7.5" width="4.5" height="9" fill="#8a96a1"></rect><rect x="6" y="6" width="27" height="12" fill="#2bd66b"></rect></svg>
+  </div>
+
+  <svg width="900" height="600" viewBox="0 0 900 600" style="position: absolute; left: 33px; top: 60px; display: block" shape-rendering="crispEdges" aria-hidden="true">
+    <defs>
+      <pattern id="list-gh" width="15" height="75" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="#3d4853"></rect></pattern>
+      <pattern id="list-gv" width="75" height="15" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="#3d4853"></rect></pattern>
+      <pattern id="list-b1" width="9" height="9" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="9" fill="#ffd400"></rect></pattern>
+      <pattern id="list-b2" width="9" height="9" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="9" fill="#19c8ff"></rect></pattern>
+    </defs>
+    <rect x="0" y="0" width="900" height="600" fill="#000000"></rect>
+    <rect x="0" y="0" width="900" height="600" fill="url(#list-gh)"></rect>
+    <rect x="0" y="0" width="900" height="600" fill="url(#list-gv)"></rect>
+    <rect x="1.5" y="1.5" width="897" height="597" fill="none" stroke="#3d4853" stroke-width="3"></rect>
+    <rect x="501" y="30" width="249" height="136" fill="url(#list-b1)"></rect>
+    <path d="M0,91.5 H439.5 V31.5 H472.5 V166.5 H499.5 V31.5 H750 M501,166.5 H750 M751.5,31.5 V91.5 H900" fill="none" stroke="#ffd400" stroke-width="3"></path>
+    <rect x="501" y="195" width="249" height="77" fill="url(#list-b2)"></rect>
+    <path d="M0,226.5 H439.5 V271.5 H472.5 V196.5 H499.5 V271.5 H750 M501,196.5 H750 M751.5,271.5 V226.5 H900" fill="none" stroke="#19c8ff" stroke-width="3"></path>
+  </svg>
+
+  <div style="position: absolute; left: 474px; top: 60px; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-top: 12px solid #ff8a1f"></div>
+  <div style="position: absolute; left: 0; top: 175px; width: 30px; height: 30px; background: #ffd400; color: #000000; font-size: 36px; line-height: 30px; text-align: center">1</div>
+  <div style="position: absolute; left: 0; top: 318px; width: 30px; height: 30px; background: #19c8ff; color: #000000; font-size: 36px; line-height: 30px; text-align: center">2</div>
+
+  <div style="position: absolute; left: 33px; top: 360px; width: 900px; height: 300px; box-sizing: border-box; border-top: 3px solid #2a3440; background: #0b1016; display: flex; flex-direction: column">
+    <div style="height: 42px; display: flex; align-items: center; gap: 15px; padding: 0 12px; color: #8a96a1">
+      <div style="width: 58px; text-align: right">#</div>
+      <div style="width: 154px">time s</div>
+      <div style="width: 96px">type</div>
+      <div style="flex: 1">packet</div>
+      <div style="width: 135px; text-align: right">result</div>
+    </div>
+    <div style="height: 42px; display: flex; align-items: center; gap: 15px; padding: 0 12px">
+      <div style="width: 58px; text-align: right; color: #8a96a1">41</div>
+      <div style="width: 154px">12.345</div>
+      <div style="width: 96px"><span style="background: #6ea8ff; color: #000000; padding: 0 6px">DMX</span></div>
+      <div style="flex: 1">512 slots, start 00</div>
+      <div style="width: 135px; text-align: right; color: #2bd66b">ok</div>
+    </div>
+    <div style="height: 42px; display: flex; align-items: center; gap: 15px; padding: 0 12px">
+      <div style="width: 58px; text-align: right; color: #8a96a1">42</div>
+      <div style="width: 154px">12.368</div>
+      <div style="width: 96px"><span style="background: #e04bd0; color: #000000; padding: 0 6px">RDM</span></div>
+      <div style="flex: 1">GET DEVICE_INFO</div>
+      <div style="width: 135px; text-align: right; color: #2bd66b">ok</div>
+    </div>
+    <div style="height: 42px; box-sizing: border-box; border: 3px solid #2bd66b; background: #1b2633; display: flex; align-items: center; gap: 15px; padding: 0 9px">
+      <div style="width: 58px; text-align: right; color: #8a96a1">43</div>
+      <div style="width: 154px">12.371</div>
+      <div style="width: 96px"><span style="background: #e04bd0; color: #000000; padding: 0 6px">RDM</span></div>
+      <div style="flex: 1">ACK, 19 bytes</div>
+      <div style="width: 135px; text-align: right; color: #2bd66b">ok</div>
+    </div>
+    <div style="height: 42px; display: flex; align-items: center; gap: 15px; padding: 0 12px">
+      <div style="width: 58px; text-align: right; color: #8a96a1">44</div>
+      <div style="width: 154px">12.391</div>
+      <div style="width: 96px"><span style="background: #6ea8ff; color: #000000; padding: 0 6px">DMX</span></div>
+      <div style="flex: 1">512 slots, start 00</div>
+      <div style="width: 135px; text-align: right; color: #2bd66b">ok</div>
+    </div>
+    <div style="height: 42px; display: flex; align-items: center; gap: 15px; padding: 0 12px">
+      <div style="width: 58px; text-align: right; color: #8a96a1">45</div>
+      <div style="width: 154px">12.414</div>
+      <div style="width: 96px"><span style="background: #e04bd0; color: #000000; padding: 0 6px">RDM</span></div>
+      <div style="flex: 1">GET SENSOR_VALUE</div>
+      <div style="width: 135px; text-align: right; color: #2bd66b">ok</div>
+    </div>
+    <div style="height: 42px; display: flex; align-items: center; gap: 15px; padding: 0 12px">
+      <div style="width: 58px; text-align: right; color: #8a96a1">46</div>
+      <div style="width: 154px">12.417</div>
+      <div style="width: 96px"><span style="background: #e04bd0; color: #000000; padding: 0 6px">RDM</span></div>
+      <div style="flex: 1; color: #ff8f93">reply, 3 bad bytes</div>
+      <div style="width: 135px; text-align: right; color: #ff8f93">framing</div>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; top: 660px; width: 960px; height: 60px; box-sizing: border-box; border-top: 3px solid #1f2933; background: #0d1319; display: flex; align-items: center; gap: 18px; padding: 0 9px">
+    <div style="display: flex; align-items: center; gap: 9px">
+      <div style="background: #ffd400; color: #000000; padding: 0 9px; height: 42px">1</div>
+      <div>2.00V</div>
+      <div style="color: #8a96a1">DC</div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 9px">
+      <div style="background: #19c8ff; color: #000000; padding: 0 9px; height: 42px">2</div>
+      <div>2.00V</div>
+      <div style="color: #8a96a1">DC</div>
+    </div>
+    <div style="flex: 1"></div>
+    <div style="display: flex; align-items: center; gap: 9px">
+      <div style="background: #e04bd0; color: #000000; padding: 0 9px; height: 42px">DMX</div>
+      <div>46 packets</div>
+      <div style="color: #ff8f93">1 bad</div>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-12-01T03:10:00Z"},
+  "title": "Scope colour palettes",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 0, "y": 0, "w": 960, "h": 860, "title": "Stock (what the scope has now)"},
+    "Graphite.dc.html": {"x": 1040, "y": 0, "w": 960, "h": 860, "title": "Graphite: neutral greys"},
+    "Midnight.dc.html": {"x": 2080, "y": 0, "w": 960, "h": 860, "title": "Midnight: blue-black"},
+    "Ember.dc.html": {"x": 3120, "y": 0, "w": 960, "h": 860, "title": "Ember: warm dark"},
+    "Signal.dc.html": {"x": 4160, "y": 0, "w": 960, "h": 860, "title": "Signal: amber and blue channels"},
+    "Contrast.dc.html": {"x": 5200, "y": 0, "w": 960, "h": 860, "title": "High contrast: black, white, pure colours"},
+    "Matrix.dc.html": {"x": 0, "y": 1260, "w": 960, "h": 860, "title": "Matrix: green on black"},
+    "Synthwave.dc.html": {"x": 1040, "y": 1260, "w": 960, "h": 860, "title": "Synthwave: hot pink and cyan on purple"},
+    "Amber.dc.html": {"x": 2080, "y": 1260, "w": 960, "h": 860, "title": "Amber terminal: one hue"},
+    "Ice.dc.html": {"x": 3120, "y": 1260, "w": 960, "h": 860, "title": "Ice: white and azure, red trigger"},
+    "Lava.dc.html": {"x": 4160, "y": 1260, "w": 960, "h": 860, "title": "Lava: red, orange and gold"},
+    "Vaporwave.dc.html": {"x": 5200, "y": 1260, "w": 960, "h": 860, "title": "Vaporwave: pastels on violet"},
+    "Cyberpunk.dc.html": {"x": 0, "y": 2240, "w": 960, "h": 860, "title": "Cyberpunk: acid yellow, cyan and pink"},
+    "GameBoy.dc.html": {"x": 1040, "y": 2240, "w": 960, "h": 860, "title": "Game Boy: four olive greens"},
+    "Royal.dc.html": {"x": 2080, "y": 2240, "w": 960, "h": 860, "title": "Royal: gold and lilac on purple"}
+  },
+  "order": ["Main.dc.html", "Graphite.dc.html", "Midnight.dc.html", "Ember.dc.html", "Signal.dc.html", "Contrast.dc.html", "Matrix.dc.html", "Synthwave.dc.html", "Amber.dc.html", "Ice.dc.html", "Lava.dc.html", "Vaporwave.dc.html", "Cyberpunk.dc.html", "GameBoy.dc.html", "Royal.dc.html"],
+  "notes": {
+    "wild": {"x": 0, "y": 960, "text": "Wildcards", "kind": "title1", "maxW": 6160},
+    "heading": {"x": 0, "y": -300, "text": "Scope colour palettes", "kind": "title1", "maxW": 6160}
+  },
+  "designSystems": []
+}

@@ -1,0 +1,162 @@
+image ../../../fw/build/step1d/Scope.upp
+tree RAM block 0x20000d6c..0x20001934 (3016 bytes)
+
+literals with a value inside the block that an ldr reads: 6
+  0x08012f7c: 0x20000d6c  loaded at 0x8012f5a
+  0x08019ffc: 0x20000d6c  loaded at 0x8019f86, 0x8019fbe, 0x8019fd6
+  0x0801dbb0: 0x20000d6c  loaded at 0x801d7c2
+  0x08028560: 0x20000d6c  loaded at 0x802847e, 0x802849c, 0x80284b6, 0x80284c6
+  0x0802856c: 0x2000154c  loaded at 0x80284e0, 0x802852c, 0x8028548
+  0x0804bbf0: 0x20001900  loaded at 0x804bb04
+words with such a value that no instruction loads (lookalikes): 72
+  0x0800d550: 0x20001200  bytes 521cc0e9 [00120020] 70474ff0  strd r1, r2, [r0]; movs r0, #0
+  0x0800ea26: 0x20001204  bytes a830c0e9 [04120020] 11f0f1fd  strd r1, r2, [r0, #0x10]; movs r0, #0
+  0x0800eae6: 0x20001204  bytes a830c0e9 [04120020] 11f091fd  strd r1, r2, [r0, #0x10]; movs r0, #0
+  0x0800ef10: 0x20001854  bytes 3248c0f8 [54180020] 31490860  str.w r1, [r0, #0x854]; movs r0, #0
+  0x0800ef8c: 0x20001854  bytes 5018c0f8 [54180020] 12490860  str.w r1, [r0, #0x854]; movs r0, #0
+  0x08018910: 0x200010f1  bytes 284880f8 [f1100020] 27490870  strb.w r1, [r0, #0xf1]; movs r0, #0
+  0x0801891e: 0x200010f0  bytes 254880f8 [f0100020] fbf741fb  strb.w r1, [r0, #0xf0]; movs r0, #0
+  0x0801894c: 0x200010f1  bytes 194880f8 [f1100020] 18490870  strb.w r1, [r0, #0xf1]; movs r0, #0
+  0x0801895a: 0x200010f0  bytes 164880f8 [f0100020] fbf723fb  strb.w r1, [r0, #0xf0]; movs r0, #0
+  0x0801a1c6: 0x20001039  bytes 044880f8 [39100020] 14f093fe  strb.w r1, [r0, #0x39]; movs r0, #0
+  0x0801a9e4: 0x20001080  bytes 054880f8 [80100020] 70bd0320  strb.w r1, [r0, #0x80]; movs r0, #0
+  0x0801b0bc: 0x2000111c  bytes 1e1180f8 [1c110020] e9490860  strb.w r1, [r0, #0x11c]; movs r0, #0
+  0x08020316: 0x200012e4  bytes 0988a0f8 [e4120020] ace7fff7  strh.w r1, [r0, #0x2e4]; movs r0, #0
+  0x0802431c: 0x20001020  bytes 1c4a52f8 [20100020] 1ef0ccf8  ldr.w r1, [r2, r0, lsl #2]; movs r0, #0
+  0x0802491e: 0x20001034  bytes 143840f8 [34100020] 0090464b  str.w r1, [r0, r4, lsl #3]; movs r0, #0
+  0x080270d0: 0x20001000  bytes 041b8df8 [00100020] 8df80100  strb.w r1, [sp]; movs r0, #0
+  0x08027c48: 0x20001204  bytes a830c0e9 [04120020] f8f7e0fc  strd r1, r2, [r0, #0x10]; movs r0, #0
+  0x0802a3f0: 0x200011b4  bytes 8831c0f8 [b4110020] 534981f8  str.w r1, [r0, #0x1b4]; movs r0, #0
+  0x0802a4ea: 0x200011d4  bytes 0121c0f8 [d4110020] 2649c1f8  str.w r1, [r0, #0x1d4]; movs r0, #0
+  0x0802adbe: 0x2000165e  bytes 8c21a0f8 [5e160020] 14494870  strh.w r1, [r0, #0x65e]; movs r0, #0
+  0x0802fd04: 0x2000111e  bytes 044880f8 [1e110020] 03490860  strb.w r1, [r0, #0x11e]; movs r0, #0
+  0x080393dc: 0x2000102c  bytes 2e1080f8 [2c100020] d7f722f9  strb.w r1, [r0, #0x2c]; movs r0, #0
+  0x0803ebf0: 0x2000102c  bytes 201080f8 [2c100020] 01490872  strb.w r1, [r0, #0x2c]; movs r0, #0
+  0x0803ee86: 0x200016a8  bytes a016a0f8 [a8160020] e5f70bfd  strh.w r1, [r0, #0x6a8]; movs r0, #0
+  0x08041370: 0x20001161  bytes 144880f8 [61110020] 70bd2846  strb.w r1, [r0, #0x161]; movs r0, #0
+  0x08041388: 0x20001161  bytes 0e4880f8 [61110020] f2e73c2c  strb.w r1, [r0, #0x161]; movs r0, #0
+  0x08041398: 0x20001161  bytes 0a4880f8 [61110020] eae7782c  strb.w r1, [r0, #0x161]; movs r0, #0
+  0x080413a8: 0x20001161  bytes 064880f8 [61110020] e2e700bf  strb.w r1, [r0, #0x161]; movs r0, #0
+  0x080415b6: 0x20001162  bytes 134880f8 [62110020] 70bd0a2c  strb.w r1, [r0, #0x162]; movs r0, #0
+  0x080415c6: 0x20001162  bytes 0f4880f8 [62110020] f6e7142c  strb.w r1, [r0, #0x162]; movs r0, #0
+  0x080415d6: 0x20001162  bytes 0b4880f8 [62110020] eee71e2c  strb.w r1, [r0, #0x162]; movs r0, #0
+  0x080415e6: 0x20001162  bytes 074880f8 [62110020] e6e73c2c  strb.w r1, [r0, #0x162]; movs r0, #0
+  0x080415f6: 0x20001162  bytes 034880f8 [62110020] dee700bf  strb.w r1, [r0, #0x162]; movs r0, #0
+  0x08041820: 0x20001164  bytes 144880f8 [64110020] 70bd2846  strb.w r1, [r0, #0x164]; movs r0, #0
+  0x08041838: 0x20001164  bytes 0e4880f8 [64110020] f2e71e2c  strb.w r1, [r0, #0x164]; movs r0, #0
+  0x08041848: 0x20001164  bytes 0a4880f8 [64110020] eae73c2c  strb.w r1, [r0, #0x164]; movs r0, #0
+  0x08041858: 0x20001164  bytes 064880f8 [64110020] e2e70420  strb.w r1, [r0, #0x164]; movs r0, #0
+  0x08042e78: 0x20001073  bytes 721080f8 [73100020] 04497439  strb.w r1, [r0, #0x73]; movs r0, #0
+  0x080451c2: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x080451fe: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x080452d8: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x08045314: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x0804540a: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x08045448: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x0804551e: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x0804555c: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x080458ea: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x08045926: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x08045a00: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x08045a3c: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x08045b36: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x08045c86: 0x20001002  bytes 0432cde9 [02100020] 00900190  strd r1, r0, [sp, #8]; movs r0, #0
+  0x08045f16: 0x20001086  bytes 1321a0f8 [86100020] f249a1f8  strh.w r1, [r0, #0x86]; movs r0, #0
+  0x08045fe4: 0x20001072  bytes 0a21a0f8 [72100020] be49a1f8  strh.w r1, [r0, #0x72]; movs r0, #0
+  0x0804616a: 0x20001252  bytes 1021a0f8 [52120020] 1146a1f8  strh.w r1, [r0, #0x252]; movs r0, #0
+  0x0804634c: 0x200011e6  bytes 1a21a0f8 [e6110020] 1146a1f8  strh.w r1, [r0, #0x1e6]; movs r0, #0
+  0x08046384: 0x200011fe  bytes fc11a0f8 [fe110020] 1146a1f8  strh.w r1, [r0, #0x1fe]; movs r0, #0
+  0x080463bc: 0x20001216  bytes 1412a0f8 [16120020] 1146a1f8  strh.w r1, [r0, #0x216]; movs r0, #0
+  0x0804c7f8: 0x2000189b  bytes 9bbf574a [9b180020] 93f9e501  adds r3, r3, r2; movs r0, #0
+  0x0804d8ac: 0x20001000  bytes 00000500 [00100020] 00200020  table / bitmap data
+  0x0804da08: 0x20001000  bytes 00040008 [00100020] 007f0000  table / bitmap data
+  0x0804deec: 0x20001100  bytes 000a0011 [00110020] 80404080  table / bitmap data
+  0x0804df2c: 0x20001000  bytes 00080008 [00100020] 00200040  table / bitmap data
+  0x0804e0aa: 0x20001800  bytes 00000600 [00180020] 00200078  table / bitmap data
+  0x0804e34c: 0x20001000  bytes 00080008 [00100020] 00200040  table / bitmap data
+  0x08050d7a: 0x20001000  bytes 00080008 [00100020] 004000f8  table / bitmap data
+  0x08051200: 0x20001000  bytes 00080010 [00100020] 00200040  table / bitmap data
+  0x080515a0: 0x20001000  bytes 000000f8 [00100020] 00200040  table / bitmap data
+  0x08051730: 0x20001000  bytes 00000000 [00100020] 00200040  table / bitmap data
+  0x0805185e: 0x20001000  bytes 00080008 [00100020] 007c0000  table / bitmap data
+  0x08051ce2: 0x20001000  bytes 00080008 [00100020] 00200040  table / bitmap data
+  0x08052082: 0x20001000  bytes 00f80010 [00100020] 00400040  table / bitmap data
+movt #0x2000/#0x2001 instructions: 0 []
+
+RAM literals below 0x20002934 that are loaded: 1581; walks: 5244; resolved accesses: 5288
+
+resolved accesses inside the block: 0
+nearest resolved access below the block ends at 0x20000d69 (pc 0x0801c500); nearest above starts at 0x2000193c (pc 0x0801456a)
+
+not resolved (pointer value below the end of the block at that point): 425
+    203  passed in r1 to call                           [OTHER]  pointer values 0x2000008c..0x20000c1b
+     83  indexed access, index register unknown         [OTHER]  pointer values 0x20000020..0x20000c32
+     33  passed in r0 to call                           [OTHER]  pointer values 0x200000c8..0x20000c32
+     24  used by                                        [OTHER]  pointer values 0x20000414..0x200009ec
+     21  returned in r0                                 [OTHER]  pointer values 0x200000b4..0x20000c32
+     17  passed in r2 to call                           [OTHER]  pointer values 0x20000108..0x20000834
+     13  live at an indirect jump                       [OTHER]  pointer values 0x200000b4..0x20000818
+      9  used by                                        [add_node]  pointer values 0x20000d6c..0x2000154c
+      6  stored to memory                               [OTHER]  pointer values 0x200004c4..0x20000ae1
+      3  used by                                        [dispatcher]  pointer values 0x20000d6c..0x20000d6c
+      3  passed in r2 to an indirect call               [OTHER]  pointer values 0x20000858..0x20000858
+      2  used by                                        [child lookup]  pointer values 0x200009ec..0x20000d6c
+      2  used by                                        [builder]  pointer values 0x20000834..0x20000d6c
+      2  indexed access, index register unknown         [add_node]  pointer values 0x2000154c..0x2000154c
+      1  passed in r2 to call                           [child lookup]  pointer values 0x20000d6c..0x20000d6c
+      1  passed in r0 to call                           [dispatcher]  pointer values 0x20000b18..0x20000b18
+      1  passed in r0 to an indirect call               [dispatcher]  pointer values 0x20000ae1..0x20000ae1
+      1  passed in r3 to call                           [OTHER]  pointer values 0x200000d4..0x200000d4
+
+the same, outside the four tree functions, pointer at or above 0x20000834 (the objects just below the block): 51
+  0x08021cc6  pointer 0x20000c32  indexed access, index register unknown
+  0x08021ce2  pointer 0x20000c32  indexed access, index register unknown
+  0x08021cee  pointer 0x20000c32  passed in r0 to call 0x08015438
+  0x08021cf2  pointer 0x20000c32  returned in r0
+  0x0801e378  pointer 0x20000c1b  passed in r1 to call 0x0800ca14
+  0x0801e378  pointer 0x20000c1a  passed in r0 to call 0x0800ca14
+  0x0801e398  pointer 0x20000c1a  indexed access, index register unknown
+  0x0801d73a  pointer 0x20000b18  passed in r0 to call 0x08024a94
+  0x0801d756  pointer 0x20000b18  passed in r0 to call 0x08024a94
+  0x0801d778  pointer 0x20000b18  passed in r0 to call 0x08024a94
+  0x0801d78a  pointer 0x20000b18  passed in r0 to call 0x08024a94
+  0x0801e3a6  pointer 0x20000b18  passed in r0 to call 0x0800ca78
+  0x0801e3ac  pointer 0x20000b18  passed in r0 to call 0x0800cae0
+  0x0801e3be  pointer 0x20000b18  passed in r0 to call 0x0801e6a4
+  0x0801e3ee  pointer 0x20000b04  indexed access, index register unknown
+  0x0801e4ba  pointer 0x20000ae1  passed in r0 to call 0x0800ceb4
+  0x0801e5ec  pointer 0x20000ae1  passed in r0 to call 0x0800cb0a
+  0x0801e616  pointer 0x20000ae1  passed in r0 to call 0x0800cb0a
+  0x0801e61c  pointer 0x20000ae1  passed in r0 to call 0x0800cae0
+  0x0804cd8a  pointer 0x20000ae1  stored to memory
+  0x0804cd8c  pointer 0x20000ae1  passed in r0 to call 0x0804a936
+  0x080166ea  pointer 0x200009ec  used by `add r0, r6`
+  0x08016710  pointer 0x200009ec  used by `add r0, r6`
+  0x0801d5bc  pointer 0x200009ec  used by `adds r0, r2, r1`
+  0x0801e3e8  pointer 0x200009ec  indexed access, index register unknown
+  0x0801e444  pointer 0x200009ec  used by `adds r0, r2, r1`
+  0x0801e4ae  pointer 0x200009ec  used by `adds r0, r2, r1`
+  0x0801e4b0  pointer 0x200009ec  passed in r1 to call 0x0800ceb4
+  0x0804cbfc  pointer 0x20000858  used by `smlabb r3, r3, r1, r2`
+  0x0804cc0e  pointer 0x20000858  passed in r2 to an indirect call
+  0x0804cc64  pointer 0x20000858  used by `smlabb r3, r3, r1, r2`
+  0x0804cc74  pointer 0x20000858  passed in r2 to an indirect call
+  0x0804ce7c  pointer 0x20000858  used by `smlabb r3, r3, r1, r2`
+  0x0804ce9c  pointer 0x20000858  passed in r2 to an indirect call
+  0x0801547a  pointer 0x20000834  used by `add.w r0, r1, r0, lsl #2`
+  0x08015496  pointer 0x20000834  used by `add.w r0, r2, r1, lsl #2`
+  0x0801549c  pointer 0x20000834  passed in r2 to call 0x0800cb0a
+  0x080154b2  pointer 0x20000834  used by `add.w r1, r2, r1, lsl #2`
+  0x080154cc  pointer 0x20000834  used by `add.w r1, r2, r1, lsl #2`
+  0x080154e2  pointer 0x20000834  used by `add.w r0, r1, r0, lsl #2`
+  0x0801c4bc  pointer 0x20000834  used by `add.w r0, r1, r0, lsl #2`
+  0x0801c4d6  pointer 0x20000834  passed in r1 to call 0x0801d600
+  0x0801c4d6  pointer 0x20000834  passed in r2 to call 0x0801d600
+  0x0801c4f2  pointer 0x20000834  used by `add.w r1, r2, r1, lsl #2`
+  0x0801d598  pointer 0x20000834  passed in r1 to call 0x0801d6fc
+  0x0801d5dc  pointer 0x20000834  passed in r0 to call 0x08019f80
+  0x0801d610  pointer 0x20000834  used by `add.w r1, r3, r2, lsl #2`
+  0x0801e548  pointer 0x20000834  returned in r0
+  0x0801e548  pointer 0x20000834  returned in r0
+  0x0801e560  pointer 0x20000834  used by `add.w r4, r1, r0, lsl #2`
+  0x0801e6ba  pointer 0x20000834  used by `add.w r0, r1, r0, lsl #2`

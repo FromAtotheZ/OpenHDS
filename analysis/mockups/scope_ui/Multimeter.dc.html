@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Multimeter screen, proposed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 960px; height: 720px; position: relative; overflow: hidden; background: #05080b; font-family: 'VT323', monospace; font-size: 48px; line-height: 42px; color: #e8edf2">
+
+  <div style="position: absolute; left: 0; top: 0; width: 960px; height: 60px; box-sizing: border-box; border-bottom: 3px solid #1f2933; background: #0d1319; display: flex; align-items: center; gap: 15px; padding: 0 9px">
+    <div style="background: #6ea8ff; color: #000000; padding: 0 9px; height: 42px">DC V</div>
+    <div style="color: #2bd66b">AUTO</div>
+    <div style="color: #8a96a1">range 20V</div>
+    <div style="flex: 1"></div>
+    <div style="width: 18px; height: 18px; background: #e5484d"></div>
+    <div style="color: #ff8f93">REC 00:12:41</div>
+    <svg width="45" height="24" viewBox="0 0 45 24" role="img" aria-label="Battery, charged"><rect x="1.5" y="1.5" width="36" height="21" fill="none" stroke="#8a96a1" stroke-width="3"></rect><rect x="39" y="7.5" width="4.5" height="9" fill="#8a96a1"></rect><rect x="6" y="6" width="27" height="12" fill="#2bd66b"></rect></svg>
+  </div>
+
+  <div style="position: absolute; left: 33px; top: 75px; width: 894px; height: 252px; display: flex; align-items: flex-start; gap: 24px">
+    <div style="font-size: 300px; line-height: 252px; color: #f4f7fa">12.345</div>
+    <div style="display: flex; flex-direction: column; padding-top: 30px">
+      <div style="font-size: 144px; line-height: 114px; color: #8a96a1">V</div>
+      <div style="color: #8a96a1">DC</div>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 33px; top: 336px; width: 894px; height: 48px; display: flex; align-items: center; gap: 30px">
+    <div style="display: flex; gap: 12px"><div style="color: #8a96a1">MIN</div><div>12.301</div></div>
+    <div style="display: flex; gap: 12px"><div style="color: #8a96a1">AVG</div><div>12.344</div></div>
+    <div style="display: flex; gap: 12px"><div style="color: #8a96a1">MAX</div><div>12.388</div></div>
+    <div style="flex: 1"></div>
+    <div style="color: #8a96a1">n 2412</div>
+  </div>
+
+  <div style="position: absolute; left: 33px; top: 396px; width: 894px; height: 24px; background: #1a232d">
+    <div style="width: 61.7%; height: 24px; background: #2bd66b"></div>
+  </div>
+  <div style="position: absolute; left: 33px; top: 423px; width: 894px; height: 42px; display: flex; justify-content: space-between; color: #8a96a1">
+    <div>0</div>
+    <div>5</div>
+    <div>10</div>
+    <div>15</div>
+    <div>20V</div>
+  </div>
+
+  <div style="position: absolute; left: 33px; top: 474px; width: 894px; height: 159px; box-sizing: border-box; border: 3px solid #26303a; background: #0b1016">
+    <svg width="888" height="153" viewBox="0 0 888 153" style="display: block" shape-rendering="crispEdges" role="img" aria-label="Trend of the reading over the last ten minutes, slowly rising">
+      <path d="M0,76.5 H888" fill="none" stroke="#33404d" stroke-width="3" stroke-dasharray="3 12"></path>
+      <polyline points="0,96 60,90 120,102 180,84 240,87 300,66 360,72 420,60 480,78 540,69 600,51 660,63 720,54 780,66 840,57 888,60" fill="none" stroke="#f4f7fa" stroke-width="3"></polyline>
+    </svg>
+    <div style="position: absolute; left: 9px; top: 3px; color: #8a96a1">last 10 min</div>
+    <div style="position: absolute; right: 9px; top: 105px; color: #8a96a1">12.30..12.39</div>
+  </div>
+
+  <div style="position: absolute; left: 0; top: 645px; width: 960px; height: 75px; box-sizing: border-box; padding: 0 6px 6px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px">
+    <div style="box-sizing: border-box; border: 3px solid #2a3440; background: #141c25; padding: 0 12px; display: flex; align-items: center">Function</div>
+    <div style="box-sizing: border-box; border: 3px solid #2a3440; background: #141c25; padding: 0 12px; display: flex; align-items: center">Range</div>
+    <div style="box-sizing: border-box; border: 3px solid #2a3440; background: #141c25; padding: 0 12px; display: flex; align-items: center">Rel</div>
+    <div style="box-sizing: border-box; border: 3px solid #e5484d; background: #1b2633; padding: 0 12px; display: flex; align-items: center; color: #ff8f93">Log 1s</div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

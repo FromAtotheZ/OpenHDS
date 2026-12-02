@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Remote</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9aa6b2}a:hover{color:#e8edf2}
+</style>
+</helmet>
+<div style="min-height: 860px; display: flex; background: #05080b; color: #e8edf2; font-family: 'Inter', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+<nav aria-label="Views" style="flex: 0 0 120px; display: flex; flex-direction: column; gap: 4px; padding: 10px 8px; box-sizing: border-box; background: #0a0f14; border-right: 1px solid #1f2933">
+<div role="status" aria-label="Scope state" style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; padding: 8px; border: 1px solid #1f2933; border-radius: 8px; background: #0d1319">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; white-space: nowrap"><span style="width: 9px; height: 9px; border-radius: 50%; background: #2bd66b; flex: 0 0 auto"></span>Connected</div>
+<div style="height: 30px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 5px; font: 600 15px 'JetBrains Mono', monospace; letter-spacing: 0.06em; background: #2bd66b; color: #04130a; border: 1px solid #2bd66b">RUN</div>
+<div style="font: 600 14px/18px 'JetBrains Mono', monospace; color: #2bd66b; white-space: nowrap">Trig'd</div>
+<div style="font-size: 11.5px; line-height: 14px; color: #9aa6b2; white-space: nowrap">plot paused</div>
+</div>
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 6px; text-decoration: none; font-weight: 400; background: transparent; color: #9aa6b2; box-shadow: inset 3px 0 0 transparent">Bench</a>
+<a href="Remote.dc.html" aria-current="page" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 6px; text-decoration: none; font-weight: 600; background: #1e2a36; color: #e8edf2; box-shadow: inset 3px 0 0 #e8edf2">Remote</a>
+<div style="flex: 1 1 auto"></div>
+<a href="Device.dc.html" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 6px; text-decoration: none; font-weight: 400; background: transparent; color: #9aa6b2; box-shadow: inset 3px 0 0 transparent"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M4.5 4.5 H11.5 V11.5 H4.5 Z M6.5 2.5 V4.5 M9.5 2.5 V4.5 M6.5 11.5 V13.5 M9.5 11.5 V13.5 M2.5 6.5 H4.5 M2.5 9.5 H4.5 M11.5 6.5 H13.5 M11.5 9.5 H13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>Device</a>
+<a href="Compact.dc.html" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 6px; text-decoration: none; font-weight: 400; background: transparent; color: #9aa6b2; box-shadow: inset 3px 0 0 transparent"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M6 3 V6 H3 M13 6 H10 V3 M10 13 V10 H13 M3 10 H6 V13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>Compact</a>
+</nav>
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+<div style="flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: #0d1319; border-bottom: 1px solid #1f2933">
+<button type="button" disabled="disabled" style="height: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #66727e; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M13 8 a5 5 0 1 1 -1.6 -3.7 M13 2.8 V5 H10.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>Refresh now</button>
+<label style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; font-weight: 500; white-space: nowrap"><input type="checkbox" checked="checked" style="width: 15px; height: 15px; margin: 0; accent-color: #cfd7df">Refresh after each key</label>
+<button type="button" style="height: 36px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M2.5 3.5 H13.5 V12.5 H2.5 Z M2.5 10.5 L6 7.5 L9 10 L11 8.5 L13.5 10.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>Save scope screen</button>
+<div style="flex: 1 1 10px"></div>
+<div style="font: 12.5px 'JetBrains Mono', monospace; color: #9aa6b2; white-space: nowrap">one picture takes about 5.5 s</div>
+</div>
+<div style="flex: 1 1 auto; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 16px; padding: 16px; box-sizing: border-box">
+<div style="flex: 0 1 642px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<div role="status" style="display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid #616e7a; border-radius: 6px; background: #0d1319">
+<div style="display: flex; align-items: center; gap: 12px; white-space: nowrap"><span style="font-weight: 600">Reading the new screen</span><div role="progressbar" aria-label="Screen read" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62" style="flex: 1 1 40px; min-width: 40px; height: 8px; border: 1px solid #616e7a; border-radius: 5px; background: #05080b; overflow: hidden"><div style="width: 62%; height: 100%; background: #cfd7df"></div></div><span style="font: 12.5px 'JetBrains Mono', monospace">62 % · 3.4 of about 5.5 s</span></div>
+<div style="font-size: 12.5px; line-height: 17px; color: #9aa6b2">The picture below is from 14:03:19. Two keys were sent after it was taken.</div>
+</div>
+<div style="position: relative; border: 1px dashed #616e7a; border-radius: 4px; overflow: hidden; background: #000000">
+<svg viewBox="0 0 320 240" role="img" aria-label="The scope's own screen as it was at 14:03:19: status bar, two traces, the Decode list with Baud selected, and the soft key labels Run, Next, Learn, Settings" shape-rendering="crispEdges" style="display: block; width: 100%; height: auto; background: #000000; opacity: 0.55">
+<rect x="0" y="0" width="320" height="20" fill="#0d1319"></rect>
+<rect x="3" y="3" width="26" height="14" fill="#2bd66b"></rect>
+<g font-family="JetBrains Mono, monospace" font-size="10" fill="#e8edf2">
+<text x="6" y="14" fill="#000000">RUN</text>
+<text x="36" y="14">500us</text>
+<text x="250" y="14" fill="#F8E400">1 2.00V</text>
+</g>
+<path d="M11 60 H40 V35 H70 V60 H85 V35 H100 V60 H135" fill="none" stroke="#F8E400" stroke-width="1"></path>
+<path d="M11 130 H40 V155 H70 V130 H85 V155 H100 V130 H135" fill="none" stroke="#68C4F0" stroke-width="1"></path>
+<rect x="140" y="22" width="174" height="165" fill="#000000" stroke="#8a96a1" stroke-width="1"></rect>
+<rect x="141" y="76" width="172" height="18" fill="#1f2933"></rect>
+<g font-family="JetBrains Mono, monospace" font-size="10" fill="#e8edf2">
+<text x="146" y="35" fill="#F8E400">DECODE</text>
+<text x="286" y="35" fill="#8a96a1">3/10</text>
+<text x="146" y="53">Mode</text><text x="270" y="53">DMX</text>
+<text x="146" y="71">Source</text><text x="252" y="71">CH1-CH2</text>
+<text x="146" y="89">Baud</text><text x="258" y="89" fill="#F8E400">250000</text>
+<text x="146" y="107">Format</text><text x="282" y="107">8N2</text>
+<text x="146" y="125">Stop on</text><text x="282" y="125">RDM</text>
+<text x="146" y="143">View</text><text x="258" y="143">Packets</text>
+<text x="146" y="161">Place</text><text x="264" y="161">Bottom</text>
+<text x="146" y="179">Log</text><text x="282" y="179">Off</text>
+</g>
+<rect x="0" y="222" width="320" height="18" fill="#0d1319"></rect>
+<g font-family="JetBrains Mono, monospace" font-size="10" fill="#e8edf2" text-anchor="middle">
+<text x="40" y="235">Run</text><text x="120" y="235">Next</text><text x="200" y="235">Learn</text><text x="280" y="235">Settings</text>
+</g>
+</svg>
+<div style="position: absolute; left: 8px; bottom: 44px; padding: 1px 8px; border: 1px solid #616e7a; border-radius: 4px; background: #0d1319; font: 12px/18px 'JetBrains Mono', monospace; white-space: nowrap">old · 14:03:19</div>
+</div>
+<div role="group" aria-label="Soft keys under the screen" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px"><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0; font-weight: 600">F1</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0; font-weight: 600">F2</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0; font-weight: 600">F3</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0; font-weight: 600">F4</button></div>
+<div style="color: #9aa6b2; font-size: 12.5px; line-height: 18px">F1 to F4 sit under the labels they act on. Keys go out at once, also while a picture is being read. The picture follows 0.3 s after the last key and is shown at exactly twice its size.</div>
+</div>
+<div style="flex: 1 1 180px; min-width: 180px; max-width: 400px; margin-left: 8px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap">Keys</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 8px">
+<button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">Mode</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">CH</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">Hori</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">Trigger</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">Measure</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">Save</button><button type="button" aria-label="System, asks before it is sent" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M4.5 7.5 H11.5 V13 H4.5 Z M6 7.5 V5.5 a2 2 0 0 1 4 0 V7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>System</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">Back</button><button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">Auto</button>
+</div>
+<button type="button" style="height: 40px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; border: 1px solid #616e7a; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-decoration: none; width: 100%; min-width: 0">Run / Stop</button>
+<div style="display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 17px; color: #9aa6b2"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M4.5 7.5 H11.5 V13 H4.5 Z M6 7.5 V5.5 a2 2 0 0 1 4 0 V7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>System asks before it is sent: its menu holds the factory reset and the calibration.</span></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+<div role="group" aria-label="Arrow keys, not available yet" style="flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(2, 36px); gap: 6px">
+<div></div><button type="button" aria-label="Up" disabled="disabled" style="height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #66727e"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M3 10 L8 5 L13 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button><div></div><button type="button" aria-label="Left" disabled="disabled" style="height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #66727e"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M10 3 L5 8 L10 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button><button type="button" aria-label="Down" disabled="disabled" style="height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #66727e"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M3 6 L8 11 L13 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button><button type="button" aria-label="Right" disabled="disabled" style="height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #66727e"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: 0 0 auto; display: block"><path d="M6 3 L11 8 L6 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+</div>
+<div style="flex: 1 1 150px; min-width: 0; font-size: 12px; line-height: 17px; color: #9aa6b2">The arrow keys are off until the firmware can send one step at a time.</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap">Sent keys</h2>
+<div style="display: flex; flex-direction: column; font: 12.5px/20px 'JetBrains Mono', monospace">
+<sc-for list="{{sent}}" as="k" hint-placeholder-count="5">
+<div style="display: flex; gap: 10px; border-top: 1px solid #1f2933; white-space: nowrap"><span style="color: #9aa6b2">{{k.t}}</span><span style="flex: 0 0 52px">{{k.key}}</span><span style="flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: {{k.color}}">{{k.res}}</span></div>
+</sc-for>
+</div>
+</div>
+<div style="font-size: 12px; line-height: 17px; color: #9aa6b2">On the keyboard, while this view has the focus: F1 to F4, Esc for Back, Space for Run / Stop.</div>
+</div>
+</div>
+<div style="flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 18px; min-height: 28px; padding: 4px 12px; box-sizing: border-box; background: #0d1319; border-top: 1px solid #1f2933; font: 12px/18px 'JetBrains Mono', monospace; color: #9aa6b2"><div style="white-space: nowrap">USB · link busy: reading the screen, 62 %</div><div style="white-space: nowrap">last key F2 · sent in 36 ms</div><div style="flex: 1 1 10px"></div><div style="white-space: nowrap">the live plot is paused while a picture is read</div></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":860}}'>
+class Component extends DCLogic {
+renderVals() {
+return {
+ "sent": [
+  {
+   "t": "14:03:21.4",
+   "key": "F2",
+   "res": "sent · not in the picture yet",
+   "color": "#e8edf2"
+  },
+  {
+   "t": "14:03:21.1",
+   "key": "F2",
+   "res": "sent · not in the picture yet",
+   "color": "#e8edf2"
+  },
+  {
+   "t": "14:03:13.0",
+   "key": "F4",
+   "res": "sent · shown at 14:03:19",
+   "color": "#9aa6b2"
+  },
+  {
+   "t": "14:03:02.6",
+   "key": "Mode",
+   "res": "sent · shown at 14:03:08",
+   "color": "#9aa6b2"
+  },
+  {
+   "t": "14:02:58.9",
+   "key": "System",
+   "res": "not sent · you chose Cancel",
+   "color": "#9aa6b2"
+  }
+ ]
+};
+}
+}
+</script>
+</body>
+</html>

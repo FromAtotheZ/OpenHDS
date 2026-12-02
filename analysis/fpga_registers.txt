@@ -1,0 +1,114 @@
+FPGA registers used by firmware V2.5.1 (address = 0x60000000 + reg * 0x20000)
+kinds: W16/W32/W48 writes (FUN_0801561A/08015626/08015644), W16b (FUN_0801566C),
+       R16s/R16/R32 reads (FUN_080155EA/0801560E/080155F6), WAIT = poll until 1 (FUN_08023B18)
+
+reg 0x02  W16x1                       flush_framebuffer
+reg 0x03  W16x5                       FUN_080217b0, FUN_080282b8, FUN_0802d510, FUN_0803c4c0, FUN_080421dc
+reg 0x10  W16x1                       FUN_080421dc
+reg 0x11  W16x4                       FUN_0803fee0, FUN_080421dc, fpga_set_read_window, read_samples
+reg 0x12  W32x1                       FUN_08015f48
+reg 0x14  W16x1                       FUN_08015f48
+reg 0x15  W32x1                       FUN_080421dc
+reg 0x17  W32x1                       FUN_080421dc
+reg 0x1a  W32x1                       FUN_080421dc
+reg 0x1c  W32x2                       FUN_080421dc, fpga_set_read_window
+reg 0x1e  W32x2                       FUN_080421dc, fpga_set_read_window
+reg 0x20  W32x2                       FUN_080421dc, fpga_set_read_window
+reg 0x22  W32x2                       FUN_080421dc, fpga_set_read_window
+reg 0x24  W16x1                       FUN_080421dc
+reg 0x25  W16x2                       FUN_080421dc, fpga_set_read_window
+reg 0x26  W16x2                       FUN_08040a3c, FUN_080421dc
+reg 0x27  W16x2                       FUN_0802f54c, FUN_0803c4c0
+reg 0x29  W16x1                       FUN_08012a54
+reg 0x2a  W16x1                       FUN_08012960
+reg 0x2b  W16x1                       FUN_0800eb0c
+reg 0x2c  W16x4                       FUN_0800e9bc, FUN_0800ea7c, FUN_080247b4, FUN_08027b9c
+reg 0x2d  W16x1                       FUN_08040598
+reg 0x2e  W16x1                       FUN_0802ecec
+reg 0x2f  W16x1                       FUN_08042c5c
+reg 0x30  W16x1                       FUN_08015c94
+reg 0x31  W32x1                       FUN_08042c5c
+reg 0x33  W16x1                       FUN_0803c4c0
+reg 0x34  W16x1                       FUN_0803c4c0
+reg 0x35  W16x2                       FUN_0803c1b4, FUN_0803c4c0
+reg 0x36  W16x2                       FUN_0803c1b4, FUN_0803c4c0
+reg 0x37  W16bx1                      FUN_08012a54
+reg 0x38  W16bx1                      FUN_08012a54
+reg 0x39  W16x1                       FUN_080242c4
+reg 0x3a  W16x3                       FUN_080242c4, FUN_0803fee0, read_samples
+reg 0x3b  WAITx3                      FUN_080242c4, FUN_0803fee0, read_samples
+reg 0x3c  R16sx6                      FUN_080217b0, FUN_0803a954, FUN_0803aae0, FUN_0803ada8, FUN_0803c058, FUN_0803c1b4
+reg 0x3e  R16sx1                      FUN_0804132c
+reg 0x3f  R16sx1                      FUN_08040b14
+reg 0x49  R16sx1                      FUN_080445cc
+reg 0x4a  WAITx4                      FUN_080167c0, FUN_080242c4, FUN_080248a4, FUN_0803fee0
+reg 0x4d  W16x3                       FUN_080242c4, FUN_0803fee0, read_samples
+reg 0x4e  WAITx1                      FUN_080242c4
+reg 0x54  W16x1                       FUN_0801e70c
+reg 0x56  W16x1                       FUN_0801e70c
+reg 0x58  W16x5                       FUN_08012960, FUN_08012a24, FUN_080282b8, FUN_0803c4c0, FUN_0803c524
+reg 0x59  W16x1                       FUN_08015ebc
+reg 0x5a  W16x1                       FUN_08015ebc
+reg 0x5b  W16x1                       FUN_0801e70c
+reg 0x60  W16x1                       FUN_080421dc
+reg 0x61  W16x1                       FUN_080421dc
+reg 0x6c  W16x1                       FUN_080421dc
+reg 0x6d  W16x1                       FUN_080421dc
+reg 0x6e  W16bx1                      FUN_080421dc
+reg 0x6f  W16bx1                      FUN_080421dc
+reg 0x70  W16bx1                      FUN_080421dc
+reg 0x71  W16bx1                      FUN_080421dc
+reg 0x72  W16x1                       FUN_08042b8c
+reg 0x73  W16x1                       FUN_08042b8c
+reg 0x74  W16x1                       FUN_08042b8c
+reg 0x75  W16x1                       FUN_08033b60
+reg 0x76  W16x1                       FUN_0801e6ec
+reg 0x7f  W16x3                       FUN_0800e3bc, FUN_08010c30, FUN_08016048
+reg 0x80  W48x5                       FUN_0800f104, FUN_0801be0c, FUN_0801bfec, FUN_0801fb50, FUN_0801fcd8
+reg 0x83  W16x1                       FUN_08015678
+reg 0x84  W16x2                       FUN_0800f15c, FUN_08015678
+reg 0x85  W48x1                       FUN_0801fcd8
+reg 0x88  W48x1                       FUN_0801fcd8
+reg 0x8b  W16x1                       FUN_08013df0
+reg 0x8c  W16x1                       FUN_08021fa4
+reg 0x8d  W16x1                       FUN_08021fa4
+reg 0x8e  W16x1                       FUN_08021fa4
+reg 0x90  W16x6                       FUN_08029f88, FUN_0802a37c, FUN_0802a850, FUN_0802ad68, FUN_0802c3d8, FUN_0802c470
+reg 0xa0  W16x1                       FUN_080410a0
+reg 0xa1  W32x1                       FUN_080410a0
+reg 0xa3  R16x1                       FUN_080410a0
+reg 0xa4  R16sx1                      FUN_080410a0
+reg 0xa5  W16x1                       FUN_080410a0
+reg 0xa6  W16x1                       FUN_08033b40
+reg 0xaa  W16x2                       FUN_08014fe8, FUN_08019744
+reg 0xab  W16x6                       FUN_0801506c, FUN_0802eaac, FUN_0802eaf4, FUN_0802fba0, FUN_080417d0, menu5_sub1_key
+reg 0xad  W16x2                       FUN_0802e0a8, FUN_080329f0
+reg 0xae  W16x3                       FUN_0800e3bc, FUN_08010c30, FUN_08016048
+reg 0xb2  W16bx1                      FUN_08023574
+reg 0xb3  W16bx1                      FUN_08023574
+reg 0xb4  W16bx1                      FUN_08023574
+reg 0xb5  W16bx1                      FUN_08023574
+reg 0xb6  W16bx1                      FUN_08023574
+reg 0xb7  W16bx1                      FUN_08023574
+reg 0xb8  W16x7                       FUN_08029f88, FUN_0802a37c, FUN_0802a850, FUN_0802ad68, FUN_0802c3d8, FUN_0802c470, FUN_0803f250
+reg 0xc0  W16x1                       FUN_0802fd38
+reg 0xc1  W16x1                       FUN_0802fd38
+reg 0xc2  W16x1                       FUN_0802fd38
+reg 0xc3  W16x1                       FUN_0802fd38
+reg 0xc4  W16x1                       FUN_0802fd38
+reg 0xc5  W16x1                       FUN_0802fd38
+reg 0xc6  W16x1                       FUN_0802fd38
+reg 0xc7  W16x1                       FUN_0802fd38
+reg 0xc8  W16x1                       FUN_0802fd38
+reg 0xc9  W16x1                       FUN_0802fd38
+reg 0xca  W16x1                       FUN_0802fd38
+reg 0xcb  W16x1                       FUN_0802fd38
+reg 0xcc  W16x1                       FUN_0802fd38
+reg 0xcd  W16x1                       FUN_0802fd38
+reg 0xd0  W16bx4                      FUN_08027b9c, FUN_08027c68, FUN_0803069c, FUN_08030aa8
+reg 0xd1  W16bx7                      FUN_08027b9c, FUN_08027c68, FUN_0802fc70, FUN_0803069c, FUN_08030aa8, FUN_0803919c, scope_key_handler
+reg 0xf8  W16x1                       FUN_0803f250
+reg 0xf9  W16x1 W32x1                 FUN_0803d364, FUN_08044660
+reg 0xfa  W16x1 W32x1                 FUN_080160f8, FUN_08044750
+reg 0xfc  W16x3 W32x2                 FUN_08040bd4, FUN_080421a8, FUN_0804453c
+reg 0xfe  W32x2                       FUN_0800e004, FUN_0803d460

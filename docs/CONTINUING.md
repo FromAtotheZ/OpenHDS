@@ -1,0 +1,171 @@
+# Continuing the work
+
+How the patch is put together, where the findings are, the rules that keep a scope alive, and what is open.
+Read [SETUP.md](SETUP.md) first.
+
+## The scope in one paragraph
+
+The main chip is a GD32F303VET6 (Cortex-M4, 512 KB flash, 64 KB RAM). An Anlogic EG4X20 FPGA does the
+acquisition, holds the sample memory and draws the traces. The main chip draws a 320 x 240 layer with 16
+colours for bars, labels and menus, and hands it to the FPGA, which lays it over the traces. The first 50 KB of
+flash hold a bootloader that installs update files from the scope's internal drive; the application sits
+behind it at `0x0800C800` in a slot of `0x70800` bytes. The stock application is built with Keil and uses
+458,684 bytes of the slot.
+
+## How the patch is put together
+
+The patch is not a new firmware. It is new code placed inside the stock image, and a small number of places
+where the stock code is made to call it.
+
+- **Room.** The patch needs English only, so it takes the flash that held the fonts and texts of the other
+  languages, tables only the generator's rarely used waveforms need, and the unused end of the slot. These are
+  the regions `FLASH` to `FLASH10` in [fw/link.ld](../fw/link.ld). The build script decides which function goes
+  into which region.
+- **Hooks.** Each is one changed call or table entry, listed at the top of
+  [tools/build_patch.py](../tools/build_patch.py): the main loop (the decoder's task), the key task (list menus),
+  the display task (overlays and strip drawing), the pixel routine, menu tables, four SCPI command nodes, and
+  one place in the start-up code (keep the settings across an install).
+- **The stock firmware as a library.** [fw/fw_api.h](../fw/fw_api.h) names the stock routines and variables the
+  patch uses, by address. It is the place to look first when you want to call something.
+- **State.** One struct (`S`, 520 bytes at the top of RAM). Every hook does nothing unless the struct carries
+  the build's magic number. That is what safe mode uses: with Back held at power-on the magic is never set.
+- **RAM.** The stock firmware leaves almost none. The patch has a second small region (`RAM2`), and "strips":
+  the screen layer is drawn in horizontal strips through a small buffer instead of a full 38 KB frame, which
+  frees about 28 KB while it is on.
+- **Stack.** The stock stack is 1 KB and the patch runs on it. The patch's own call chains may use 520 bytes at
+  most; `tools/stack_check.py` measures them.
+
+The source files:
+
+| File | What is in it |
+|---|---|
+| `fw/decode_ui.c` | The hub: hooks, the Decode menu, the packet hunt, the SCPI commands |
+| `fw/decoder.c`, `fw/proto.c`, `fw/packets.c` | Bit and byte recovery, the protocols, packet views and the log |
+| `fw/analyze.c` | Measure, Math, FFT, Mask and Pulse modes |
+| `fw/menu.c`, `fw/scope_lists.c` | The list-menu engine and the stock menus as lists |
+| `fw/meter.c` | The multimeter screen |
+| `fw/strips.c`, `fw/strip_pixel.S` | Strip drawing |
+| `fw/theme.c` | Colour themes |
+| `fw/keepset.c` | Keeping the settings across an install |
+| `fw/reboot.c` | Restart and update without the scope switching off |
+| `fw/wave_csv.c` | A wave-file writer that works with strips on |
+| `fw/trace.c` | A tracer of FPGA register writes, for mapping work (not in normal builds) |
+| `fw/test/` | Host tests: the code above against a fake of the stock firmware |
+
+## Where the findings are
+
+Everything in [analysis/](../analysis/) is this project's own description of the scope. It refers to stock
+routines by address and Ghidra name; make your own decompile to follow along ([SETUP.md](SETUP.md), step 9).
+
+| File | What it covers |
+|---|---|
+| [DEVICE.md](../analysis/DEVICE.md) | Start here: an index of the hardware findings |
+| [NOTES.md](../analysis/NOTES.md) | The working notes in the order things were found: hardware, USB, memory map, menus, readout, every decoder version, device tests, streaming |
+| [fpga_map.md](../analysis/fpga_map.md), [fpga_registers.txt](../analysis/fpga_registers.txt) | The FPGA's registers: what each does and which routines use it |
+| [device/bootloader.md](../analysis/device/bootloader.md) | Boot flow, the update file format, what an update checks and writes, recovery |
+| [device/storage_and_calibration.md](../analysis/device/storage_and_calibration.md) | Where settings and calibration live and what resets them |
+| [device/scpi.md](../analysis/device/scpi.md) | The stock command tree, including the factory commands that must not be sent |
+| [device/dmm_and_generator.md](../analysis/device/dmm_and_generator.md) | The multimeter chip and the signal generator |
+| [device/mcu_peripherals.md](../analysis/device/mcu_peripherals.md) | Which peripheral of the chip does what |
+| [stock_menus.md](../analysis/stock_menus.md) | Every stock menu: its items, handlers and state |
+| [memory_reclaim.md](../analysis/memory_reclaim.md) | Where flash and RAM were found |
+| [long_capture.md](../analysis/long_capture.md), [low_rate_decode.md](../analysis/low_rate_decode.md), [usb_speed.md](../analysis/usb_speed.md) | Studies: longer recordings, decoding at few samples per bit, USB throughput |
+| [ui_menu_design.md](../analysis/ui_menu_design.md), [ui_menu_plan.md](../analysis/ui_menu_plan.md), [ui_menu_ledger.md](../analysis/ui_menu_ledger.md) | The menu redesign: design, plan, and a log of every step with its decisions and proofs |
+| [desktop_app.md](../analysis/desktop_app.md), [desktop_app_features.md](../analysis/desktop_app_features.md) | The desktop app's design and feature list |
+| [mockups/](../analysis/mockups/) | Mockups of the scope's screens and of the app |
+| [stream_dev/](../analysis/stream_dev/) | The streaming measurements: the test scripts' output and analysis (the signal was the scope's own generator) |
+| [memscan/](../analysis/memscan/) | The scripts of the memory study |
+| [experiments/ram/strips/phase2/README.md](../experiments/ram/strips/phase2/README.md) | Why and how the screen is drawn in strips, and what in the stock firmware had to change for it |
+| [experiments/ram/scpi_table/](../experiments/ram/scpi_table/) | Moving the stock command tree from RAM to flash, with its equivalence tests |
+| [experiments/low_rate/](../experiments/low_rate/) | Decoding at few samples per bit: the reference decoders and the recordings made with the scope's generator |
+
+The reasons for decisions are in two places: [NOTES.md](../analysis/NOTES.md) says what was tried, what failed
+and why a direction was chosen; the ledger ([ui_menu_ledger.md](../analysis/ui_menu_ledger.md)) has a "Ruling"
+line for every decision of a build step, with what it costs if it is wrong, and a "not verified" line for what
+was left unproven.
+
+Some notes name files that are not in the repository (a backup, a decompile, an earlier build, a screenshot, a
+recording, a device log). Those hold OWON's firmware, one scope's private data or traffic of a private DMX / RDM
+bus, or are simply large, and stay out. Device IDs in notes, examples and tests are made up.
+
+## Rules that keep a scope alive
+
+These come from the firmware's code and from mistakes. They apply to anything you send or build.
+
+**Commands**
+
+- **Factory commands.** The stock firmware has commands that erase calibration, rewrite the chip's protection
+  settings or start factory procedures. Never send `:SECurity`, `:DOWNload`, `:DMMCAL`, `:Selfcorrec`,
+  `:AUTocalibration`, `:CRC` or `:ADCTest`, nor anything on the do-not-send list in
+  [device/scpi.md](../analysis/device/scpi.md). Never send a `#`: it starts a factory block download.
+- **Malformed commands crash the stock firmware.** A query to a node that only sets, a set to a node that only
+  answers, or anything sent to a branch node. Send documented forms only. Several commands in one packet are
+  allowed only if each ends with a line feed.
+- **Never trigger these from a program**: "Default setting", the factory default (it formats the drive and
+  deletes the calibration copy on it), "Auto Calibration", "Upgrade".
+
+**The chip**
+
+- **Never cause a system reset.** A reset releases the power latch and the scope switches off. `fw/reboot.c`
+  shows the way that works.
+- **Never change the chip's protection settings and never mass-erase it.** The bootloader and the calibration
+  go with it.
+- **Leave the FPGA's configuration flash alone.** The patch's package rewrites the application only.
+
+**Builds**
+
+- **A build must be inert in safe mode.** Anything risky has to be off with Back held at power-on. That is the
+  only way back without a debug probe.
+- **Keep the stack within 520 bytes** and check it before a build goes anywhere.
+- **Go from cheap to dear**: host tests, build, stack check, package check, emulator, and only then the scope.
+  On the scope, run the cheapest test that can repeat many times first. Two wrong theories were built into
+  firmware here before a five-minute repeat test found the real cause.
+
+**The bench**
+
+- With USB connected, the scope's ground is the PC's earth. Never put a probe's ground clip on a signal wire.
+- Only one program can hold the USB link.
+
+## State of the work
+
+The current build is in [release/](../release/). What it does is in the [README](../README.md).
+
+**Measured but not built into a feature**
+
+- **Streaming.** The FPGA has no stream output; every sample leaves through one windowed reader. Roll mode is
+  the free-running mode, and one byte of the stock firmware's RAM limits it to slow time bases. With that byte
+  lowered the scope rolls at every time base, reads of the memory while it rolls are consistent snapshots, and
+  consecutive reads continue each other sample for sample. Over USB this gave a gap-free stream up to
+  25 kSa/s; the path cannot exceed about 100 kSa/s. Details: the last sections of [NOTES.md](../analysis/NOTES.md).
+
+**Proven in emulation only**
+
+- Keeping the settings across a firmware install.
+
+**Known and unexplained**
+
+- About one read of the sample memory in a hundred is one sample early or late as a whole.
+- One three-minute episode of single-sample glitches in the record, which did not come back.
+- Setting the FPGA's roll flag by hand does not start a roll; the stock routine does more than that.
+
+**Limits to plan around**
+
+- The flash region that holds the analysis code is nearly full. More analysis code needs the build to place it
+  elsewhere.
+- Static RAM for the state struct is full; new variables go to `RAM2`.
+- One pass over 4,000 samples takes 30 to 100 ms on the scope. A DMX decode takes about 200 ms.
+
+**Ideas not started**
+
+- A stream mode in the app for slow buses, and free-running snapshots for fast ones.
+- More software triggers (rise and fall time), a real FFT, decoders that work at few samples per bit.
+- The packet log to a file; a DMX slot table and an RDM device list on the scope.
+- File transfer over USB, a rescue mode, a waveform editor for the generator.
+- Taking over more of the stock firmware piece by piece. The more of it is replaced by code of this project,
+  the less depends on OWON's file.
+
+## Before you publish anything
+
+Check that nothing of OWON's firmware goes out with it: no update file, no image, no decompile, no long byte
+or text table lifted from the firmware. `.gitignore` covers the usual files. Give builds to others as a patch
+([SETUP.md](SETUP.md), step 6).

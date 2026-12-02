@@ -1,0 +1,144 @@
+==== patched: fw\build\step1d\Scope.upp ====
+tree: 124 nodes (highest index 125), 124 link records
+table: 3016 bytes at 0x0806df6c..0x0806eb34, 124 pointers moved by -0x17f92e00; overwrote: 3008 of 3016 bytes neither 0x00 nor 0xFF (sha256 3f684f52ad828685)
+bytes written: 3028 in 4 ranges (3016 of them differ from what was there)
+
+0x0806df6c..0x0806eb34  tree table (data)
+  before  0806df6c..0806eb34: 3008 of 3016 bytes neither 0x00 nor 0xFF (sha256 3f684f52ad828685)
+  after   0806df6c..0806eb34: 3016 bytes of tree data (124 pointers moved by -0x17f92e00)
+
+0x08019ffc..0x0801a000  literal: tree base, dispatcher FUN_08019F80
+  before  08019f86:  1d48      ldr r0, [pc, #0x74]
+  before  08019fbe:  0f49      ldr r1, [pc, #0x3c]
+  before  08019fd6:  0948      ldr r0, [pc, #0x24]
+  before  08019ffc:  6c0d0020  .word 0x20000d6c
+  after   08019f86:  1d48      ldr r0, [pc, #0x74]
+  after   08019fbe:  0f49      ldr r1, [pc, #0x3c]
+  after   08019fd6:  0948      ldr r0, [pc, #0x24]
+  after   08019ffc:  6cdf0608  .word 0x0806df6c
+
+0x08012f7c..0x08012f80  literal: tree base, child lookup FUN_08012F1C
+  before  08012f5a:  084a      ldr r2, [pc, #0x20]
+  before  08012f7c:  6c0d0020  .word 0x20000d6c
+  after   08012f5a:  084a      ldr r2, [pc, #0x20]
+  after   08012f7c:  6cdf0608  .word 0x0806df6c
+
+0x0801e3d2..0x0801e3d6  start-up wrapper FUN_0801E3D0: bl builder -> nop; nop
+  before  0801e3d0:  10b5      push {r4, lr}
+  before  0801e3d2:  fff7f1f9  bl #0x801d7b8
+  before  0801e3d6:  10bd      pop {r4, pc}
+  after   0801e3d0:  10b5      push {r4, lr}
+  after   0801e3d2:  00bf      nop
+  after   0801e3d4:  00bf      nop
+  after   0801e3d6:  10bd      pop {r4, pc}
+
+RAM now unused: 0x20000d6c..0x20001934 (3016 bytes; .bss: zeroed by the C library at every start, then untouched)
+also unused:    0x20001934..0x2000193c (8 bytes; spare slot(s) at the end of the link array: never written or read, the next object that code addresses starts at 0x2000193c (inferred size))
+also unused:    0x2000009c..0x200000a4 (8 bytes; the builder's two counters, in .data: start-up writes 1 and 0 there)
+dead, kept:     0x0801d7b8..0x0801e354 (builder; its literal pools hold the node names, which are still in use)
+dead, kept:     0x08028474..0x08028570 (add_node)
+dead, kept:     0x0801dbb0..0x0801dbb4 (literals of the dead code still name the old RAM addresses)
+static scan: 5244 walks from loads of RAM addresses, 5288 resolved accesses, none inside the block from outside the tree code; nearest below ends at 0x20000d69, nearest above starts at 0x2000193c
+  literal 0x0804bbf0 = 0x20001900 lies inside the block but is only a base for accesses outside it
+72 words of the image have a value inside the old RAM block but are read by no pc-relative load (instruction halves, bitmaps): not references
+
+-- start-up A: the scope's runtime data, 'upgraded' word set to 1 as the bootloader leaves it --
+ok    reset .. wrapper entry: identical (677454 blocks, 139751 RAM writes, 38715 peripheral writes)
+ok    original: before the wrapper the block 0x20000d6c..0x2000193c is only written, with 0: 756 writes from pc 0x8026da8 (C library .bss clear); counters: [('0x2000009c', 'w', 1), ('0x2000009d', 'w', 0), ('0x2000009e', 'w', 0), ('0x2000009f', 'w', 0), ('0x200000a0', 'w', 0), ('0x200000a1', 'w', 0), ('0x200000a2', 'w', 0), ('0x200000a3', 'w', 0)]
+ok    reworked: before the wrapper the block 0x20000d6c..0x2000193c is only written, with 0: 756 writes from pc 0x8026da8 (C library .bss clear); counters: [('0x2000009c', 'w', 1), ('0x2000009d', 'w', 0), ('0x2000009e', 'w', 0), ('0x2000009f', 'w', 0), ('0x200000a0', 'w', 0), ('0x200000a1', 'w', 0), ('0x200000a2', 'w', 0), ('0x200000a3', 'w', 0)]
+ok    reworked: wrapper (push; nop; nop) touches neither the block nor the table (0 accesses)
+      original: builder makes 1118 writes / 1722 reads in block and counters
+ok    at the wrapper's pop only caller-saved registers differ: r0, r1, r2, r3, r12, lr, xpsr
+ok    RAM differs only in the block (1706 bytes), the counters (2) and dead stack below sp (34 bytes, 0x2000fda8..0x2000fddf)
+ok    registers and flags agree again 362 instructions after the wrapper's pop, at pc 0x0803bfc4
+ok    those 362 instructions write the same in both: 108 RAM writes, 4 peripheral writes
+ok    FUN_0803F250 returned (pc 0x0803d4b6): identical since the registers agreed: 39824214 blocks, 5726561 RAM writes, 79112 peripheral writes, 69697 ticks [167 s]
+ok    init calls done (pc 0x0803d4d8): identical since the registers agreed: 39846640 blocks, 5727500 RAM writes, 98395 peripheral writes, 69754 ticks [168 s]
+ok    main loop reached (pc 0x0803d4de): identical since the registers agreed: 39846673 blocks, 5727530 RAM writes, 98409 peripheral writes, 69754 ticks [168 s]
+ok    10 passes of the main loop: identical: 54802524 blocks, 9128617 RAM writes, 325895 peripheral writes, 96152 ticks
+ok    original: accesses to block and counters after the wrapper, through init and main loop: 0
+ok    original: reads of dead stack bytes that differed: 0
+ok    reworked: accesses to block and counters after the wrapper, through init and main loop: 0
+ok    reworked: reads of dead stack bytes that differed: 0
+ok    reworked: reads of the flash table during start-up and idle main loop: 0 (plus 754 by the checksum routine, which reads the whole application slot)
+ok    the firmware checksummed itself (FUN_0802FEA4): original 0x08be3301, reworked 0x0fa07d69 - different, as for any changed image; the routine's own writes and this value are the only things left out of the comparisons above
+      (the emulated settings drive is empty, so this start goes through the firmware's defaults path, which is where it checksums itself; a start that finds its settings file was not emulated)
+      runtime-data flash 0x0807D000..: 0 program / erase operations by the original, 0 by the reworked image
+ok    RAM outside block and counters is identical at this point, except the stored checksum at 0x200019e8
+ok    runtime-data flash is identical in both
+ok    reworked: the freed block 0x20000d6c..0x2000193c still holds the zeros of the .bss clear
+ok    main loop with ':CH1:DISPlay?' queued: both reach query handler 0x801a565; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':RUNNing?' queued: both reach query handler 0x803bd79; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':TRIGger:SINGle:EDGe:LEVel?' queued: both reach query handler 0x801c449; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':MEASurement:CH2:NWIDth?' queued: both reach query handler 0x803d915; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':HORizontal:SCALe 1.0ms' queued: both reach setter 0x801aaa5; same blocks and writes; registers that differ by the tree's move: r6
+ok    main loop with ':DMM:CONFigure:VOLTage?' queued: both reach query handler 0x8037101; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':NOSUCH?' queued: both reach no handler (end of the loop pass); same blocks and writes; registers that differ by the tree's move: none
+ok    main loop with ':MEAS?' queued: both reach query handler 0x0; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with '*IDN?' queued: both reach star; same blocks and writes; registers that differ by the tree's move: none
+ok    reworked: accesses to the freed block and the counters in those runs: 0
+ok    reworked reads the flash table 463 times; the original reads the tree 463 times and writes it 0 times
+
+-- start-up B: the scope's runtime data as read over SWD after the V2.5.1 install ('upgraded' word 0) --
+ok    reset .. wrapper entry: identical (677454 blocks, 139751 RAM writes, 38715 peripheral writes)
+ok    original: before the wrapper the block 0x20000d6c..0x2000193c is only written, with 0: 756 writes from pc 0x8026da8 (C library .bss clear); counters: [('0x2000009c', 'w', 1), ('0x2000009d', 'w', 0), ('0x2000009e', 'w', 0), ('0x2000009f', 'w', 0), ('0x200000a0', 'w', 0), ('0x200000a1', 'w', 0), ('0x200000a2', 'w', 0), ('0x200000a3', 'w', 0)]
+ok    reworked: before the wrapper the block 0x20000d6c..0x2000193c is only written, with 0: 756 writes from pc 0x8026da8 (C library .bss clear); counters: [('0x2000009c', 'w', 1), ('0x2000009d', 'w', 0), ('0x2000009e', 'w', 0), ('0x2000009f', 'w', 0), ('0x200000a0', 'w', 0), ('0x200000a1', 'w', 0), ('0x200000a2', 'w', 0), ('0x200000a3', 'w', 0)]
+ok    reworked: wrapper (push; nop; nop) touches neither the block nor the table (0 accesses)
+      original: builder makes 1118 writes / 1722 reads in block and counters
+ok    at the wrapper's pop only caller-saved registers differ: r0, r1, r2, r3, r12, lr, xpsr
+ok    RAM differs only in the block (1706 bytes), the counters (2) and dead stack below sp (34 bytes, 0x2000fda8..0x2000fddf)
+ok    registers and flags agree again 362 instructions after the wrapper's pop, at pc 0x0803bfc4
+ok    those 362 instructions write the same in both: 108 RAM writes, 4 peripheral writes
+ok    FUN_0803F250 returned (pc 0x0803d4b6): identical since the registers agreed: 39824214 blocks, 5726561 RAM writes, 79112 peripheral writes, 69697 ticks [168 s]
+ok    init calls done (pc 0x0803d4d8): identical since the registers agreed: 39846640 blocks, 5727500 RAM writes, 98395 peripheral writes, 69754 ticks [168 s]
+ok    main loop reached (pc 0x0803d4de): identical since the registers agreed: 39846673 blocks, 5727530 RAM writes, 98409 peripheral writes, 69754 ticks [168 s]
+ok    10 passes of the main loop: identical: 54802524 blocks, 9128617 RAM writes, 325895 peripheral writes, 96152 ticks
+ok    original: accesses to block and counters after the wrapper, through init and main loop: 0
+ok    original: reads of dead stack bytes that differed: 0
+ok    reworked: accesses to block and counters after the wrapper, through init and main loop: 0
+ok    reworked: reads of dead stack bytes that differed: 0
+ok    reworked: reads of the flash table during start-up and idle main loop: 0 (plus 754 by the checksum routine, which reads the whole application slot)
+ok    the firmware checksummed itself (FUN_0802FEA4): original 0x08be3301, reworked 0x0fa07d69 - different, as for any changed image; the routine's own writes and this value are the only things left out of the comparisons above
+      (the emulated settings drive is empty, so this start goes through the firmware's defaults path, which is where it checksums itself; a start that finds its settings file was not emulated)
+      runtime-data flash 0x0807D000..: 0 program / erase operations by the original, 0 by the reworked image
+ok    RAM outside block and counters is identical at this point, except the stored checksum at 0x200019e8
+ok    runtime-data flash is identical in both
+ok    reworked: the freed block 0x20000d6c..0x2000193c still holds the zeros of the .bss clear
+ok    main loop with ':CH1:DISPlay?' queued: both reach query handler 0x801a565; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':RUNNing?' queued: both reach query handler 0x803bd79; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':TRIGger:SINGle:EDGe:LEVel?' queued: both reach query handler 0x801c449; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':MEASurement:CH2:NWIDth?' queued: both reach query handler 0x803d915; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':HORizontal:SCALe 1.0ms' queued: both reach setter 0x801aaa5; same blocks and writes; registers that differ by the tree's move: r6
+ok    main loop with ':DMM:CONFigure:VOLTage?' queued: both reach query handler 0x8037101; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with ':NOSUCH?' queued: both reach no handler (end of the loop pass); same blocks and writes; registers that differ by the tree's move: none
+ok    main loop with ':MEAS?' queued: both reach query handler 0x0; same blocks and writes; registers that differ by the tree's move: r1, r6
+ok    main loop with '*IDN?' queued: both reach star; same blocks and writes; registers that differ by the tree's move: none
+ok    reworked: accesses to the freed block and the counters in those runs: 0
+ok    reworked reads the flash table 463 times; the original reads the tree 463 times and writes it 0 times
+
+-- dispatch (from the main-loop state that start-up B ends in) --
+dispatch: 12722 command runs per image (10904 strings; every 7th also from the USART source) in 48 s
+     6933  return, status 2
+     1621  not queued (length / first character)
+     1475  set
+     1085  query
+      943  set -> NULL handler (the device would fault)
+      455  return, status 1
+      191  query -> NULL handler (the device would fault)
+       11  star
+        8  INTernal
+   handler entries reached: 168 of 168 in the tree (missing: [])
+   oracle (tree walk in Python): 3305 runs checked, 0 wrong
+   registers that differ only by the tree's move: r1 in 1276 runs, r6 in 3694 runs
+   original: 434031 reads of the tree, 0 writes, 0 runs touching the counters
+   reworked: 434031 reads of the flash table, 0 accesses to the freed RAM
+   peripheral accesses: 0; reads of stale stack: 0; accesses to the stored checksum (0x200019e8, the one RAM word that differs between the two base states): 0
+   r1 at the entry of the query handlers (it holds the node address, which moved): copied to the stack by a frame-reserving push, then never read: 1; copied to the stack by a frame-reserving push, then unknown: 1; copied to the stack by a frame-reserving push, then written before any read: 25; never read: 20; unknown: 4; written before any read: 47
+      [copied to the stack by a frame-reserving push, then never read: 0x802b1a4]
+      [copied to the stack by a frame-reserving push, then unknown: 0x804c6c8]
+      [copied to the stack by a frame-reserving push, then written before any read: 0x801a748, 0x803d7dc, 0x803d7f4, 0x803d80c, 0x803d824, 0x803d83c, 0x803d854, 0x803d86c, 0x803d884, 0x803d89c, 0x803d8b4, 0x803d8cc, 0x803d8e4, 0x803d8fc, 0x803d914, 0x803d92c, 0x803d944, 0x803d95c, 0x803d974, 0x803d98c, 0x803d9a4, 0x803d9bc, 0x803d9d4, 0x803d9ec, 0x803da04]
+      [unknown: 0x803659c, 0x8036e54, 0x803b738, 0x803baa0]
+   static, at main's instruction after the wrapper call (what the skipped builder left differs): r0: written before any read; r1: written before any read; r2: written before any read; r3: written before any read; r12: unknown; flags: written before any read
+   MISMATCHES: 0
+
+RESULT patched: PASS

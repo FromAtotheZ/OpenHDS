@@ -1,0 +1,36 @@
+before: time base 1e-03 depth 4K | generator {':FUNCtion?': 'SINe', ':FUNCtion:FREQuency?': '1.000000e+03', ':FUNCtion:AMPLitude?': '2.000000e+00', ':CHANnel?': 'OFF'} | st=0 st=short st=1/29/64/237/10650 build=28933074
+1. :MEMory BOTH: 8000 bytes, times [1553, 1539, 1535, 1538, 1540, 1538] ms; best 1535 ms = 5 kB/s, 383.7 us a sample
+1. :MEMory CH1: 4000 bytes, times [21, 27, 48, 25, 46, 52] ms; best 21 ms = 194 kB/s, 5.1 us a sample
+2. time base now 1e-01 | trigger status SCAN | rate=2500
+   94 polls in 10 s (9.4 a second)
+   t  0.000 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.069 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.176 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.283 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.389 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.496 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.603 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.710 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.816 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  0.923 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  1.030 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  1.137 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  9.660 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  9.767 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  9.874 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   t  9.980 s  SLOWMOVE 4000  SCAN  2.5KSa/s  DATALEN 600  record 600 bytes
+   between two polls: (seconds, shift in record values, mean misfit in counts)
+      0.106 s    52  0.00
+      0.107 s    54  0.00
+      0.107 s    54  0.00
+      0.106 s    52  0.00
+      0.107 s    54  0.00
+      0.107 s    54  0.00
+      0.107 s    52  0.00
+      0.106 s    54  0.00
+      0.107 s    54  0.00
+      0.107 s    52  0.00
+   values a second, from the shifts that fit: median 505, 93 of 93 pairs
+end: settings that differ from before: none
+generator now: {':FUNCtion?': 'SINe', ':FUNCtion:FREQuency?': '1.000000e+03', ':FUNCtion:AMPLitude?': '2.000000e+00', ':CHANnel?': 'OFF'} | time base 1e-03
+proto=DMX status=none st=0 st=short hunt=off theme=4 st=1/29/77/237/11795 build=28933074

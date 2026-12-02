@@ -1,0 +1,27 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-11-30T22:10:00Z"},
+  "title": "HDS2202S UI mockups",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 1040, "y": 0, "w": 960, "h": 720, "title": "Scope, proposed"},
+    "Today.dc.html": {"x": 0, "y": 0, "w": 960, "h": 720, "title": "Scope today (real screenshot)"},
+    "FullMenu.dc.html": {"x": 2080, "y": 0, "w": 960, "h": 720, "title": "Full menu, like the Zoyi's (Channel key)"},
+    "SideMenu.dc.html": {"x": 3120, "y": 0, "w": 960, "h": 720, "title": "Same menu as a side panel (Decode)"},
+    "Menu.dc.html": {"x": 4160, "y": 0, "w": 960, "h": 720, "title": "Alternative: slim soft keys only"},
+    "DecodeLane.dc.html": {"x": 0, "y": 840, "w": 960, "h": 720, "title": "Decode on the waveform, zoomed in"},
+    "DecodeList.dc.html": {"x": 1040, "y": 840, "w": 960, "h": 720, "title": "Decode as a packet list"},
+    "Measure.dc.html": {"x": 2080, "y": 840, "w": 960, "h": 720, "title": "Measurements"},
+    "Multimeter.dc.html": {"x": 0, "y": 1680, "w": 960, "h": 720, "title": "Multimeter"},
+    "Settings.dc.html": {"x": 1040, "y": 1680, "w": 960, "h": 720, "title": "System key: every option the stock menu has"}
+  },
+  "order": ["Main.dc.html", "Today.dc.html", "FullMenu.dc.html", "SideMenu.dc.html", "Menu.dc.html", "DecodeLane.dc.html", "DecodeList.dc.html", "Measure.dc.html", "Multimeter.dc.html", "Settings.dc.html"],
+  "notes": {
+    "heading": {"x": 0, "y": -300, "text": "HDS2202S interface: today and proposed", "kind": "title1", "maxW": 5120},
+    "fixed": {"x": 5200, "y": 0, "w": 440, "text": "Every screen is the real 320 x 240 pixels, shown at 3x.\n\nFixed by the FPGA: the 300 x 200 plot, its dotted grid and the look of the traces.\n\nFree to change: everything around the plot and anything drawn on top of it, including a full menu. 16 colours on screen at once."},
+    "decode": {"x": 3120, "y": 840, "w": 440, "text": "Decode: when zoomed in, each byte sits under its bits. Zoomed out, the same packets become a list that fills up while the scope keeps capturing.\n\nMeasurements: two channels side by side, with the min..max range over the run."},
+    "meter": {"x": 2080, "y": 1680, "w": 440, "text": "Multimeter: large reading, min / avg / max, a bar that follows the range, a trend of the last minutes, and the logging state in the top bar.\n\nSystem: the stock menu's options, all kept, in one list. Today they are spread over Display, System and two top-level pages: Brightness, Backlight time, Menu Time, Language, Shutdown Time, Buzzer, About, Upgrade, USB, Default setting, Default and Auto Calibration."}
+  },
+  "designSystems": []
+}

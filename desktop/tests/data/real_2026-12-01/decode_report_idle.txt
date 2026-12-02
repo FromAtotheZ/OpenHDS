@@ -1,0 +1,1 @@
+# proto=DMX status=none spb=0.00 events=0 packets=0 hunt=off tries=0 logged=0 rate=250000 up=232820 src=CH1 pol=norm warn=0 build=28856937

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Decode workspace</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9aa6b2}a:hover{color:#e8edf2}
+</style>
+</helmet>
+<div style="min-height: 860px; display: flex; flex-wrap: wrap; background: #05080b; color: #e8edf2; font-family: 'Inter', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+  <nav aria-label="Workspaces" style="flex: 0 0 84px; display: flex; flex-direction: column; gap: 4px; padding: 12px 8px; box-sizing: border-box; background: #0a0f14; border-right: 1px solid #1f2933">
+    <a href="Main.dc.html" style="display: block; padding: 12px 6px; border-radius: 6px; text-align: center; text-decoration: none">Scope</a>
+    <a href="Decode.dc.html" style="display: block; padding: 12px 6px; border-radius: 6px; text-align: center; text-decoration: none; font-weight: 600; background: #18222d; color: #ffd400">Decode</a>
+    <a href="Remote.dc.html" style="display: block; padding: 12px 6px; border-radius: 6px; text-align: center; text-decoration: none">Remote</a>
+    <a href="Device.dc.html" style="display: block; padding: 12px 6px; border-radius: 6px; text-align: center; text-decoration: none">Device</a>
+  </nav>
+
+  <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; background: #0d1319; border-bottom: 1px solid #1f2933">
+      <button type="button" style="height: 44px; padding: 0 18px; border: 0; border-radius: 6px; background: #ffd400; color: #1a1500; font: inherit; font-weight: 600">Decode this capture</button>
+      <button type="button" style="height: 44px; padding: 0 16px; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit">Hunt for a packet</button>
+      <button type="button" style="height: 44px; padding: 0 16px; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit">Log to scope drive</button>
+      <div style="width: 1px; height: 28px; background: #1f2933"></div>
+      <button type="button" style="height: 44px; padding: 0 16px; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #e8edf2; font: inherit">Export packets</button>
+      <div style="flex: 1 1 20px"></div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #2bd66b">DMX / RDM · 250000 baud · 2 packets · no warnings</div>
+    </div>
+
+    <div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+
+      <div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; padding: 14px; gap: 12px; box-sizing: border-box">
+
+        <svg viewBox="0 0 1200 300" role="img" aria-label="Captured signal CH1 minus CH2 with the decoded bytes drawn under it: break, mark, start code and data bytes" style="width: 100%; height: auto; display: block; background: #020406; border: 1px solid #1f2933; border-radius: 4px">
+          <defs>
+            <pattern id="dec-grid" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0 V100 H0" fill="none" stroke="#1a232d" stroke-width="2"></path></pattern>
+          </defs>
+          <rect x="0" y="0" width="1200" height="200" fill="url(#dec-grid)"></rect>
+          <path d="M0 50 H60 V160 H300 V50 H350 V160 H374 V50 H398 V160 H470 V50 H590 V160 H614 V50 H662 V160 H686 V50 H830 V160 H854 V50 H902 V160 H950 V50 H1070 V160 H1094 V50 H1200" fill="none" stroke="#e8edf2" stroke-width="3"></path>
+          <rect x="60" y="212" width="240" height="40" fill="#3a2a10" stroke="#ff8a1f" stroke-width="2"></rect>
+          <rect x="300" y="212" width="50" height="40" fill="#10283a" stroke="#35c9ff" stroke-width="2"></rect>
+          <rect x="350" y="212" width="240" height="40" fill="#2a2a10" stroke="#ffd400" stroke-width="2"></rect>
+          <rect x="590" y="212" width="240" height="40" fill="#10301c" stroke="#2bd66b" stroke-width="2"></rect>
+          <rect x="830" y="212" width="240" height="40" fill="#10301c" stroke="#2bd66b" stroke-width="2"></rect>
+          <rect x="1070" y="212" width="130" height="40" fill="#10301c" stroke="#2bd66b" stroke-width="2"></rect>
+          <g font-family="JetBrains Mono, monospace" font-size="22" fill="#e8edf2" text-anchor="middle">
+            <text x="180" y="240">Break 180 us</text>
+            <text x="325" y="240">MAB</text>
+            <text x="470" y="240">Start CC</text>
+            <text x="710" y="240">01</text>
+            <text x="950" y="240">24</text>
+            <text x="1135" y="240">FF</text>
+          </g>
+          <g font-family="JetBrains Mono, monospace" font-size="18" fill="#9aa6b2">
+            <text x="8" y="286">0 us</text>
+            <text x="560" y="286">220 us</text>
+            <text x="1120" y="286">440 us</text>
+          </g>
+        </svg>
+
+        <div style="overflow-x: auto; border: 1px solid #1f2933; border-radius: 6px">
+          <table style="width: 100%; min-width: 620px; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 13px">
+            <thead>
+              <tr style="background: #0d1319; color: #9aa6b2; text-align: left">
+                <th scope="col" style="padding: 8px 10px; font-weight: 500">#</th>
+                <th scope="col" style="padding: 8px 10px; font-weight: 500">Time</th>
+                <th scope="col" style="padding: 8px 10px; font-weight: 500">Kind</th>
+                <th scope="col" style="padding: 8px 10px; font-weight: 500">Content</th>
+                <th scope="col" style="padding: 8px 10px; font-weight: 500">Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              <sc-for list="{{packets}}" as="p" hint-placeholder-count="5">
+                <tr style="border-top: 1px solid #1f2933; background: {{p.bg}}">
+                  <td style="padding: 8px 10px; color: #9aa6b2">{{p.n}}</td>
+                  <td style="padding: 8px 10px">{{p.time}}</td>
+                  <td style="padding: 8px 10px; color: {{p.color}}">{{p.kind}}</td>
+                  <td style="padding: 8px 10px">{{p.text}}</td>
+                  <td style="padding: 8px 10px; color: {{p.checkColor}}">{{p.check}}</td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="padding: 12px 14px; background: #0d1319; border: 1px solid #1f2933; border-radius: 6px">
+          <h2 style="margin: 0 0 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Packet 2 in full</h2>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px 18px; font-family: 'JetBrains Mono', monospace; font-size: 13px">
+            <sc-for list="{{fields}}" as="f" hint-placeholder-count="8">
+              <div style="display: flex; justify-content: space-between; gap: 10px">
+                <div style="color: #9aa6b2">{{f.name}}</div>
+                <div>{{f.value}}</div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+
+      <aside aria-label="Decoder settings" style="flex: 1 1 300px; max-width: 420px; padding: 14px; box-sizing: border-box; background: #0a0f14; border-left: 1px solid #1f2933; display: flex; flex-direction: column; gap: 6px">
+        <h2 style="margin: 0 0 4px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Decoder</h2>
+        <sc-for list="{{rows}}" as="row" hint-placeholder-count="9">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0">
+            <div style="color: #9aa6b2">{{row.label}}</div>
+            <button type="button" style="min-width: 150px; height: 32px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid #2c3946; border-radius: 6px; background: #151d26; color: #e8edf2; font-family: 'JetBrains Mono', monospace; font-size: 13px">
+              <span>{{row.value}}</span>
+              <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1 L5 5 L9 1" fill="none" stroke="#9aa6b2" stroke-width="1.5"></path></svg>
+            </button>
+          </div>
+        </sc-for>
+        <p style="margin: 10px 0 0; color: #9aa6b2; font-size: 13px">The same settings as the scope's Decode list. A change here shows on the scope, and a change on the scope shows here.</p>
+      </aside>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 18px; padding: 8px 14px; background: #0d1319; border-top: 1px solid #1f2933; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #9aa6b2">
+      <div>USB connected</div>
+      <div>scope stopped · 8000 samples read in 0.2 s</div>
+      <div style="flex: 1 1 10px"></div>
+      <div>last command  :DECode RUN</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":860}}'>
+class Component extends DCLogic {
+renderVals() {
+const ok = '#2bd66b', y = '#ffd400', c = '#35c9ff', none = 'transparent';
+return {
+packets: [
+{ n: 1, time: '0.000 ms', kind: 'DMX', color: y, text: '24 slots  start 00  01 24 FF 00 80 ...', check: 'break 180 us', checkColor: '#9aa6b2', bg: none },
+{ n: 2, time: '1.412 ms', kind: 'RDM GET', color: c, text: '7FF2:00000045 > 7FF1:00000101  DEVICE_INFO', check: 'checksum OK', checkColor: ok, bg: '#111b25' },
+{ n: 3, time: '4.870 ms', kind: 'RDM reply', color: c, text: '7FF1:00000101 > 7FF2:00000045  ACK  19 bytes', check: 'checksum OK', checkColor: ok, bg: none },
+{ n: 4, time: '7.104 ms', kind: 'DMX', color: y, text: '24 slots  start 00  01 24 FF 00 80 ...', check: 'break 180 us', checkColor: '#9aa6b2', bg: none }
+],
+fields: [
+{ name: 'Source', value: '7FF2:00000045' }, { name: 'Destination', value: '7FF1:00000101' },
+{ name: 'Transaction', value: '4A' }, { name: 'Port', value: '1' },
+{ name: 'Command', value: 'GET' }, { name: 'Parameter', value: '0060 DEVICE_INFO' },
+{ name: 'Break', value: '180 us' }, { name: 'Mark after break', value: '21 us' }
+],
+rows: [
+{ label: 'Mode', value: 'DMX / RDM' }, { label: 'Source', value: 'CH1 − CH2' },
+{ label: 'Baud', value: '250000' }, { label: 'Format', value: '8N2' },
+{ label: 'Polarity', value: 'Auto (normal)' }, { label: 'Stop on', value: 'RDM packet' },
+{ label: 'View on scope', value: 'Packets' }, { label: 'Log', value: 'Off' }, { label: 'Serial out', value: 'Off' }
+]
+};
+}
+}
+</script>
+</body>
+</html>

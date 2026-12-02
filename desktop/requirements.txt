@@ -1,0 +1,10 @@
+# Installed into desktop/.venv (Python 3.12) on 2026-12-01:  desktop\.venv\Scripts\python -m pip install -r desktop\requirements.txt
+PySide6-Essentials==6.12.0
+pyqtgraph==0.14.0
+numpy==2.5.5
+pyusb==1.3.1
+libusb-package==1.0.30.1
+# pulled in by the above
+shiboken6==6.12.0
+importlib_resources==7.1.0
+colorama==0.4.6

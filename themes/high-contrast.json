@@ -1,0 +1,21 @@
+{
+  "format": "hds2202s-theme",
+  "version": 1,
+  "name": "High contrast",
+  "author": "",
+  "colours": {
+    "3": "#0A3FA8",
+    "4": "#000000",
+    "5": "#FFEE00",
+    "6": "#00D8FF",
+    "7": "#00FF5A",
+    "8": "#FFFFFF",
+    "9": "#FF2D2D",
+    "10": "#6E6E6E",
+    "11": "#1C1C1C",
+    "12": "#A0A0A0",
+    "13": "#FF9A00",
+    "14": "#00FFE0",
+    "15": "#FF5CF0"
+  }
+}

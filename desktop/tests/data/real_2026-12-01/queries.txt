@@ -1,0 +1,24 @@
+:TRIGger:STATus?	AUTo
+
+:CH1:SCALe?	1e+00
+
+:CH1:OFFSet?	2.00
+
+:CH1:COUPling?	DC
+
+:CH1:PROBe?	10X
+
+:HORizontal:SCALe?	1e-03
+
+:HORizontal:OFFSet?	0.00
+
+:ACQuire:DEPMem?	4K
+
+:ACQuire:MODe?	SAMPle
+
+:MEASurement:CH1:PKPK?	1.6000e-01
+
+:MODel?	HDS2202S_LS
+
+*IDN?	OWON,HDS2202S,12345678,V2.5.1
+

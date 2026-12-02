@@ -1,0 +1,41 @@
+before: time base 1e-03 depth 4K | generator {':FUNCtion?': 'SINe', ':FUNCtion:FREQuency?': '1.000000e+03', ':FUNCtion:AMPLitude?': '0.000000e+00', ':CHANnel?': 'OFF'} | st=0 st=short st=1/35/1/237/194 fp=0/0/0/1/24/18 build=28935677
+roll threshold moved: fp 3/0/0/1/12/18
+100ms/div: rate 2500, status SCAN, fp 3/0/500/1/12/24
+   mode: 30 reads back to back; a read takes 32 .. 77 ms, one every 75 ms = 187 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 56 .. 153 ms, one every 92 ms = 231 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/24
+50ms/div: rate 5000, status SCAN, fp 3/0/500/1/12/23
+   mode: 30 reads back to back; a read takes 50 .. 77 ms, one every 75 ms = 377 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 49 .. 153 ms, one every 92 ms = 461 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/23
+20ms/div: rate 12500, status SCAN, fp 3/0/500/1/12/22
+   mode: 30 reads back to back; a read takes 34 .. 77 ms, one every 75 ms = 935 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 77 .. 153 ms, one every 93 ms = 1164 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/22
+10ms/div: rate 25000, status SCAN, fp 3/0/500/1/12/21
+   mode: 30 reads back to back; a read takes 36 .. 78 ms, one every 75 ms = 1872 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 49 .. 152 ms, one every 92 ms = 2304 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/21
+5.0ms/div: rate 50000, status SCAN, fp 3/0/500/1/12/20
+   mode: 30 reads back to back; a read takes 56 .. 77 ms, one every 76 ms = 3777 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 54 .. 153 ms, one every 92 ms = 4613 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/20
+2.0ms/div: rate 125000, status SCAN, fp 3/0/500/1/12/19
+   mode: 30 reads back to back; a read takes 38 .. 77 ms, one every 75 ms = 9363 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 51 .. 153 ms, one every 92 ms = 11521 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/19
+1.0ms/div: rate 250000, status SCAN, fp 3/0/500/1/12/18
+   mode: 30 reads back to back; a read takes 42 .. 77 ms, one every 75 ms = 18757 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 50 .. 153 ms, one every 92 ms = 23029 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/18
+500us/div: rate 500000, status SCAN, fp 3/0/500/1/12/17
+   mode: 30 reads back to back; a read takes 43 .. 77 ms, one every 75 ms = 37541 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 53 .. 153 ms, one every 92 ms = 46125 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/17
+200us/div: rate 1250000, status SCAN, fp 3/0/500/1/12/16
+   mode: 30 reads back to back; a read takes 37 .. 77 ms, one every 75 ms = 93584 samples of signal; lengths [4000]
+   nomode: 30 reads back to back; a read takes 48 .. 153 ms, one every 92 ms = 115067 samples of signal; lengths [4000]
+   after: status SCAN, fp 3/0/500/1/12/16
+end: settings that differ from before: none
+generator now: {':FUNCtion?': 'SINe', ':FUNCtion:FREQuency?': '1.000000e+03', ':FUNCtion:AMPLitude?': '2.000000e+00', ':CHANnel?': 'OFF'} | time base 1e-03 | status AUTo
+proto=DMX status=none st=0 st=short hunt=off theme=4 st=1/35/20/238/2808 fp=0/0/0/1/24/18 build=28935677

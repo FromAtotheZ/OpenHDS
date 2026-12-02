@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game Boy palette</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 960px; height: 860px; background: #0b0d10; font-family: 'VT323', monospace; color: #F8FCF8">
+  <div style="position: relative; width: 960px; height: 720px; overflow: hidden; background: #000000; font-size: 48px; line-height: 42px">
+
+    <div style="position: absolute; left: 0; top: 0; width: 960px; height: 60px; box-sizing: border-box; display: flex; align-items: center; gap: 15px; padding: 0 9px">
+      <div style="background: {{c7}}; color: #000000; padding: 0 9px; height: 42px">Auto</div>
+      <div style="border: 3px solid #F8FCF8; padding: 0 9px; height: 36px; line-height: 36px">M:1.0ms</div>
+      <div style="flex: 1; height: 18px; box-sizing: border-box; border: 3px solid {{c12}}"></div>
+      <div style="border: 3px solid {{c13}}; color: {{c13}}; padding: 0 9px; height: 36px; line-height: 36px">T:0.000ps</div>
+    </div>
+
+    <svg width="894" height="498" viewBox="0 0 894 498" style="position: absolute; left: 33px; top: 60px; display: block" shape-rendering="crispEdges" aria-hidden="true">
+      <defs>
+        <pattern id="pal-gb-h" width="15" height="75" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="#5a6068"></rect></pattern>
+        <pattern id="pal-gb-v" width="75" height="15" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="#5a6068"></rect></pattern>
+      </defs>
+      <rect x="0" y="0" width="894" height="498" fill="url(#pal-gb-h)"></rect>
+      <rect x="0" y="0" width="894" height="498" fill="url(#pal-gb-v)"></rect>
+      <path d="M0 190 H60 V110 H150 V190 H195 V110 H240 V190 H330 V110 H387" fill="none" stroke="{{c5}}" stroke-width="3"></path>
+      <path d="M0 330 H60 V410 H150 V330 H195 V410 H240 V330 H330 V410 H387" fill="none" stroke="{{c6}}" stroke-width="3"></path>
+      <path d="M0 178 V202 L15 190 Z" fill="{{c5}}"></path>
+      <path d="M0 318 V342 L15 330 Z" fill="{{c6}}"></path>
+    </svg>
+
+    <div style="position: absolute; left: 420px; top: 66px; width: 522px; height: 495px; box-sizing: border-box; border: 3px solid {{c8}}; background: #000000">
+      <div style="display: flex; justify-content: space-between; padding: 0 18px; height: 54px; line-height: 54px">
+        <div style="color: {{c5}}">DECODE</div>
+        <div style="color: {{c8}}">2/10</div>
+      </div>
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+        <div style="display: flex; justify-content: space-between; padding: 0 18px; height: 54px; line-height: 54px; background: {{r.bg}}">
+          <div>{{r.label}}</div>
+          <div style="color: {{r.color}}">{{r.value}}</div>
+        </div>
+      </sc-for>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 0 18px; height: 54px; line-height: 54px">
+        <div>Log to file</div>
+        <div style="width: 66px; height: 30px; box-sizing: border-box; padding: 3px; background: {{c10}}"><div style="width: 24px; height: 24px; background: {{c8}}"></div></div>
+      </div>
+    </div>
+
+    <div style="position: absolute; left: 0; top: 564px; width: 960px; height: 54px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 9px">
+      <div style="background: {{c3}}; padding: 0 18px; height: 54px; line-height: 54px">Decode</div>
+      <div style="display: flex; height: 42px; box-sizing: border-box; border: 3px solid {{c5}}; line-height: 36px"><div style="background: {{c5}}; color: #000000; padding: 0 9px">1</div><div style="padding: 0 9px">1.00V</div></div>
+      <div style="display: flex; height: 42px; box-sizing: border-box; border: 3px solid {{c6}}; line-height: 36px"><div style="background: {{c6}}; color: #000000; padding: 0 9px">2</div><div style="padding: 0 9px">1.00V</div></div>
+      <div style="flex: 1"></div>
+      <div style="border: 3px solid {{c13}}; color: {{c13}}; padding: 0 9px; height: 36px; line-height: 36px">CH1:DC 0.00pV</div>
+    </div>
+
+    <div style="position: absolute; left: 0; top: 618px; width: 960px; height: 102px; box-sizing: border-box; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 9px 6px; background: {{c3}}">
+      <div style="display: flex; align-items: center; justify-content: center; border-radius: 9px; background: {{c4}}">Run</div>
+      <div style="display: flex; align-items: center; justify-content: center; border-radius: 9px; background: {{c4}}">Next</div>
+      <div style="display: flex; align-items: center; justify-content: center; border-radius: 9px; background: {{c4}}">Learn</div>
+      <div style="display: flex; align-items: center; justify-content: center; border-radius: 9px; background: {{c4}}">Settings</div>
+    </div>
+  </div>
+
+  <div style="height: 140px; box-sizing: border-box; display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 6px; padding: 14px 12px; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 16px; color: #c9d1dc">
+    <sc-for list="{{swatches}}" as="s" hint-placeholder-count="16">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+        <div style="width: 100%; height: 52px; box-sizing: border-box; border: 1px solid #4a5360; background: {{s.bg}}"></div>
+        <div>{{s.n}}</div>
+        <div style="font-size: 11px">{{s.hex}}</div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"c3":{"editor":"color","default":"#306230","section":"Palette"},"c4":{"editor":"color","default":"#0F380F","section":"Palette"},"c5":{"editor":"color","default":"#9BBC0F","section":"Palette"},"c6":{"editor":"color","default":"#E0F8CF","section":"Palette"},"c7":{"editor":"color","default":"#8BAC0F","section":"Palette"},"c8":{"editor":"color","default":"#8BAC0F","section":"Palette"},"c9":{"editor":"color","default":"#D05A30","section":"Palette"},"c10":{"editor":"color","default":"#306230","section":"Palette"},"c11":{"editor":"color","default":"#0F380F","section":"Palette"},"c12":{"editor":"color","default":"#5A8A2A","section":"Palette"},"c13":{"editor":"color","default":"#CADC9F","section":"Palette"},"c14":{"editor":"color","default":"#9BBC0F","section":"Palette"},"c15":{"editor":"color","default":"#CADC9F","section":"Palette"},"$preview":{"width":960,"height":860}}'>
+class Component extends DCLogic {
+renderVals() {
+const d = { c3: '#306230', c4: '#0F380F', c5: '#9BBC0F', c6: '#E0F8CF', c7: '#8BAC0F', c8: '#8BAC0F', c9: '#D05A30', c10: '#306230', c11: '#0F380F', c12: '#5A8A2A', c13: '#CADC9F', c14: '#9BBC0F', c15: '#CADC9F' };
+const v = {};
+const sw = [{ n: '0', hex: 'clear', bg: 'transparent' }, { n: '1', hex: 'fixed', bg: '#F8FCF8' }, { n: '2', hex: 'fixed', bg: '#000000' }];
+for (const k in d) {
+v[k] = this.props[k] ?? d[k];
+sw.push({ n: k.slice(1), hex: v[k], bg: v[k] });
+}
+const rows = [['Mode', 'DMX'], ['Source', 'CH1'], ['Baud', 'Auto'], ['Format', '8N1'], ['Stop on', 'Any'], ['View', 'Auto'], ['Result text', 'Bottom']];
+v.rows = rows.map((r, i) => ({ label: r[0], value: r[1], bg: i === 1 ? v.c3 : 'transparent', color: i === 1 ? v.c5 : '#F8FCF8' }));
+v.swatches = sw;
+return v;
+}
+}
+</script>
+</body>
+</html>
