@@ -87,6 +87,25 @@ The editor's **Copy scope commands** button gives you the same thirteen commands
 them with another tool. A theme sent this way lasts until the scope is switched off or its Auto key is
 pressed; send it again afterwards. The built-in themes do not need a PC.
 
+## Screen memory: Full or Strips
+
+The scope has very little free memory. Its screen layer alone takes 38 KB. With **Screen memory** set to
+**Strips**, the patch draws that layer in horizontal strips through a small buffer and gets about 28 KB back.
+
+| Full | Strips |
+|---|---|
+| ![Screen memory: Full](docs/img/scope_memory_full.png) | ![Screen memory: Strips, with the note "Frees 28 KB; redraws 0.2 s"](docs/img/scope_memory_strips.png) |
+
+**What it costs.** With Strips, a change on the screen takes about 0.2 s to show, so keys and menus feel
+clearly slower. Use Full for everyday work and switch to Strips when a feature asks for it.
+
+**What needs it.** Features that keep more data than fits otherwise, such as decoding at slow time bases and
+the byte lane under the waveform. They say so on the screen ("needs Screen memory = Strips").
+
+**How to switch.** Press **System**, go down to **Screen memory** (row 12) and change it with the left or
+right arrow. Over USB: `:DECode X 1` for Strips, `:DECode X 0` for Full. After a firmware install the setting
+is Full.
+
 ## What it works on, and how well it is tested
 
 - **One model, one firmware version**: HDS2202S (model string `HDS2202S_LS`) with OWON's firmware **V2.5.1**.
