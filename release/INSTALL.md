@@ -12,7 +12,7 @@ a debug probe (SWD). Install it only if you accept that risk. There is no warran
 - OWON's own update file for that version, from OWON: `Scope.upp`, 1,201,321 bytes,
   SHA-256 `b9e43a92cac33164d4affb9817406eafe28b4de599d1bfce6d4484150a42d0d7`.
   The patch does not contain OWON's firmware. It only works together with this exact file.
-- The patcher page, `HDS2202S_LS_V2.5.1_build29025529_patcher.html`, and a web browser.
+- The patcher page, `HDS2202S_LS_V2.5.1_build29028380_patcher.html`, and a web browser.
 - A USB cable and a charged battery.
 
 ## 1. Bring the scope to OWON's V2.5.1 first
@@ -32,7 +32,7 @@ you what is wrong with the file and makes nothing.
 
 Keep OWON's file. You need it to go back.
 
-With Python in place of a browser: `python fwpatch.py apply Scope.upp HDS2202S_LS_V2.5.1_build29025529.hdspatch`
+With Python in place of a browser: `python fwpatch.py apply Scope.upp HDS2202S_LS_V2.5.1_build29028380.hdspatch`
 writes `patched/Scope.upp`.
 
 ## 3. Put it on the scope

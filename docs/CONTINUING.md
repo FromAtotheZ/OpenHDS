@@ -138,11 +138,18 @@ The current build is in [release/](../release/). What it does is in the [README]
   consecutive reads continue each other sample for sample. Over USB this gave a gap-free stream up to
   25 kSa/s; the path cannot exceed about 100 kSa/s. Details: the last sections of [NOTES.md](../analysis/NOTES.md).
 
-**Proven in emulation only**
+**Seen working on the real scope, on one unit**
 
-- Keeping the settings across a firmware install.
+- Keeping the settings across a firmware install: three installs in a row left every setting as it was.
 
 **Known and unexplained**
+
+- With Screen memory = Strips, Up and Down in the Details list of a decode result cost two screen redraws
+  (about 0.25 s each) on the real scope. Every other list and key costs one. Neither the emulator nor the
+  host test shows it: both count one redraw. Measure such things on the scope, with no USB traffic between
+  the key and the reading (a status query during a redraw changes the figures).
+- A frame now waits while a soft key is drawn pressed (`soft_key_shown_down` in `fw/strips.c`). In the
+  emulator that saves a redraw per soft key; on the real scope no difference could be measured.
 
 - About one read of the sample memory in a hundred is one sample early or late as a whole.
 - One three-minute episode of single-sample glitches in the record, which did not come back.

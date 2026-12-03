@@ -234,6 +234,15 @@ static void kb_poll(head_t *h, int pass_end)
     h->kb = (uint8_t)((h->kb & 0x40u) | k | fresh);
 }
 
+/* A soft key is drawn pressed (the stock scan sets and clears the mark). A frame that started now would
+ * show the pressed key and be followed by a second one for the released key: 0.25 s each. The frame
+ * waits for the release instead, as it waits for keys that are coming (at most STRIP_KEY_MAX_MS: a key
+ * that is held gets its picture). */
+static int soft_key_shown_down(void)
+{
+    return FW_KEY_HILITE(0) | FW_KEY_HILITE(1) | FW_KEY_HILITE(2) | FW_KEY_HILITE(3);
+}
+
 int strip_key(int n)
 {
     head_t *h = HEAD;
@@ -333,7 +342,8 @@ uint8_t *strip_step(uint8_t *ptr)
         }
         if (!x && (h->flags & F_VALID) && !beat && now - h->t_shown < STRIP_GAP_MS)
             return 0;                             /* too soon after the last frame: on a later pass */
-        if (!x && (h->flags & F_VALID) && !beat && (now - h->t_key < STRIP_KEY_MS || h->kq_n || FW_KEY_REMOTE)) {
+        if (!x && (h->flags & F_VALID) && !beat &&
+            (now - h->t_key < STRIP_KEY_MS || h->kq_n || FW_KEY_REMOTE || soft_key_shown_down())) {
             if (!h->t_wait)
                 h->t_wait = (uint16_t)(now | 1u);
             if ((uint16_t)((now | 1u) - h->t_wait) < STRIP_KEY_MAX_MS)

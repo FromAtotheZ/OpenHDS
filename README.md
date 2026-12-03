@@ -67,8 +67,11 @@ The software is provided "as is", without warranty of any kind, as the [licence]
 **On the PC**
 
 - **A desktop app** ([desktop/](desktop/)): live view, recordings one after another with DMX / RDM timing and
-  voltage checks, the scope's screen and keys, multimeter and generator pages, firmware update. It has a
-  simulated scope, so it can be tried with no hardware.
+  voltage checks, the scope's screen and keys, multimeter and generator pages, firmware update. It decodes
+  the same eight protocols as the scope (DMX / RDM, UART, LIN, I2C, SPI, CAN, WS2812, NEC infrared). Drag
+  the waveform to move along a capture, and past its edge to step to the capture before or after. It has a
+  simulated scope, so it can be tried with no hardware, and it can be built into a stand-alone Windows
+  program that needs no Python ([desktop/README.md](desktop/README.md)).
 - **An emulator** ([tools/emu/](tools/emu/)) that boots the firmware image on the PC and shows its screen. Every
   build was run there before it went on a scope.
 

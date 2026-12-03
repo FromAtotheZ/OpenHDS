@@ -160,3 +160,10 @@ Everything above can be driven over USB: `:DECode RUN`, `:DECode HUNT`, `:DECode
 and `:DECode?` for the result as text, one line per packet. `tools/decode_remote.py` wraps these. The desktop
 app goes further: it pulls whole captures to the PC, decodes them there, and checks timing and voltages
 against the DMX and RDM limits. See [TOOLS.md](TOOLS.md).
+
+The app has its own decoders for the same eight protocols, written in Python. For I2C, SPI, CAN, WS2812 and
+NEC infrared its tests compare them with the scope's C decoders on the same signals, error cases included.
+In a few edge cases the app reads a capture differently from the scope on purpose: the NACK that ends an I2C
+read is not an error, a UART packet also ends after a pause of two character times, and a CAN frame or SPI
+byte cut off by the end of the record is called "cut off", not an error. UART and LIN in the app have only
+been tested on generated signals. [desktop/README.md](../desktop/README.md) lists what each one shows.

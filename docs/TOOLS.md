@@ -90,6 +90,9 @@ calibration is stored there.
     cd desktop
     .venv\Scripts\python -m scopeapp --sim
 
+To build it into a stand-alone Windows program (no Python needed to run it): `python tools/build_exe.py`
+from the `desktop` folder, with PyInstaller installed; see "Running without Python" in the app's README.
+
 Pages: Bench (live view, recordings, DMX / RDM checks), Remote (the scope's screen and keys), Multimeter,
 Generator, Device, Update. [desktop/README.md](../desktop/README.md) describes them; `desktop/tools/shoot.py`
 makes screenshots of every page for review.

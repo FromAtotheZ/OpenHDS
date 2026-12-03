@@ -10061,6 +10061,43 @@ int main(int argc, char **argv)
             PASS();
             PASS();
 
+            /* a soft key that is drawn pressed (step 23): no frame while it is, so that a press costs one
+             * frame - the one that shows what the key did - and not a second one for the pressed key.
+             * A key that stays down gets its picture STRIP_KEY_MAX_MS after the first pass that waited. */
+            render_scene = 60;
+            REFERENCE();
+            STRIP_RESET();
+            f_hilite[1] = 1;
+            for (int k = 0; k < 10; k++)                 /* 300 ms with the key shown down */
+                PASS();
+            CHECK(!n_port, "a frame while a soft key was drawn pressed: %u words", n_port);
+            f_hilite[1] = 0;
+            PASS();
+            PASS();
+            CHECK(n_port == 19200 && !memcmp(port_words, ref, 38400), "the soft key up again: %u words (one frame of the new picture expected)", n_port);
+            f_ms += 400;
+            S.seen_ms = f_ms;
+            PASS();
+            PASS();
+            render_scene = 61;                           /* held: the picture comes after a second */
+            REFERENCE();
+            STRIP_RESET();
+            f_hilite[1] = 1;
+            {
+                unsigned passes = 0;
+                while (!n_port && passes < 60) {
+                    PASS();
+                    passes++;
+                }
+                CHECK(n_port == 19200 && passes >= 30 && passes <= 36, "a soft key held: %u words after %u passes of 30 ms (a frame after about 1 s expected)",
+                      n_port, passes);
+            }
+            f_hilite[1] = 0;
+            f_ms += 400;
+            S.seen_ms = f_ms;
+            PASS();
+            PASS();
+
             /* a tap of a panel key inside a frame: down while strip 2 is drawn, up while strip 3 is.
              * The key task never sees it; it is handed over as a key of its own after the frame.
              * k: 0 the down arrow, 1 Back, 2 the Trigger key */
