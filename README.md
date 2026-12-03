@@ -120,8 +120,10 @@ The scope has very little free memory. Its screen layer alone takes 38 KB. With 
 |---|---|
 | ![Screen memory: Full](docs/img/scope_memory_full.png) | ![Screen memory: Strips, with the note "Frees 28 KB; redraws 0.2 s"](docs/img/scope_memory_strips.png) |
 
-**What it costs.** With Strips, a change on the screen takes about 0.2 s to show, so keys and menus feel
-clearly slower. Use Full for everyday work and switch to Strips when a feature asks for it.
+**What it costs.** With Strips, every change on the screen is a full redraw, and on the scope this was
+measured on one redraw takes 0.25 to 0.37 s (the note on the scope's screen says 0.2 s, which is optimistic).
+From pressing a key to the finished picture it is close to a second, so keys and menus feel clearly slower.
+Use Full for everyday work and switch to Strips when a feature asks for it.
 
 **What needs it.** Features that keep more data than fits otherwise, such as decoding at slow time bases and
 the byte lane under the waveform. They say so on the screen ("needs Screen memory = Strips").
