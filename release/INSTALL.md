@@ -103,6 +103,13 @@ Keep OWON's file. You need it to go back.
    drive and puts the settings back to their defaults, as any OWON update does.
 2. **Arm the update.** Connect the scope to the PC and hold the **System** key for about 4 seconds. The scope shows
    up on the PC as a USB drive and is now set to install an update at its next start.
+
+   Or use OWON's menu:
+   - Press **System**, turn to page 2/2 with the soft key *1/2*, and press the *USB* key until it shows **MSC**.
+     The scope shows up on the PC as a USB drive.
+   - Turn back to page 1/2, press *System*, turn to its page 2/2 and press **Upgrade**. The update is now armed.
+   - Do not press *Default* or *Auto Calibration* on the way. *Default* is the factory reset: it erases the drive
+     and the calibration.
 3. **Copy the file.** Copy the patched `Scope.upp` to the top folder of that drive. The name has to be `Scope.upp`.
 4. **Restart.** Eject the drive on the PC, then switch the scope off and on.
 5. **Wait.** Leave it alone for about 15 seconds. It installs the file and then starts.
