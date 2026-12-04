@@ -48,13 +48,26 @@ error 4" and starts as before, unchanged. A scope only takes files of its own fi
   one in the table (2, 4 or 8). Your scope already runs a version of that line, so it has the right FPGA part.
 - **OWON's own update file for your model**, from OWON's download page
   [en.owon.com.cn/download.html](https://en.owon.com.cn/download.html):
-  1. Under *Exact Search*, choose *Digital Oscilloscope*, *Handheld Oscilloscope* and then **your model** (for
-     example *HDS2202S*). For an HDS272S that shows V8.x, choose *HDS272*: OWON has no HDS272S V8 file, and the
-     patcher page makes yours from the HDS272's.
-  2. In the last box, type `V` and the first number of the version you want, from the table above: `V2` for
-     V2.5.1, `V4` for V4.7.1, `V8` for V8.8.2. Only that: a full file name such as `HDS272_V8` finds nothing.
-  3. Open the tab *Latest Firmware*. It shows one entry, for example *HDS272_V8*. Download it and unpack the zip.
-     The file inside is `Scope.upp`.
+  1. Under *Exact Search*, choose *Digital Oscilloscope* and *Handheld Oscilloscope*, then the model from the
+     table below.
+  2. In the last box, type the version from the table: only that. A full file name such as `HDS272_V8` finds
+     nothing.
+  3. Open the tab *Latest Firmware*. It shows the entry in the table. Download it and unpack the zip. The file
+     inside is `Scope.upp`.
+
+  | Your scope | Model to choose | Version to type | Entry it shows |
+  |---|---|---|---|
+  | HDS2202S | HDS2202S | `V2` | HDS2202S_V2 |
+  | HDS3202S | HDS3202S | `V2` | HDS3202S_V2 |
+  | HDS2202 | HDS2202 | `V2` | HDS2202_V2 |
+  | HDS2102S | HDS2102S | `V4` | HDS2102S_V4 |
+  | HDS2102 | HDS2102 | `V4` | HDS2102_V4 |
+  | HDS310S | HDS310S | `V4` | HDS310S_V4 |
+  | HDS242S | HDS242S | `V8` | HDS242S_V8 |
+  | HDS242 | HDS242 | `V8` | HDS242_V8 |
+  | HDS272 | HDS272 | `V8` | HDS272_V8 |
+  | HDS307S | HDS307S | `V8` | HDS307S_V8 |
+  | HDS272S, only if it shows V8.x | **HDS272** | `V8` | HDS272_V8 (OWON has no HDS272S V8 file; the patcher page makes yours from this one) |
 
   OpenHDS does not contain OWON's firmware: it only works together with OWON's exact file.
 - **The patcher page** `OpenHDS_patcher_build<N>.html` from the release, and a web browser (Firefox, Edge or
