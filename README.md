@@ -25,23 +25,21 @@ scope, decoding a DMX test frame from its own generator:
 
 ## Disclaimer
 
-**You use everything in this repository entirely at your own risk.**
+This is a hobby project, so please read this before you install anything. **You use it at your own risk.**
 
-- The firmware patch changes the program inside your oscilloscope. It can make the scope unusable, erase its
-  calibration or settings, or make it measure wrongly. A failed install may need the scope opened and a debug
-  probe to repair, and may not be repairable at all.
-- Installing it is your own decision and your own responsibility. It may end the manufacturer's warranty
-  and support for your device.
-- The authors and contributors accept **no responsibility and no liability** for any damage, loss, wrong
-  measurement, injury or cost that comes from using, or not being able to use, the patch, the tools, the
-  desktop app or the documentation. That includes damage to the scope, to equipment connected to it, and to
-  anything you decide on the basis of what it shows.
-- Nothing here has been checked for safety or accuracy by anyone but its authors, and it was tested on one
-  scope. Do not rely on a patched scope for safety-critical, medical, mains-voltage or certification work.
-- No support is promised. The findings in the notes may be wrong or incomplete.
-- This project is not affiliated with OWON.
+- The patch changes the program inside your scope. If something goes wrong, the scope can stop working, lose
+  its calibration or settings, or measure wrongly. A failed install can mean opening the scope and writing the
+  program back with a debug probe, and in the worst case it can't be fixed at all.
+- Whether you install it is up to you. It may cost you the warranty and OWON's support.
+- The authors can't take responsibility for damage, lost data, wrong readings, injury or any other cost that
+  comes from using the patch, the tools, the desktop app or the notes. That covers the scope, whatever is
+  connected to it, and anything you decide from what it shows.
+- It has been tested on one scope, and checked by nobody but its authors. Please don't use a patched scope for
+  safety-critical, medical, mains-voltage or certification work.
+- There's no promised support, and the notes may have mistakes in them.
+- This project has nothing to do with OWON.
 
-The software is provided "as is", without warranty of any kind, as the [licence](LICENSE) says in full.
+The software comes "as is", without any warranty. The [licence](LICENSE) has the full wording.
 
 ## What you get
 
