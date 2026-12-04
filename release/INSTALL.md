@@ -48,8 +48,10 @@ error 4" and starts as before, unchanged. A scope only takes files of its own fi
   one in the table (2, 4 or 8). Your scope already runs a version of that line, so it has the right FPGA part.
 - **OWON's own update file for your model**, from OWON's download page
   [en.owon.com.cn/download.html](https://en.owon.com.cn/download.html):
-  1. Choose *Digital Oscilloscope*, *Handheld Oscilloscope* and *HDS200 & 300 Series*, then the tab *Latest
-     Firmware*.
+  1. Choose *Digital Oscilloscope*, *Handheld Oscilloscope*, *HDS200 & 300 Series*, and then **your model**
+     (for example *HDS2202S*). With only the series chosen, nothing shows up. Then open the tab *Latest Firmware*.
+     For an HDS272S that shows V8.x, choose *HDS272*: OWON has no HDS272S V8 file, and the page makes yours from
+     the HDS272's.
   2. Type your scope's current version as digits without dots in the last box (V2.5.1 becomes `251`, V4.7.1
      becomes `471`).
   3. Download the entry with your model's name and unpack the zip. The file inside is `Scope.upp`.
