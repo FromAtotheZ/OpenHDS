@@ -52,8 +52,8 @@ error 4" and starts as before, unchanged. A scope only takes files of its own fi
      (for example *HDS2202S*). With only the series chosen, nothing shows up. Then open the tab *Latest Firmware*.
      For an HDS272S that shows V8.x, choose *HDS272*: OWON has no HDS272S V8 file, and the page makes yours from
      the HDS272's.
-  2. Type the version you want, the one in the table above, as digits without dots in the last box: `251` for
-     V2.5.1, `471` for V4.7.1, `882` for V8.8.2. Not the version your scope has now.
+  2. In the last box, type the first number of the version you want, from the table above: `2` for V2.5.1, `4`
+     for V4.7.1, `8` for V8.8.2.
   3. Download the entry with your model's name and unpack the zip. The file inside is `Scope.upp`.
 
   OpenHDS does not contain OWON's firmware: it only works together with OWON's exact file.
