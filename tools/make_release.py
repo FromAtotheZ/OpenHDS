@@ -23,8 +23,8 @@ import fwpatch  # noqa: E402
 import model_package  # noqa: E402
 
 TESTED = {"HDS2202S_LS"}                                         # installed and used on real hardware
-# what OWON's download page calls each model's current file (en.owon.com.cn/download.html: series, then the model,
-# tab "Latest Firmware"; the page shows an entry once the version box holds the wanted major version, e.g. 2)
+# what OWON's download page calls each model's current file (en.owon.com.cn/download.html, Exact Search: category,
+# series, model; the version box holds "V" and the wanted major version, e.g. V8; tab "Latest Firmware")
 DISPLAY = {"HDS2202S_LS": "HDS2202S", "HDS2202SE_LS": "HDS3202S", "HDS2202_LS": "HDS2202", "HDS2102S_LS": "HDS2102S",
            "HDS2102SE_LS": "HDS310S", "HDS2102_LS": "HDS2102", "HDS242S_1": "HDS242S", "HDS242_1": "HDS242",
            "HDS272S_1": "HDS272S", "HDS272_1": "HDS272", "HDS272SE_1": "HDS307S"}

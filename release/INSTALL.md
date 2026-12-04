@@ -48,13 +48,13 @@ error 4" and starts as before, unchanged. A scope only takes files of its own fi
   one in the table (2, 4 or 8). Your scope already runs a version of that line, so it has the right FPGA part.
 - **OWON's own update file for your model**, from OWON's download page
   [en.owon.com.cn/download.html](https://en.owon.com.cn/download.html):
-  1. Choose *Digital Oscilloscope*, *Handheld Oscilloscope*, *HDS200 & 300 Series*, and then **your model**
-     (for example *HDS2202S*). With only the series chosen, nothing shows up. Then open the tab *Latest Firmware*.
-     For an HDS272S that shows V8.x, choose *HDS272*: OWON has no HDS272S V8 file, and the page makes yours from
-     the HDS272's.
-  2. In the last box, type the first number of the version you want, from the table above: `2` for V2.5.1, `4`
-     for V4.7.1, `8` for V8.8.2.
-  3. Download the entry with your model's name and unpack the zip. The file inside is `Scope.upp`.
+  1. Under *Exact Search*, choose *Digital Oscilloscope*, *Handheld Oscilloscope* and then **your model** (for
+     example *HDS2202S*). For an HDS272S that shows V8.x, choose *HDS272*: OWON has no HDS272S V8 file, and the
+     patcher page makes yours from the HDS272's.
+  2. In the last box, type `V` and the first number of the version you want, from the table above: `V2` for
+     V2.5.1, `V4` for V4.7.1, `V8` for V8.8.2. Only that: a full file name such as `HDS272_V8` finds nothing.
+  3. Open the tab *Latest Firmware*. It shows one entry, for example *HDS272_V8*. Download it and unpack the zip.
+     The file inside is `Scope.upp`.
 
   OpenHDS does not contain OWON's firmware: it only works together with OWON's exact file.
 - **The patcher page** `OpenHDS_patcher_build<N>.html` from the release, and a web browser (Firefox, Edge or
