@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HDS2202S firmware patcher</title>
+<title>OpenHDS firmware patcher</title>
 <!--
   The same as `python fwpatch.py apply`, in a browser: OWON's own update file + a patch file -> the patched
   update file. Nothing leaves the computer: the page has no network code.
@@ -33,13 +33,15 @@
   #result { font-weight: 600; }
   #result.ok { color: var(--go); }
   #result.bad { color: var(--stop); }
+  #choice label { display: block; margin: 6px 0; cursor: pointer; }
+  #choice input { margin-right: 8px; }
   a.save { display: inline-block; margin-top: 12px; padding: 10px 16px; border-radius: 6px; background: var(--go); color: var(--card); font-weight: 600; text-decoration: none; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <h1>HDS2202S firmware patcher</h1>
+  <h1>OpenHDS firmware patcher</h1>
   <p class="soft">Makes the patched update file out of OWON's own update file. Everything happens on this computer: no file is sent anywhere.</p>
 
   <div class="card" id="patch-card">
@@ -55,6 +57,10 @@
     <h2>OWON's update file</h2>
     <label for="stock-file">Choose the <code>Scope.upp</code> you got from OWON for your model. It must be the version named above.</label>
     <input type="file" id="stock-file">
+    <div id="choice" hidden>
+      <p>This OWON file makes more than one thing. Choose the one for your scope:</p>
+      <div id="choice-list"></div>
+    </div>
   </div>
 
   <div class="card" id="result-card" hidden>
@@ -222,18 +228,20 @@ async function applyPatch(stockFile, patch) {
   return { out, meta, ops };
 }
 
-// The patch for this OWON file among several (a page that holds one patch per model): the one made from exactly this
-// file. With one patch it is that one, and applyPatch says what is wrong with the file, as it always did.
-async function pickPatch(stockFile, patches) {
-  if (patches.length === 1) return patches[0];
+// The patches for this OWON file among several (a page that holds one patch per model): those made from exactly this
+// file, as [{patch, meta}]. Usually one; the HDS272 V8 file makes the HDS272 and the HDS272S packages. With one patch
+// in the page it is that one, and applyPatch says what is wrong with the file, as it always did.
+async function matchPatches(stockFile, patches) {
+  if (patches.length === 1) return [{ patch: patches[0], meta: (await readPatch(patches[0])).meta }];
   const got = await sha(stockFile);
-  const metas = [];
+  const metas = [], found = [];
   for (const p of patches) {
     const { meta } = await readPatch(p);
-    if (meta.stock.sha256 === got && meta.stock.size === stockFile.length) return p;
+    if (meta.stock.sha256 === got && meta.stock.size === stockFile.length) found.push({ patch: p, meta });
     metas.push(meta);
   }
-  const list = metas.map((m) => `${m.stock.model} ${m.stock.version}`).join(", ");
+  if (found.length) return found;
+  const list = [...new Set(metas.map((m) => `${m.stock.model} ${m.stock.version}`))].join(", ");
   if (metas.some((m) => m.result.sha256 === got))
     throw new PatchError(`This file is already a patched one. Give OWON's own update file. This page patches OWON's files for: ${list}.`);
   const names = uppNames(decode(stockFile));
@@ -243,9 +251,28 @@ async function pickPatch(stockFile, patches) {
                        `It patches OWON's files for: ${list}.`);
 }
 
+const patchName = (meta) => (typeof meta.name === "string" ? meta.name : "");
+
+// The one patch to make from this OWON file. When the file fits more than one, `choice` picks it: a patch's name, or a
+// part of one name only. Without a choice the page does not guess.
+async function pickPatch(stockFile, patches, choice) {
+  const found = await matchPatches(stockFile, patches);
+  if (found.length === 1) return found[0].patch;
+  const names = found.map((f) => patchName(f.meta));
+  const list = names.map((n) => `"${n}"`).join(", ");
+  if (!choice)
+    throw new PatchError(`This file fits more than one patch in this page: ${list}. Choose which to make.`);
+  let hit = found.filter((f) => patchName(f.meta) === choice);
+  if (!hit.length) hit = found.filter((f) => patchName(f.meta).includes(choice));
+  if (hit.length === 1) return hit[0].patch;
+  throw new PatchError(hit.length ? `"${choice}" fits more than one patch for this file: ${list}.`
+                                  : `"${choice}" is none of the patches for this file: ${list}.`);
+}
+
 function describePatches(metas) {
-  return [`This page holds patches for ${metas.length} models. Choose OWON's own Scope.upp for yours:`]
-    .concat(metas.map((m) => `  ${m.stock.model.padEnd(14)} ${m.stock.version.padEnd(8)} (OWON's file of ${num(m.stock.size)} bytes)`))
+  const files = [...new Map(metas.map((m) => [m.stock.sha256, m])).values()];
+  return [`This page holds patches for ${files.length} OWON files. Choose OWON's own Scope.upp for your model:`]
+    .concat(files.map((m) => `  ${m.stock.model.padEnd(14)} ${m.stock.version.padEnd(8)} (OWON's file of ${num(m.stock.size)} bytes)`))
     .join("\n");
 }
 
@@ -277,6 +304,7 @@ const EMBEDDED = /*PATCH*/null;
 (() => {
   const $ = (id) => document.getElementById(id);
   let patches = null, stock = null, link = null;      // patches: one per model (a page made with several), or the one picked
+  let choiceFor = null;                               // the OWON file the choice list was made for
 
   function show(kind, message) {
     $("result-card").hidden = false;
@@ -301,16 +329,51 @@ const EMBEDDED = /*PATCH*/null;
     await run();
   }
 
+  // the radio list for a file that fits several patches, made once per chosen file; nothing is chosen at first
+  function showChoice(found) {
+    const list = $("choice-list");
+    list.textContent = "";
+    found.forEach((f, i) => {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "pick";
+      input.value = String(i);
+      input.addEventListener("change", run);
+      label.append(input, patchName(f.meta) || `${f.meta.stock.model} ${f.meta.stock.version}, patch ${i + 1}`);
+      list.append(label);
+    });
+    $("choice").hidden = false;
+    choiceFor = stock;
+  }
+
   async function run() {
     if (!patches || !stock) return;
     if (link) URL.revokeObjectURL(link);
     link = null;
     try {
-      const { out, meta } = await applyPatch(stock, await pickPatch(stock, patches));
+      const found = await matchPatches(stock, patches);
+      let patch = found[0].patch;
+      if (found.length > 1) {
+        if (choiceFor !== stock) showChoice(found);
+        const picked = document.querySelector("#choice input:checked");
+        if (!picked) {
+          show("", `This file fits ${found.length} patches in this page. Choose the one for your scope above.`);
+          return;
+        }
+        patch = found[Number(picked.value)].patch;
+      } else {
+        $("choice").hidden = true;
+        choiceFor = null;
+      }
+      const { out, meta } = await applyPatch(stock, patch);
+      const names = uppNames(decode(out)) || [meta.stock.model, meta.stock.version];
       link = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
       $("save").href = link;
-      show("ok", `Done: a patched Scope.upp for the ${meta.stock.model} (${meta.stock.version}), ${out.length.toLocaleString("en-US")} bytes.`);
+      show("ok", `Done: Scope.upp for the ${names[0]} (${names[1]}), ${num(out.length)} bytes. ${patchName(meta)}`.trim());
     } catch (e) {
+      $("choice").hidden = true;
+      choiceFor = null;
       show("bad", "Not done. " + (e instanceof PatchError ? e.message : "Something went wrong in this page: " + e));
     }
   }

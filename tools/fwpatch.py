@@ -320,7 +320,8 @@ def describe(patch):
 
 def page(patches):
     """The patcher page (patcher.html beside this file) with these patch files inside it (one, or one per model), as
-    text. Two patches made from the same OWON file are refused: the page could not tell which to use."""
+    text. Several patches may be made from one OWON file (the page then asks which to make, by their names); two that
+    make the same file from the same OWON file are refused."""
     if isinstance(patches, (bytes, bytearray)):
         patches = [patches]
     if not patches:
@@ -328,10 +329,11 @@ def page(patches):
     seen = {}
     for p in patches:
         meta, _ = read_patch(p)
-        sha_of = meta["stock"]["sha256"]
-        if sha_of in seen:
-            raise PatchError(f"Two patches are made from the same OWON file ({meta['stock']['model']} {meta['stock']['version']}).")
-        seen[sha_of] = True
+        key = (meta["stock"]["sha256"], meta["result"]["sha256"])
+        if key in seen:
+            raise PatchError(f"Two patches make the same file from the same OWON file ({meta['stock']['model']} "
+                             f"{meta['stock']['version']}).")
+        seen[key] = True
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "patcher.html"), encoding="utf-8") as f:
         html = f.read()
     if html.count(PAGE_MARK) != 1:

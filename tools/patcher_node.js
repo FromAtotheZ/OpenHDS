@@ -1,15 +1,17 @@
 // Runs the code of the patcher page (tools/patcher.html, or a page made by `fwpatch.py page`) on files, with Node:
 //
-//     node patcher_node.js PAGE.html Scope.upp PATCH OUT.upp        PATCH "-": the patch inside the page
+//     node patcher_node.js PAGE.html Scope.upp PATCH OUT.upp [CHOICE]   PATCH "-": the patches inside the page
 //
-// It is how tools/test_fwpatch.py compares the page with fwpatch.py, and it works as a patcher for whoever has
-// Node and no Python. Exit 0 and the file written, or exit 1 and "Not done. ..." (nothing written).
+// CHOICE: when OWON's file fits more than one patch in the page (the HDS272 V8 file makes the HDS272 and the HDS272S
+// packages), the name of the one to make, or a part of one name only. It is how tools/test_fwpatch.py compares the
+// page with fwpatch.py, and it works as a patcher for whoever has Node and no Python. Exit 0 and the file written, or
+// exit 1 and "Not done. ..." (nothing written).
 "use strict";
 const fs = require("fs");
 
-const [page, stockPath, patchPath, outPath] = process.argv.slice(2);
+const [page, stockPath, patchPath, outPath, choice] = process.argv.slice(2);
 if (!outPath) {
-  console.log("usage: node patcher_node.js PAGE.html Scope.upp PATCH|- OUT.upp");
+  console.log("usage: node patcher_node.js PAGE.html Scope.upp PATCH|- OUT.upp [CHOICE]");
   process.exit(2);
 }
 const html = fs.readFileSync(page, "utf8");
@@ -25,7 +27,7 @@ const EMBEDDED = new Function(part("embedded") + "\nreturn EMBEDDED;")();
       patches = (Array.isArray(EMBEDDED) ? EMBEDDED : [EMBEDDED]).map(api.fromBase64);
     } else patches = [new Uint8Array(fs.readFileSync(patchPath))];
     const stockFile = new Uint8Array(fs.readFileSync(stockPath));
-    const r = await api.applyPatch(stockFile, await api.pickPatch(stockFile, patches));
+    const r = await api.applyPatch(stockFile, await api.pickPatch(stockFile, patches, choice));
     fs.writeFileSync(outPath, r.out);
     console.log(api.describePatch(r.meta, r.ops));
     console.log(`wrote:    ${outPath}  (${r.out.length.toLocaleString("en-US")} bytes, checked)`);

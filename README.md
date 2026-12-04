@@ -147,12 +147,13 @@ that model.
 | HDS3202S, HDS2202 | V2.5.1 | not tested; the same FPGA design as the HDS2202S |
 | HDS2102S, HDS2102, HDS310S | V4.7.1 | not tested; 100 MHz board with its own FPGA design |
 | HDS242S, HDS242, HDS272, HDS307S | V8.8.2 | not tested; older board generation with its own FPGA design |
+| HDS272S, only one that already runs V8.x | V8.8.2 (made from the HDS272's file) | not tested; OWON offers no HDS272S V8 file |
 
 - **Only the HDS2202S has been tested.** Everything here was developed on a single HDS2202S. On the other models
   the program is the same and runs in the emulator as each of them, but nobody has tried it on their hardware
   ([docs/CONTINUING.md](docs/CONTINUING.md) says what was checked and what was not).
 - **Not supported:** scopes still on older firmware (HDS2102(S) V1.x or V2.0.x, HDS242/272 V3 to V6), which run an
-  older program. Also the HDS272S, for which OWON offers no V8 file.
+  older program. A scope takes only files of its own first version number, so these cannot move to V8 either.
 - A failed install can leave the scope dark. Recovery then needs a debug probe on the SWD pins inside the scope.
   **Use it at your own risk.** There is no warranty (see [LICENSE](LICENSE)).
 - The patch removes the seven languages other than English to make room.

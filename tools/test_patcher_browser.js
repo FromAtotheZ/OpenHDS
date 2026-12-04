@@ -1,9 +1,11 @@
 // The patcher page in real browsers, driven like a person would: files picked into its two file fields, the result
 // read off the page and the file behind its Save link compared with the expected one.
 //
-//     node tools/test_patcher_browser.js [--browser all|edge|chrome|firefox] PAGE.html Scope.upp PATCH|- EXPECTED.upp
+//     node tools/test_patcher_browser.js [--browser all|edge|chrome|firefox] [--choice TEXT] PAGE.html Scope.upp PATCH|- EXPECTED.upp
 //
-// PATCH "-": the patches are inside the page (made by `fwpatch.py page`). Each browser runs without a window and with
+// PATCH "-": the patches are inside the page (made by `fwpatch.py page`). --choice: OWON's file fits more than one patch
+// in the page (the HDS272 V8 file: HDS272 and HDS272S); the page must ask instead of guessing, and then make the one
+// whose name holds TEXT. Each browser runs without a window and with
 // its own empty profile folder. Edge and Chrome are driven through the Chrome DevTools Protocol, Firefox through
 // WebDriver BiDi (its own remote protocol). --browser all (the default) runs every one that is installed: one of
 // Edge / Chrome, and Firefox. Prints `skipped` (exit 0) if none is installed. Needs Node 22 or newer.
@@ -24,10 +26,15 @@ const FIREFOX = [
 ];
 const argv = process.argv.slice(2);
 let want = "all";
-if (argv[0] === "--browser") { want = argv[1]; argv.splice(0, 2); }
+let choice = null;
+for (;;) {
+  if (argv[0] === "--browser") { want = argv[1]; argv.splice(0, 2); }
+  else if (argv[0] === "--choice") { choice = argv[1]; argv.splice(0, 2); }
+  else break;
+}
 const [page, stockPath, patchPath, expectedPath] = argv.map((a) => (a === "-" ? a : path.resolve(a)));
 if (!expectedPath) {
-  console.log("usage: node test_patcher_browser.js [--browser all|edge|chrome|firefox] PAGE.html Scope.upp PATCH|- EXPECTED.upp");
+  console.log("usage: node test_patcher_browser.js [--browser all|edge|chrome|firefox] [--choice TEXT] PAGE.html Scope.upp PATCH|- EXPECTED.upp");
   process.exit(2);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -168,11 +175,24 @@ async function run(name, start, exe) {
     else await p.pick("#patch-file", patchPath);
     for (let i = 0; i < 50 && (await p.js("document.getElementById('patch-info').hidden")); i++) await sleep(100);
     const info = await p.js("document.getElementById('patch-info').hidden ? '' : document.getElementById('patch-info').textContent");
-    const several = /^This page holds patches for (\d+) models/.exec(info);
+    const several = /^This page holds patches for (\d+) OWON files/.exec(info);
     check(several ? info.split("\n").length === Number(several[1]) + 1 : /needs: +OWON's update file for \S+ V[\d.]+/.test(info),
-          "the page shows what it needs: " + (several ? `${several[1]} models listed` : (info.split("\n")[1] || "(nothing)").trim()));
+          "the page shows what it needs: " + (several ? `${several[1]} OWON files listed` : (info.split("\n")[1] || "(nothing)").trim()));
     await p.pick("#stock-file", stockPath);
-    const text = await result(p);
+    let text = await result(p);
+    if (choice !== null) {
+      const labels = await p.js("Array.from(document.querySelectorAll('#choice label'), (l) => l.textContent).join('|')");
+      check(!text.startsWith("Done") && await p.js("!document.getElementById('choice').hidden && document.getElementById('save').hidden"),
+            `the page asks which to make instead of guessing (choices: ${labels}) and offers no file yet`);
+      const picked = await p.js(`(() => {
+        const l = Array.from(document.querySelectorAll('#choice label')).filter((x) => x.textContent.includes(${JSON.stringify(choice)}));
+        if (l.length !== 1) return l.length + ' choices hold it';
+        l[0].click();
+        return 'ok';
+      })()`);
+      check(picked === "ok", `one choice holds ${JSON.stringify(choice)}: ${picked}`);
+      for (let i = 0; i < 150 && !(text = await result(p)).startsWith("Done"); i++) await sleep(100);
+    }
     check(text.startsWith("Done"), "the page says: " + text);
     check(await p.js("!document.getElementById('save').hidden && document.getElementById('save').download === 'Scope.upp'"),
           "the Save link is there and saves as Scope.upp");

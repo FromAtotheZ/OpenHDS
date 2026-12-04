@@ -90,6 +90,34 @@ def t_refusals():
     raises("stock program", mp.make, OURS, MODEL)                 # the real stock program's SHA-256: not this one
 
 
+def t_model_name_given():
+    """a package for a model OWON has no file for (HDS272S V8): our program, OWON's version, the name given"""
+    out = mp.decode(mp.make(OURS, MODEL, stock_sha256=SHA, model_name="HDS2102X_LS"))
+    assert mp.text(out[0xA0:HEAD]) == "HDS2102X_LS" and mp.text(out[4:0x14]) == "V4.7.1", (mp.text(out[0xA0:HEAD]), mp.text(out[4:0x14]))
+    assert out[0xA0 + len("HDS2102X_LS"):HEAD] == bytes(HEAD - 0xA0 - len("HDS2102X_LS")), "the rest of the name field is not zero"
+    mp.check(out, "out")
+    plain = mp.decode(mp.make(OURS, MODEL, stock_sha256=SHA))
+    assert out[HEAD:] == plain[HEAD:], "the program differs from the one made under OWON's name"
+
+
+def t_rename():
+    """OWON's own file under another model name: only the name and the file checksum change"""
+    model = mp.decode(MODEL)
+    out = mp.decode(mp.rename(MODEL, "HDS2102SX_LS"))
+    mp.check(out, "out")
+    assert mp.text(out[0xA0:HEAD]) == "HDS2102SX_LS"
+    assert len(out) == len(model)
+    changed = [i for i in range(len(out)) if out[i] != model[i]]
+    assert all(i < 4 or 0xA0 <= i < HEAD for i in changed), f"bytes outside the checksum and the name changed: {changed[:10]}"
+
+
+def t_model_name_refusals():
+    for bad in ("", "H" * 40, "HDS272S 1", "HDS272S_é1", "HDS\x00272"):
+        raises("model name", mp.rename, MODEL, bad)
+        raises("model name", mp.make, OURS, MODEL, stock_sha256=SHA, model_name=bad)
+    mp.rename(MODEL, "H" * 39)                                   # 39 characters and the closing zero fit
+
+
 def t_real_files():
     ours = os.path.join(ROOT, "fw", "build", "usb", "Scope.upp")
     models = os.path.join(ROOT, "owon_firmwares")

@@ -63,8 +63,32 @@ def check(plain, what):
             raise PackageError(f"{what}: section {n} is damaged")
 
 
-def make(ours_file, model_file, full_slot=False, stock_sha256=STOCK_APP_SHA256):
-    """the package for the model of model_file (bytes as on disk) from our package ours_file"""
+def name_field(model_name):
+    """the header's model field (0xA0..0xC8) for a model name: printable ASCII without spaces, zero-filled"""
+    if not (isinstance(model_name, str) and 0 < len(model_name) < HEAD - 0xA0
+            and all(0x21 <= ord(c) <= 0x7E for c in model_name)):
+        raise PackageError(f"not a model name the bootloader can compare: {model_name!r}")
+    return model_name.encode().ljust(HEAD - 0xA0, b"\0")
+
+
+def rename(model_file, model_name):
+    """OWON's own file (bytes as on disk) under another model name: the name and the file checksum change, nothing
+    else. For a model OWON offers no file of its own for, whose files of every other version are this one renamed."""
+    field = name_field(model_name)
+    plain = decode(model_file)
+    check(plain, "OWON's file")
+    out = bytearray(plain)
+    out[0xA0:HEAD] = field
+    struct.pack_into("<I", out, 0, zlib.crc32(bytes(out[4:])))
+    out = bytes(out)
+    check(out, "the renamed file")
+    return encode(out)
+
+
+def make(ours_file, model_file, full_slot=False, stock_sha256=STOCK_APP_SHA256, model_name=None):
+    """the package for the model of model_file (bytes as on disk) from our package ours_file; model_name puts another
+    model's name on it (a model OWON has no file of its own for)"""
+    field = None if model_name is None else name_field(model_name)
     ours, model = decode(ours_file), decode(model_file)
     check(ours, "our package")
     check(model, "OWON's file")
@@ -87,7 +111,7 @@ def make(ours_file, model_file, full_slot=False, stock_sha256=STOCK_APP_SHA256):
         app = app[:len(stock_app)]
     out = bytearray(ours[:HEAD] + app)
     out[0x04:0x14] = model[0x04:0x14]                    # version
-    out[0xA0:HEAD] = model[0xA0:HEAD]                    # model name
+    out[0xA0:HEAD] = model[0xA0:HEAD] if field is None else field          # model name
     struct.pack_into("<IIII", out, 0x20 + 16 * APP_SLOT, 1, HEAD, len(app), zlib.crc32(app))
     struct.pack_into("<I", out, 0, zlib.crc32(bytes(out[4:])))
     out = bytes(out)

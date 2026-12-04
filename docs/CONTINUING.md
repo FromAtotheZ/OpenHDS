@@ -182,6 +182,15 @@ factory block (tests at 0x08016C90..0x08016EA8: 100 / 200 MHz, generator, the HD
 file per model and one patcher page that holds them all. Each model's package comes from `tools/model_package.py`:
 our program, that model's name and version, cut to the length of OWON's program.
 
+**S and non-S, and the HDS272S.** OWON's files of one version differ only in the model name and the file checksum,
+across every version seen (25 files, 8 versions): with or without generator ("S"), 70 or 100 MHz (42 / 72), the
+program and the FPGA bitstream are the same. OWON offers no V8 file for the HDS272S, so `make_release.py` makes its
+entries from the HDS272 V8 file (`DERIVED`): OpenHDS under the name `HDS272S_1`, and OWON's own firmware renamed
+(`model_package.rename`) as the way back. The page then has three patches for one OWON file and asks which to make.
+A scope takes only files of its own first version number (our bootloader: "upgrade error 4"; owners report the same
+on HDS272S scopes), so an HDS272S on V6 refuses both and stays as it is. A V6 HDS272S runs an older program and an
+older FPGA design: OpenHDS for it would be a port to that program, not a patch.
+
 **What was checked:**
 - **The program side.** Our code reads the values the stock program chose per model (sample-rate index, depth,
   zoom window, roll threshold) rather than computing them.

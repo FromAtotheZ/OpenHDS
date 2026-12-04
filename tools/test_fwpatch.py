@@ -271,9 +271,10 @@ RUNNER = os.path.join(TOOLS, "patcher_node.js")
 NODE = shutil.which("node")
 
 
-def page_run(page, stock_path, patch_path, out_path):
+def page_run(page, stock_path, patch_path, out_path, choice=None):
     """(exit code, text) of the page's own code run by Node on files: tools/patcher_node.js"""
-    r = subprocess.run([NODE, RUNNER, page, stock_path, patch_path, out_path], capture_output=True, text=True)
+    r = subprocess.run([NODE, RUNNER, page, stock_path, patch_path, out_path] + ([choice] if choice else []),
+                       capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
 
@@ -388,6 +389,47 @@ def t_page_several_models():
             assert "HDS2202S_LS V2.5.1" in text and "HDS2102S_LS V4.7.1" in text, f"{what}: the page does not list what it patches\n{text}"
         code, text = run_cli("page", put("a2.hdspatch", pa), put("a3.hdspatch", pa), os.path.join(d, "dup.html"))
         assert code == 1 and "same OWON file" in text, f"two patches of one OWON file: exit {code}\n{text}"
+
+
+def t_page_choice():
+    """Two patches made from one OWON file (the HDS272 V8 file makes the HDS272 and the HDS272S packages): the page
+    does not guess, it lists them and makes the one chosen. Two patches that make the same file are still refused."""
+    if not NODE:
+        return "skipped: no Node on this computer to run the page's code"
+    stock, patched_1, _, _ = pair()
+    plain = bytearray(fp.decode(patched_1))
+    plain[0xA0:0xC8] = b"HDS272S_1".ljust(0x28, b"\0")
+    struct.pack_into("<I", plain, 0, zlib.crc32(bytes(plain[4:])))
+    patched_2 = fp.encode(bytes(plain))
+    p1 = fp.make(stock, patched_1, "OpenHDS for the HDS272")
+    p2 = fp.make(stock, patched_2, "OpenHDS for the HDS272S, only for a scope that shows V8.x")
+    body_b = R.randbytes(6000)
+    stock_b = fake_upp(body_b, version="V4.7.1", model="HDS2102S_LS")
+    pb = fp.make(stock_b, fake_upp(body_b[:100] + b"x" * 50 + body_b[150:], version="V4.7.1", model="HDS2102S_LS"), "model b")
+    with tempfile.TemporaryDirectory() as d:
+        def put(name, data):
+            path = os.path.join(d, name)
+            open(path, "wb").write(data)
+            return path
+        pg = os.path.join(d, "page.html")
+        code, text = run_cli("page", put("1.hdspatch", p1), put("2.hdspatch", p2), put("b.hdspatch", pb), pg)
+        assert code == 0 and "3 patches inside" in text, f"a page with two patches of one OWON file: exit {code}\n{text}"
+        s = put("Scope.upp", stock)
+        o = os.path.join(d, "o.upp")
+        code, text = page_run(pg, s, "-", o)
+        assert code == 1 and not os.path.exists(o), f"no choice made, yet: exit {code}\n{text}"
+        for want in ("more than one", "OpenHDS for the HDS272", "OpenHDS for the HDS272S, only for a scope that shows V8.x"):
+            assert want in text, f"without a choice the page does not say {want!r}:\n{text}"
+        for choice, result in (("OpenHDS for the HDS272", patched_1), ("HDS272S", patched_2)):
+            code, text = page_run(pg, s, "-", o, choice)
+            assert code == 0 and open(o, "rb").read() == result, f"choice {choice!r}: exit {code}\n{text}"
+            os.remove(o)
+        code, text = page_run(pg, s, "-", o, "HDS2102")
+        assert code == 1 and not os.path.exists(o) and "none of" in text, f"a choice that fits none: exit {code}\n{text}"
+        code, text = page_run(pg, put("b.upp", stock_b), "-", o)
+        assert code == 0, f"a file with one patch needs no choice: exit {code}\n{text}"
+        code, text = run_cli("page", put("1b.hdspatch", p1), put("1c.hdspatch", p1), os.path.join(d, "dup.html"))
+        assert code == 1 and "same file from the same OWON file" in text, f"two patches that make the same file: exit {code}\n{text}"
 
 
 def t_page_real_files():
