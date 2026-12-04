@@ -48,7 +48,7 @@ def t_hds272s_from_the_hds272_file():
     with tempfile.TemporaryDirectory() as d:
         assert mr.main([BUILD, OWON, d]) == 0
         ours = os.path.join(d, f"HDS272S_1_{version}_build{n}.hdspatch")
-        back = os.path.join(d, f"HDS272S_1_{version}_OWON_own.hdspatch")
+        back = os.path.join(d, f"HDS272S_1_{version}_stock_renamed.hdspatch")
         assert os.path.isfile(ours) and os.path.isfile(back), sorted(os.listdir(d))
         want_ours = mp.make(build, stock, model_name="HDS272S_1")
         want_back = mp.rename(stock, "HDS272S_1")

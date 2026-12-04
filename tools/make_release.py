@@ -85,7 +85,7 @@ def main(argv):
             for file_name, made, patch_name in (
                     (f"{derived}_{version}_build{n}", model_package.make(build, stock, model_name=derived),
                      f"OpenHDS build {n} for the {disp} ({derived}, OWON {version}): {when}"),
-                    (f"{derived}_{version}_OWON_own", model_package.rename(stock, derived),
+                    (f"{derived}_{version}_stock_renamed", model_package.rename(stock, derived),
                      f"OWON's own firmware {version} for the {disp} ({derived}), no OpenHDS: the way back, {when}")):
                 p2 = fwpatch.make(stock, made, patch_name)
                 open(os.path.join(out, file_name + ".hdspatch"), "wb").write(p2)
