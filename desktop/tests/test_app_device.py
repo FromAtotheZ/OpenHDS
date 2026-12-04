@@ -211,7 +211,7 @@ class Facts(ah.AppCase):
         client, sim = self.make_client(simbench.BenchSim(realistic=False, build=28853997))
         f = self.named(client)
         self.assertEqual(list(f), ["Model", "Stock firmware", "Patch", "Patch build", "Safe mode", "Link"])
-        self.assertEqual(f["Model"], ("HDS2202S_LS", "plain"))
+        self.assertEqual(f["Model"], ("HDS2202S (HDS2202S_LS)", "plain"))
         self.assertEqual(f["Stock firmware"], ("V2.5.1", "plain"))
         self.assertEqual(f["Patch"], ("active", "ok"))
         self.assertEqual(f["Patch build"], ("28853997 · 30 Nov 2026", "plain"))
@@ -230,8 +230,15 @@ class Facts(ah.AppCase):
         client, sim = self.make_client()
         client.close()
         f = self.named(client)
-        self.assertEqual(f["Model"][0], "HDS2202S_LS")                 # the last one seen, said to be the last
+        self.assertEqual(f["Model"][0], "HDS2202S (HDS2202S_LS)")      # the last one seen, said to be the last
         self.assertEqual(f["Link"], ("not connected", "bad"))
+
+    def test_other_models_by_the_name_on_the_case_and_the_internal_one(self):
+        for model, shown, stock in (("HDS2102_LS", "HDS2102 (HDS2102_LS)", "V4.7.1"),
+                                    ("HDS272SE_1", "HDS307S (HDS272SE_1)", "V8.8.2")):
+            client, sim = self.make_client(simbench.BenchSim(realistic=False, model=model))
+            f = self.named(client)
+            self.assertEqual((f["Model"], f["Stock firmware"]), ((shown, "plain"), (stock, "plain")))
 
 
 class Dialog(ah.AppCase):

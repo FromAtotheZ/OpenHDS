@@ -1,6 +1,8 @@
-"""scopeapp: the desktop control app for the OWON HDS2202S.
+"""scopeapp: the desktop control app for the OWON HDS2202S and the other models of the HDS200 /
+HDS300 family (scopelink.models).
 
     python -m scopeapp --sim          the simulated scope (nothing touches USB)
+    python -m scopeapp --sim --sim-model HDS2102S_LS     ... simulating another model
     python -m scopeapp                the scope on USB
 
 Layout of the package (each module has one job):

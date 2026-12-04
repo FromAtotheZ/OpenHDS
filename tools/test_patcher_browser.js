@@ -1,73 +1,81 @@
-// The patcher page in a real browser, driven like a person would: files picked into its two file fields, the result
+// The patcher page in real browsers, driven like a person would: files picked into its two file fields, the result
 // read off the page and the file behind its Save link compared with the expected one.
 //
-//     node tools/test_patcher_browser.js PAGE.html Scope.upp PATCH|- EXPECTED.upp
+//     node tools/test_patcher_browser.js [--browser all|edge|chrome|firefox] PAGE.html Scope.upp PATCH|- EXPECTED.upp
 //
-// PATCH "-": the page has the patch inside (made by `fwpatch.py page`). Uses Edge or Chrome without a window and
-// with its own empty profile folder; prints `skipped` (exit 0) if neither is installed. Needs Node 22 or newer.
+// PATCH "-": the patches are inside the page (made by `fwpatch.py page`). Each browser runs without a window and with
+// its own empty profile folder. Edge and Chrome are driven through the Chrome DevTools Protocol, Firefox through
+// WebDriver BiDi (its own remote protocol). --browser all (the default) runs every one that is installed: one of
+// Edge / Chrome, and Firefox. Prints `skipped` (exit 0) if none is installed. Needs Node 22 or newer.
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto");
-const { spawn } = require("child_process");
+const { spawn, execFileSync } = require("child_process");
 const { pathToFileURL } = require("url");
 
-const BROWSERS = [
+const CHROMIUM = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "/usr/bin/chromium", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ];
-const [page, stockPath, patchPath, expectedPath] = process.argv.slice(2).map((a) => (a === "-" ? a : path.resolve(a)));
+const FIREFOX = [
+  "C:\\Program Files\\Mozilla Firefox\\firefox.exe", "C:\\Program Files (x86)\\Mozilla Firefox\\firefox.exe",
+  "/usr/bin/firefox", "/Applications/Firefox.app/Contents/MacOS/firefox",
+];
+const argv = process.argv.slice(2);
+let want = "all";
+if (argv[0] === "--browser") { want = argv[1]; argv.splice(0, 2); }
+const [page, stockPath, patchPath, expectedPath] = argv.map((a) => (a === "-" ? a : path.resolve(a)));
 if (!expectedPath) {
-  console.log("usage: node test_patcher_browser.js PAGE.html Scope.upp PATCH|- EXPECTED.upp");
+  console.log("usage: node test_patcher_browser.js [--browser all|edge|chrome|firefox] PAGE.html Scope.upp PATCH|- EXPECTED.upp");
   process.exit(2);
-}
-const exe = BROWSERS.find((p) => fs.existsSync(p));
-if (!exe) {
-  console.log("skipped: no Edge or Chrome found");
-  process.exit(0);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+const freePort = () => new Promise((resolve) => {
+  const srv = require("net").createServer().listen(0, "127.0.0.1", () => { const n = srv.address().port; srv.close(() => resolve(n)); });
+});
 
-(async () => {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "patcher-browser-"));
-  const proc = spawn(exe, ["--headless=new", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0",
-                           "--user-data-dir=" + profile, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-  let failed = [];
-  const check = (ok, what) => { if (!ok) failed.push(what); console.log((ok ? "ok      " : "FAILED  ") + what); };
-  try {
-    const wsUrl = await new Promise((resolve, reject) => {
-      let err = "";
-      proc.stderr.on("data", (d) => {
-        err += d;
-        const m = /DevTools listening on (ws:\/\/\S+)/.exec(err);
-        if (m) resolve(m[1]);
-      });
-      proc.on("exit", () => reject(new Error("the browser ended before it listened: " + err.slice(-300))));
-      setTimeout(() => reject(new Error("the browser did not listen within 20 s")), 20000);
-    });
-    const ws = new WebSocket(wsUrl);
-    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error("no connection to the browser")); });
-    let next = 1;
-    const waiting = new Map();
-    ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id && waiting.has(msg.id)) {
-        const { resolve, reject } = waiting.get(msg.id);
-        waiting.delete(msg.id);
-        msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
-      }
-    };
-    const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-      const id = next++;
-      waiting.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params, sessionId }));
-    });
+function socket(url) {                                // a JSON-over-WebSocket client: send(msg) -> the reply with its id
+  const ws = new WebSocket(url);
+  let next = 1;
+  const waiting = new Map();
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && waiting.has(msg.id)) {
+      const { resolve, reject } = waiting.get(msg.id);
+      waiting.delete(msg.id);
+      msg.error ? reject(new Error(typeof msg.error === "string" ? `${msg.error}: ${msg.message}` : msg.error.message)) : resolve(msg.result);
+    }
+  };
+  const ready = new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error("no connection to " + url)); });
+  const send = (body) => new Promise((resolve, reject) => {
+    const id = next++;
+    waiting.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, ...body }));
+  });
+  return { ready, send, close: () => { try { ws.close(); } catch (e) { /* gone */ } } };
+}
 
-    async function openPage() {
-      const { targetId } = await send("Target.createTarget", { url: pathToFileURL(page).href });
-      const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-      const cmd = (method, params) => send(method, params, sessionId);
+// ---- Edge / Chrome: Chrome DevTools Protocol -----------------------------------------------------------------------
+async function chromium(exe, profile) {
+  const port = await freePort();
+  const proc = spawn(exe, ["--headless=new", "--disable-gpu", "--no-first-run", "--remote-debugging-port=" + port,
+                           "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
+  proc.on("error", () => {});
+  // the first process may hand over to another one and end: ask the debugging port until the browser answers
+  let wsUrl = null;
+  for (let i = 0; i < 100 && !wsUrl; i++) {
+    try { wsUrl = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl; } catch (e) { await sleep(200); }
+  }
+  if (!wsUrl) throw new Error("the browser did not answer on its debugging port within 20 s");
+  const s = socket(wsUrl);
+  await s.ready;
+  return {
+    async open(url) {
+      const { targetId } = await s.send({ method: "Target.createTarget", params: { url } });
+      const { sessionId } = await s.send({ method: "Target.attachToTarget", params: { targetId, flatten: true } });
+      const cmd = (method, params = {}) => s.send({ method, params, sessionId });
       const js = async (expression) => {
         const r = await cmd("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
         if (r.exceptionDetails) throw new Error("the page threw: " + JSON.stringify(r.exceptionDetails).slice(0, 300));
@@ -81,27 +89,90 @@ const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
         const { nodeId } = await cmd("DOM.querySelector", { nodeId: root.nodeId, selector });
         await cmd("DOM.setFileInputFiles", { files: [file], nodeId });
       };
-      const result = async () => {
-        for (let i = 0; i < 150; i++) {
-          const t = await js("document.getElementById('result-card').hidden ? '' : document.getElementById('result').textContent");
-          if (t) return t;
-          await sleep(100);
-        }
-        return "";
-      };
-      return { js, pick, result };
-    }
+      return { js, pick };
+    },
+    async stop() { await s.send({ method: "Browser.close" }).catch(() => {}); s.close(); try { proc.kill(); } catch (e) { /* gone */ } },
+  };
+}
 
+// ---- Firefox: WebDriver BiDi ---------------------------------------------------------------------------------------
+async function firefox(exe, profile) {
+  const port = await freePort();
+  const proc = spawn(exe, ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port=" + port, "about:blank"],
+                     { stdio: "ignore" });
+  proc.on("error", () => {});
+  let s = null;
+  for (let i = 0; i < 150 && !s; i++) {
+    const t = socket(`ws://127.0.0.1:${port}/session`);
+    try { await t.ready; s = t; } catch (e) { await sleep(200); }
+  }
+  if (!s) throw new Error("Firefox did not open its WebDriver BiDi socket within 30 s");
+  await s.send({ method: "session.new", params: { capabilities: {} } });
+  const value = (v) => (v && "value" in v ? v.value : v && v.type === "undefined" ? undefined : v && v.type === "null" ? null : v);
+  return {
+    async open(url) {
+      const { context } = await s.send({ method: "browsingContext.create", params: { type: "tab" } });
+      await s.send({ method: "browsingContext.navigate", params: { context, url, wait: "complete" } });
+      const evaluate = async (expression) => {
+        const r = await s.send({ method: "script.evaluate", params: { expression, target: { context }, awaitPromise: true } });
+        if (r.type === "exception") throw new Error("the page threw: " + JSON.stringify(r.exceptionDetails).slice(0, 300));
+        return r.result;
+      };
+      const js = async (expression) => value(await evaluate(expression));
+      const pick = async (selector, file) => {
+        const node = await evaluate(`document.querySelector(${JSON.stringify(selector)})`);
+        await s.send({ method: "input.setFiles", params: { context, element: { sharedId: node.sharedId }, files: [file] } });
+      };
+      return { js, pick };
+    },
+    async stop() {
+      await s.send({ method: "browser.close", params: {} }).catch(() => {});
+      s.close();
+      try { proc.kill(); } catch (e) { /* gone */ }
+    },
+  };
+}
+
+function endProfile(profile) {
+  // Every process of this run's own profile: on Windows the first process may be long gone and its children are not
+  // ended with it. Matched by the profile folder, so no other browser window is touched.
+  if (process.platform !== "win32") return;
+  const leaf = path.basename(profile).replace(/[^A-Za-z0-9-]/g, "");
+  try {
+    execFileSync("powershell", ["-NoProfile", "-Command",
+      `Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe' or Name = 'chrome.exe' or Name = 'firefox.exe'" | ` +
+      `Where-Object { $_.CommandLine -like '*${leaf}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
+      { stdio: "ignore" });
+  } catch (e) { /* nothing left */ }
+}
+
+async function run(name, start, exe) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "patcher-browser-"));
+  const failed = [];
+  const check = (ok, what) => { if (!ok) failed.push(what); console.log(`${(ok ? "ok      " : "FAILED  ")}[${name}] ${what}`); };
+  let b = null;
+  try {
+    b = await start(exe, profile);
+    const url = pathToFileURL(page).href;
+    const result = async (p) => {
+      for (let i = 0; i < 150; i++) {
+        const t = await p.js("document.getElementById('result-card').hidden ? '' : document.getElementById('result').textContent");
+        if (t) return t;
+        await sleep(100);
+      }
+      return "";
+    };
     // 1. the right files
-    let p = await openPage();
-    if (patchPath === "-") {
-      check(await p.js("document.getElementById('patch-pick').hidden"), "the page with a patch inside does not ask for a patch file");
-    } else await p.pick("#patch-file", patchPath);
+    let p = await b.open(url);
+    if (patchPath === "-") check(await p.js("document.getElementById('patch-pick').hidden"), "the page with patches inside does not ask for a patch file");
+    else await p.pick("#patch-file", patchPath);
     for (let i = 0; i < 50 && (await p.js("document.getElementById('patch-info').hidden")); i++) await sleep(100);
     const info = await p.js("document.getElementById('patch-info').hidden ? '' : document.getElementById('patch-info').textContent");
-    check(/needs: +OWON's update file for \S+ V[\d.]+/.test(info), "the page shows what the patch needs: " + (info.split("\n")[1] || "(nothing)").trim());
+    const several = /^This page holds patches for (\d+) models/.exec(info);
+    check(several ? info.split("\n").length === Number(several[1]) + 1 : /needs: +OWON's update file for \S+ V[\d.]+/.test(info),
+          "the page shows what it needs: " + (several ? `${several[1]} models listed` : (info.split("\n")[1] || "(nothing)").trim()));
     await p.pick("#stock-file", stockPath);
-    const text = await p.result();
+    const text = await result(p);
     check(text.startsWith("Done"), "the page says: " + text);
     check(await p.js("!document.getElementById('save').hidden && document.getElementById('save').download === 'Scope.upp'"),
           "the Save link is there and saves as Scope.upp");
@@ -111,25 +182,38 @@ const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
       return b.length + ' ' + Array.from(h, (x) => x.toString(16).padStart(2, '0')).join('');
     })()`);
     const expected = fs.readFileSync(expectedPath);
-    check(got === expected.length + " " + sha(expected), "the file behind the Save link is the expected one (" + got.split(" ")[0] + " bytes, same SHA-256)");
-
+    check(got === expected.length + " " + sha(expected), "the file behind the Save link is the expected one (" + String(got).split(" ")[0] + " bytes, same SHA-256)");
     // 2. a wrong file: the patched file given as OWON's
-    p = await openPage();
+    p = await b.open(url);
     if (patchPath !== "-") await p.pick("#patch-file", patchPath);
     await p.pick("#stock-file", expectedPath);
-    const refused = await p.result();
+    const refused = await result(p);
     check(refused.startsWith("Not done.") && /already/.test(refused), "a wrong file is refused in words: " + refused.slice(0, 60) + "...");
     check(await p.js("document.getElementById('save').hidden"), "no Save link after a refusal");
-
-    await send("Browser.close").catch(() => {});
   } catch (e) {
     failed.push(String(e));
-    console.log("FAILED  " + e);
+    console.log(`FAILED  [${name}] ${e}`);
   } finally {
-    proc.kill();
+    if (b) await b.stop().catch(() => {});
+    endProfile(profile);
     await sleep(500);
     try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* the browser may still hold a file */ }
   }
-  console.log(failed.length ? failed.length + " FAILED" : "browser check passed (" + path.basename(exe) + ")");
-  process.exit(failed.length ? 1 : 0);
+  return failed.length;
+}
+
+(async () => {
+  const runs = [];
+  const chrome = CHROMIUM.find((p) => fs.existsSync(p) && (want === "all" || p.toLowerCase().includes(want === "edge" ? "msedge" : want)));
+  const fox = FIREFOX.find((p) => fs.existsSync(p));
+  if (chrome && (want === "all" || want === "edge" || want === "chrome")) runs.push([path.basename(chrome, ".exe"), chromium, chrome]);
+  if (fox && (want === "all" || want === "firefox")) runs.push(["firefox", firefox, fox]);
+  if (!runs.length) {
+    console.log(`skipped: no ${want === "all" ? "Edge, Chrome or Firefox" : want} found`);
+    process.exit(0);
+  }
+  let bad = 0;
+  for (const [name, start, exe] of runs) bad += await run(name, start, exe);
+  console.log(bad ? `${bad} FAILED` : `browser check passed (${runs.map((r) => r[0]).join(", ")})`);
+  process.exit(bad ? 1 : 0);
 })();

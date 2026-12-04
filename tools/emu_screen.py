@@ -39,7 +39,7 @@ class Step(argparse.Action):
 
 def run(args, trace):
     t0 = time.time()
-    m = Machine(args.package, boot_ms=args.boot_ms, cache=not args.no_cache, pass_ms=args.pass_ms,
+    m = Machine(args.package, boot_ms=args.boot_ms, cache=not args.no_cache, pass_ms=args.pass_ms, model=args.model,
                 fast_flush=not args.slow_flush, trace=trace)
     if not args.quiet:
         how = "booted state loaded from the cache" if m.from_cache else "booted from the reset vector"
@@ -87,6 +87,8 @@ def main(argv=None):
     ap.add_argument("--trace", action="store_true", help="record every call from the start (slow)")
     ap.add_argument("--no-retrace", action="store_true", help="after a fault, do not run again to collect the last calls")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--model", nargs=2, metavar=("INTERNAL", "DISPLAY"),
+                    help="pretend to be another model, e.g. --model HDS2202SE_LS HDS3202S (factory block +03C / +050)")
     ap.set_defaults(steps=[])
     args = ap.parse_args(argv)
     for kind, value in args.steps or []:

@@ -356,6 +356,40 @@ def t_page_with_the_patch_inside():
         assert code == 1 and not os.path.exists(os.path.join(d, "p2.html")), f"page from a file that is no patch: exit {code}\n{text}"
 
 
+def t_page_several_models():
+    """One page for every model: it picks the patch made from the OWON file the user chooses, and says in words which
+    files it can patch when the file is none of them."""
+    if not NODE:
+        return "skipped: no Node on this computer to run the page's code"
+    stock_a, patched_a, _, _ = pair()
+    body_b = R.randbytes(6000)
+    stock_b = fake_upp(body_b, version="V4.7.1", model="HDS2102S_LS")
+    patched_b = fake_upp(body_b[:3000] + R.randbytes(200) + body_b[3200:], version="V4.7.1", model="HDS2102S_LS")
+    pa, pb = fp.make(stock_a, patched_a, "model a"), fp.make(stock_b, patched_b, "model b")
+    with tempfile.TemporaryDirectory() as d:
+        def put(name, data):
+            path = os.path.join(d, name)
+            open(path, "wb").write(data)
+            return path
+        pg = os.path.join(d, "page.html")
+        code, text = run_cli("page", put("a.hdspatch", pa), put("b.hdspatch", pb), pg)
+        assert code == 0 and "2 patches inside" in text, f"page with two patches: exit {code}\n{text}"
+        for stock, patched, model in ((stock_a, patched_a, "HDS2202S_LS"), (stock_b, patched_b, "HDS2102S_LS")):
+            o = os.path.join(d, model + ".upp")
+            code, text = page_run(pg, put(model + "_stock.upp", stock), "-", o)
+            assert code == 0 and open(o, "rb").read() == patched, f"{model}: exit {code}\n{text}"
+        for what, f, says in (("an OWON file of another version", fake_upp(R.randbytes(6000), version="V2.0.4", model="HDS2102S_LS"),
+                               "OWON's file for HDS2102S_LS V2.0.4, but this page has no patch for it"),
+                              ("a patched file", patched_b, "already a patched one"),
+                              ("not an update file", b"hello" * 100, "not an OWON update file")):
+            o = os.path.join(d, "x.upp")
+            code, text = page_run(pg, put("s.upp", f), "-", o)
+            assert code == 1 and not os.path.exists(o) and says in text, f"{what}: exit {code}\n{text}"
+            assert "HDS2202S_LS V2.5.1" in text and "HDS2102S_LS V4.7.1" in text, f"{what}: the page does not list what it patches\n{text}"
+        code, text = run_cli("page", put("a2.hdspatch", pa), put("a3.hdspatch", pa), os.path.join(d, "dup.html"))
+        assert code == 1 and "same OWON file" in text, f"two patches of one OWON file: exit {code}\n{text}"
+
+
 def t_page_real_files():
     stock_path = os.path.join(ROOT, "Scope.upp")
     ours_path = os.path.join(ROOT, "fw", "build", "usb", "Scope.upp")

@@ -43,7 +43,9 @@ def facts(client):
     else:
         patch, safe = ("unknown firmware", "bad"), ("–", "plain")
     build = builds.text(ident.build) if ident.firmware in (Firmware.PATCHED, Firmware.SAFE_MODE) else "–"
-    return [("Model", ident.model or (fields[1] if len(fields) > 1 else "–"), "plain"), ("Stock firmware", stock, "plain"),
+    model = (f"{ident.display_name} ({ident.model_name})" if getattr(ident, "spec", None) is not None else
+             ident.model or (fields[1] if len(fields) > 1 else "–"))          # the name on the case, the internal one
+    return [("Model", model, "plain"), ("Stock firmware", stock, "plain"),
             ("Patch", *patch), ("Patch build", build, "plain"), ("Safe mode", *safe), ("Link", *link)]
 
 

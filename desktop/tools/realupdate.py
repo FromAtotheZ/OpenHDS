@@ -3,10 +3,13 @@
 
     desktop\\.venv\\Scripts\\python desktop\\tools\\realupdate.py PACKAGE [--delay 45] [--log-dir DIR]
     ... realupdate.py PACKAGE --sim                       the same on the simulated scope and a temp folder
+    ... realupdate.py PACKAGE --sim --sim-model HDS2102S_LS      ... simulating another model of the family
 
 It runs scopeapp.updater.Updater on a ScopeClient, as the Update dialog does, and prints every line
 of the update's log as it is written, then the outcome. So what passes here is what the dialog's
-Install button does: the package check, strips switched off and seen off (`:DECode X 0`, builds from
+Install button does: the package check (its header's model name must be the scope's internal model
+name, its major version the one the scope runs: else the scope's bootloader refuses it, and the
+check says why first), strips switched off and seen off (`:DECode X 0`, builds from
 28892151 on), `:DECode UPDATE <delay>`, the copy to the scope's drive with the read-back, the wait
 for the restart, and the build number read back at the end.
 
@@ -32,6 +35,7 @@ if DESKTOP not in sys.path:
     sys.path.insert(0, DESKTOP)
 
 from scopeapp import app as appmod, builds  # noqa: E402
+from scopelink import models  # noqa: E402
 from scopeapp.connection import ConnectionPolicy  # noqa: E402
 from scopeapp.updater import Timing, Updater  # noqa: E402
 
@@ -54,13 +58,15 @@ def main(argv=None):
     ap.add_argument("--delay", type=int, default=45, help="seconds from the command to the scope's restart (10..240)")
     ap.add_argument("--log-dir", default=None, help="where the update writes its log (default: desktop/logs)")
     ap.add_argument("--sim", action="store_true", help="the simulated scope and a temp folder for its drive")
+    ap.add_argument("--sim-model", choices=sorted(models.MODELS), default=models.DEFAULT.name,
+                    help="the model the simulated scope is (its internal name; default %(default)s)")
     args = ap.parse_args(argv)
     app = appmod.make_app()
     sim, speed = None, 1.0
     if args.sim:
         from scopeapp import simbench
         speed = 50.0
-        sim = simbench.BenchSim(realistic=True, speed=speed, build=simbench.CURRENT_BUILD)
+        sim = simbench.BenchSim(realistic=True, speed=speed, build=simbench.CURRENT_BUILD, model=args.sim_model)
         sim.dec["strips"] = True
     client = appmod.make_client(sim)
     client.open()
@@ -69,7 +75,9 @@ def main(argv=None):
         client.shutdown()
         return 1
     ident = client.identity
-    print(f"scope: {ident.model}, build {builds.text(ident.build)}, patch commands {'on' if ident.patch else 'off'}")
+    fields = ident.idn.split(",")
+    print(f"scope: {ident.display_name} ({ident.model_name}), build {builds.text(ident.build)}, runs "
+          f"{fields[3].strip() if len(fields) > 3 else '?'}, patch commands {'on' if ident.patch else 'off'}")
     drives = client.make_drives() if hasattr(client, "make_drives") and client.make_drives else None
     if drives is None:
         from scopeapp.drive import WindowsDrives

@@ -904,6 +904,12 @@ class Bench(OtherScreens, InstrumentPanels, BenchFiles, QtCore.QObject):
         return (link, True, "RUN", "go", word, theme.GREEN if status == "TRIG" else theme.MUTED,
                 "plot paused" if self._live_holds else f"{self.live.rate:.0f} updates/s" if self.live.rate else "")
 
+    def wire_text(self):
+        """`SIM` or `USB`, and the model on the case while one is connected: `USB · HDS2102S`."""
+        wire = "SIM" if self.client.simulated else "USB"
+        name = getattr(self.client.identity, "display_name", "") if self.online else ""
+        return f"{wire} · {name}" if name else wire
+
     @alive
     def refresh_chrome(self):
         v = self.view
@@ -915,7 +921,7 @@ class Bench(OtherScreens, InstrumentPanels, BenchFiles, QtCore.QObject):
         v.toolbar.single.setEnabled(self.online and not self.loop.running)
         v.toolbar.hunt.set_status(*self.hunt.status(), self.hunt.running)
         v.toolbar.log.set_status(*self.log.status(), self.log.running)
-        wire = "SIM" if self.client.simulated else "USB"
+        wire = self.wire_text()
         if not self.online:
             left = self.connection.seconds_left
             if self.connection.mode == MANUAL:

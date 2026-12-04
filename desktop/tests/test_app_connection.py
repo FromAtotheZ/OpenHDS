@@ -163,7 +163,9 @@ class Policy(unittest.TestCase):
         self.assertIn("until you press Connect", w.text)
         self.assertIn("command-line tools", w.text)
         p.user_connects()
-        self.assertEqual(p.words("foreign").title, "Not an HDS2202S this app knows")
+        self.assertEqual(p.words("foreign").title, "Not a scope this app knows")
+        self.assertIn("not as a known model of the HDS200 / HDS300 family", p.words("foreign").text)
+        self.assertIn("Looking for a scope of the HDS200 / HDS300 family on USB", p.words("lost").text)
         self.assertEqual(p.words("restarting").title, "The scope is restarting")
         self.assertIn("SCOPEAPP_FORBID_REAL", self.policy(can_look=False).words("lost", forbidden="SCOPEAPP_FORBID_REAL").text)
 

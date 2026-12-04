@@ -14,8 +14,11 @@ Format, from tools/upp_tool.py and tools/check_package.py (reverse engineered fr
 `read(path)` raises PackageError for a file that is no intact package: wrong size, file CRC,
 magic, a slot that points outside the file or whose CRC is wrong, no application. What it returns
 says what is in it; `mismatch(package, identity)` says whether it is for the scope that is
-connected. The bootloader makes its own CRC check before it erases anything; this one is here so
-that a damaged or foreign file is refused before the scope is even asked to restart.
+connected: the model name of the header against the scope's internal model name, the major
+version against the one it runs (the two checks of its bootloader), then the whole version. The
+bootloader makes its own checks before it erases anything; these are here so that a damaged or
+foreign file is refused, with the reason, before the scope is even asked to restart. Packages of
+every model of the family share this format; a file name says nothing, the header does.
 
 The build number of a patched firmware is in the application as text (`build=28861502`, the
 `:DECode?` report prints it); `build` is that number, None for a firmware without one.
@@ -32,6 +35,8 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+
+from scopelink import models
 
 KEY = bytes.fromhex("949490a191899192")
 HEADER_SIZE = 0xC8
@@ -127,15 +132,32 @@ def read(path):
 
 
 def mismatch(package, identity):
-    """Why this package is not for the scope with this Identity, or "" when it is."""
+    """Why this package is not for the scope with this Identity, or "" when it is. What is
+    compared is the header, never the file name:
+
+      - its model name must be the scope's internal model name, its `:MODel?` reply;
+      - its major version must be the major version the scope runs (field 4 of `*IDN?`). The
+        scope's bootloader refuses a package that fails either of these two (and erases nothing),
+        so the user hears why before anything is armed;
+      - and its whole version must be the one the scope runs. The bootloader would take another
+        minor version, but a patch made from one stock version on a scope that runs another (its
+        FPGA image stays when the package carries none) has never been tried."""
     if identity is None:
         return "no scope to compare it with"
-    if package.model != identity.model:
-        return f"it is made for {package.model or 'another model'}, the scope says it is {identity.model or 'unknown'}"
+    said = (identity.model or "").strip()
+    if package.model != said:
+        return f"it is made for {package.model or 'another model'}, the scope says it is {said or 'unknown'}"
     fields = [f.strip() for f in identity.idn.split(",")]
     stock = fields[3] if len(fields) > 3 else ""
+    made, runs = models.major(package.version), models.major(stock)
+    if made is None or runs is None:
+        return (f"the major version of the package's stock firmware ({package.version or '?'}) or of the scope's "
+                f"({stock or '?'}) cannot be read, so it cannot be told whether the scope's bootloader takes it")
+    if made != runs:
+        return (f"it is made from stock firmware {package.version}, the scope runs {stock}: its bootloader takes only a "
+                f"V{runs}.x package")
     if package.version != stock:
-        return f"it is made from stock firmware {package.version or '?'}, the scope runs {stock or '?'}"
+        return f"it is made from stock firmware {package.version}, the scope runs {stock}"
     return ""
 
 

@@ -171,6 +171,32 @@ The current build is in [release/](../release/). What it does is in the [README]
 - Taking over more of the stock firmware piece by piece. The more of it is replaced by code of this project,
   the less depends on OWON's file.
 
+## Other models of the family
+
+OWON's current firmware for the HDS2102/2202, HDS242/272 and the HDS300 models (HDS3202S, HDS310S, HDS307S) runs
+the same program as the HDS2202S V2.5.1, byte for byte; only the update file's header (model name, version) and
+the FPGA bitstream differ. The program decides every model difference at run time from the model name in the
+factory block (tests at 0x08016C90..0x08016EA8: 100 / 200 MHz, generator, the HDS300 "E" variants, board type).
+
+**How a release covers them:** `tools/make_release.py` turns one build and a folder of OWON's files into one patch
+file per model and one patcher page that holds them all. Each model's package comes from `tools/model_package.py`:
+our program, that model's name and version, cut to the length of OWON's program.
+
+**What was checked:**
+- **The program side.** Our code reads the values the stock program chose per model (sample-rate index, depth,
+  zoom window, roll threshold) rather than computing them.
+- **The emulator as each model.** It can pretend to be any model (`Machine(model=...)`,
+  `tools/emu_screen.py --model`). `tools/emu/tests/model_shots.py` runs the stock and the patched program as each
+  model through every menu, the meter, the generator and a decode: no faults, and the patch follows the stock
+  program where the models differ.
+- **The time bases per model,** measured there (`tools/emu/tests/model_limits.py`): 1 ns .. 1000 s on the 200 MHz
+  boards, 2 ns on the 100 MHz boards, 5 ns on the older boards.
+- **The generator.** Models without one get no generator signal from our `:DECode GEN`.
+
+**What was not checked:** anything on real hardware other than one HDS2202S. The capture-memory facts the decoder
+relies on (the junk tail of a record, the readout settle, roll mode) were measured on the HDS2202S's FPGA design
+only. The 100 MHz boards and the older boards have other designs, and the older boards' bootloader was never seen.
+
 ## Before you publish anything
 
 Check that nothing of OWON's firmware goes out with it: no update file, no image, no decompile, no long byte

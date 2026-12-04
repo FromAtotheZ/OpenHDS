@@ -14,17 +14,18 @@ if (!outPath) {
 }
 const html = fs.readFileSync(page, "utf8");
 const part = (id) => new RegExp(`<script id="${id}">([\\s\\S]*?)</script>`).exec(html)[1];
-const api = new Function(part("logic") + "\nreturn { applyPatch, describePatch, fromBase64, PatchError };")();
+const api = new Function(part("logic") + "\nreturn { applyPatch, pickPatch, describePatch, fromBase64, PatchError };")();
 const EMBEDDED = new Function(part("embedded") + "\nreturn EMBEDDED;")();
 
 (async () => {
   try {
-    let patch;
+    let patches;
     if (patchPath === "-") {
       if (!EMBEDDED) throw new api.PatchError("This page has no patch in it: give a patch file.");
-      patch = api.fromBase64(EMBEDDED);
-    } else patch = new Uint8Array(fs.readFileSync(patchPath));
-    const r = await api.applyPatch(new Uint8Array(fs.readFileSync(stockPath)), patch);
+      patches = (Array.isArray(EMBEDDED) ? EMBEDDED : [EMBEDDED]).map(api.fromBase64);
+    } else patches = [new Uint8Array(fs.readFileSync(patchPath))];
+    const stockFile = new Uint8Array(fs.readFileSync(stockPath));
+    const r = await api.applyPatch(stockFile, await api.pickPatch(stockFile, patches));
     fs.writeFileSync(outPath, r.out);
     console.log(api.describePatch(r.meta, r.ops));
     console.log(`wrote:    ${outPath}  (${r.out.length.toLocaleString("en-US")} bytes, checked)`);

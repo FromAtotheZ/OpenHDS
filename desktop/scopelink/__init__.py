@@ -1,4 +1,5 @@
-"""scopelink: the only way this project's desktop software talks to the OWON HDS2202S.
+"""scopelink: the only way this project's desktop software talks to an OWON HDS200 / HDS300
+handheld scope (every model in `models`; made on the HDS2202S).
 
 The scope switches off when it gets a malformed command (a query to a set-only node, a set to a
 query-only node, anything to a branch node), and some commands damage it. So nothing here sends
@@ -13,7 +14,9 @@ Connect (both return a started Link at once; `link.ready` is a Future of the Ide
     link = scopelink.connect_sim(scopelink.SimScope(firmware="stock"))    # instant replies, other firmware
     link = scopelink.connect_usb()                 # the real scope; raises TransportError if not found
     ident = link.ready.result(5)                   # Identity: idn, model, firmware (PATCHED / SAFE_MODE /
-                                                   #   STOCK / UNKNOWN), build, patch, safe, foreign
+                                                   #   STOCK / UNKNOWN), build, patch, safe, foreign, and spec:
+                                                   #   the models.Model (model_name `HDS2102S_LS`, display_name
+                                                   #   `HDS2102S`, its timebases, whether it has a generator)
 
 Use (any thread; every call returns a concurrent.futures.Future at once):
 
@@ -31,8 +34,13 @@ A setter takes numbers, the table's words, and also the scope's own texts (`1e+0
 
 set / query / poll raise at once for a request that can never be sent: UnknownCommand, NotAllowed,
 BadArgument, ConfirmationRequired. What depends on the scope arrives through the Future:
-ReplyTimeout, FrameError, NotAvailable (patch command, other firmware), PreconditionFailed,
-ForeignDevice, LinkLost, LinkClosed (all in `errors`).
+ReplyTimeout, FrameError, NotAvailable (patch command, other firmware), NotOnThisModel (a
+NotAvailable: a timebase the model does not have, the generator of a model without one),
+PreconditionFailed, ForeignDevice, LinkLost, LinkClosed (all in `errors`).
+
+Models (`models`): the same firmware program runs on every model of the family, so one table serves
+them all; what differs is in `models.MODELS` (internal name -> Model) and `models.refusal`, which
+the link asks before every command. `SimScope(model="HDS2102S_LS")` plays another model.
 
 Preconditions (PreconditionFailed, nothing is sent): V/div only on a channel that is on, memory
 depth only while running, :MEMory? only when stopped, :DMM commands only in DMM mode. The link
@@ -45,7 +53,8 @@ Subscribe to state changes (CONNECTING, CONNECTED, FOREIGN, RESTARTING, LOST, CL
     unsubscribe = link.subscribe(lambda event: ...)     # Event(state, identity, reason)
     link.state, link.identity                           # the same, on demand
 
-FOREIGN: the device is not an HDS2202S with a known firmware; after the identity queries nothing
+FOREIGN: the device is not a known model of the family (both *IDN? field 2 and :MODel? must name
+the same one) with a known firmware; after the identity queries nothing
 at all is sent to it. Listeners, poll callbacks and Future callbacks run on the link's worker
 thread: pass the data to your own thread (a Qt signal) and return. After FOREIGN, LOST or
 RESTARTING the link is finished; make a new one when the user presses Connect. `link.close()`
@@ -100,15 +109,15 @@ simulator's meter screen statistics, are read from fw/meter.c. This package has 
 scope itself yet. An older build answers it with its :DECode? report (`parse_dmm_line` then raises
 ParseError): whoever asks decides by the build number (scopeapp.meterread.has_combined).
 """
-from . import errors, gate, parsers, table
+from . import errors, gate, models, parsers, table
 from .link import Event, Firmware, Identity, Link, LinkState, Poll
 from .sim import Record, SimScope, SimTransport
 from .table import TABLE, Reply
 from .transport import Transport, UsbTransport
 
 __all__ = ["connect_sim", "connect_usb", "Link", "LinkState", "Firmware", "Identity", "Event", "Poll", "TABLE",
-           "Reply", "Record", "SimScope", "SimTransport", "UsbTransport", "Transport", "errors", "gate", "parsers",
-           "table"]
+           "Reply", "Record", "SimScope", "SimTransport", "UsbTransport", "Transport", "errors", "gate", "models",
+           "parsers", "table"]
 
 
 def connect_sim(scope=None, **link_options):

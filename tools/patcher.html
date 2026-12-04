@@ -53,7 +53,7 @@
 
   <div class="card">
     <h2>OWON's update file</h2>
-    <label for="stock-file">Choose the <code>Scope.upp</code> you got from OWON. It must be the version the patch names above.</label>
+    <label for="stock-file">Choose the <code>Scope.upp</code> you got from OWON for your model. It must be the version named above.</label>
     <input type="file" id="stock-file">
   </div>
 
@@ -222,6 +222,33 @@ async function applyPatch(stockFile, patch) {
   return { out, meta, ops };
 }
 
+// The patch for this OWON file among several (a page that holds one patch per model): the one made from exactly this
+// file. With one patch it is that one, and applyPatch says what is wrong with the file, as it always did.
+async function pickPatch(stockFile, patches) {
+  if (patches.length === 1) return patches[0];
+  const got = await sha(stockFile);
+  const metas = [];
+  for (const p of patches) {
+    const { meta } = await readPatch(p);
+    if (meta.stock.sha256 === got && meta.stock.size === stockFile.length) return p;
+    metas.push(meta);
+  }
+  const list = metas.map((m) => `${m.stock.model} ${m.stock.version}`).join(", ");
+  if (metas.some((m) => m.result.sha256 === got))
+    throw new PatchError(`This file is already a patched one. Give OWON's own update file. This page patches OWON's files for: ${list}.`);
+  const names = uppNames(decode(stockFile));
+  if (names === null)
+    throw new PatchError(`This is not an OWON update file (or it is damaged). This page patches OWON's files for: ${list}.`);
+  throw new PatchError(`This is OWON's file for ${names[0]} ${names[1]}, but this page has no patch for it. ` +
+                       `It patches OWON's files for: ${list}.`);
+}
+
+function describePatches(metas) {
+  return [`This page holds patches for ${metas.length} models. Choose OWON's own Scope.upp for yours:`]
+    .concat(metas.map((m) => `  ${m.stock.model.padEnd(14)} ${m.stock.version.padEnd(8)} (OWON's file of ${num(m.stock.size)} bytes)`))
+    .join("\n");
+}
+
 function describePatch(meta, ops) {
   const b = { C: 0, D: 0, F: 0 };
   let pieces = 0;
@@ -249,7 +276,7 @@ const EMBEDDED = /*PATCH*/null;
 "use strict";
 (() => {
   const $ = (id) => document.getElementById(id);
-  let patch = null, stock = null, link = null;
+  let patches = null, stock = null, link = null;      // patches: one per model (a page made with several), or the one picked
 
   function show(kind, message) {
     $("result-card").hidden = false;
@@ -258,13 +285,14 @@ const EMBEDDED = /*PATCH*/null;
     $("save").hidden = $("after").hidden = kind !== "ok";
   }
 
-  async function setPatch(bytes) {
-    patch = null;
+  async function setPatches(list) {
+    patches = null;
     $("patch-info").hidden = true;
     try {
-      const { meta, ops } = await readPatch(bytes);
-      patch = bytes;
-      $("patch-info").textContent = describePatch(meta, ops);
+      const read = [];
+      for (const bytes of list) read.push(await readPatch(bytes));
+      patches = list;
+      $("patch-info").textContent = read.length === 1 ? describePatch(read[0].meta, read[0].ops) : describePatches(read.map((r) => r.meta));
       $("patch-info").hidden = false;
     } catch (e) {
       show("bad", "Not done. " + (e instanceof PatchError ? e.message : "The patch file cannot be read: " + e));
@@ -274,14 +302,14 @@ const EMBEDDED = /*PATCH*/null;
   }
 
   async function run() {
-    if (!patch || !stock) return;
+    if (!patches || !stock) return;
     if (link) URL.revokeObjectURL(link);
     link = null;
     try {
-      const { out } = await applyPatch(stock, patch);
+      const { out, meta } = await applyPatch(stock, await pickPatch(stock, patches));
       link = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
       $("save").href = link;
-      show("ok", `Done: a patched Scope.upp of ${out.length.toLocaleString("en-US")} bytes.`);
+      show("ok", `Done: a patched Scope.upp for the ${meta.stock.model} (${meta.stock.version}), ${out.length.toLocaleString("en-US")} bytes.`);
     } catch (e) {
       show("bad", "Not done. " + (e instanceof PatchError ? e.message : "Something went wrong in this page: " + e));
     }
@@ -289,18 +317,18 @@ const EMBEDDED = /*PATCH*/null;
 
   const bytesOf = async (file) => new Uint8Array(await file.arrayBuffer());
   $("patch-file").addEventListener("change", async (ev) => {
-    if (ev.target.files[0]) await setPatch(await bytesOf(ev.target.files[0]));
+    if (ev.target.files[0]) await setPatches([await bytesOf(ev.target.files[0])]);
   });
   $("stock-file").addEventListener("change", async (ev) => {
     if (!ev.target.files[0]) return;
     stock = await bytesOf(ev.target.files[0]);
-    if (!patch) show("bad", "Choose the patch file too.");
+    if (!patches) show("bad", "Choose the patch file too.");
     await run();
   });
 
   if (EMBEDDED) {
     $("patch-pick").hidden = true;
-    setPatch(fromBase64(EMBEDDED));
+    setPatches((Array.isArray(EMBEDDED) ? EMBEDDED : [EMBEDDED]).map(fromBase64));
   }
 })();
 </script>

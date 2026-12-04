@@ -1,6 +1,7 @@
 # Scope bench: a PC app for the OWON HDS2202S
 
-A desktop program for the OWON HDS2202S handheld oscilloscope, made for looking at DMX512 and RDM
+A desktop program for the OWON HDS2202S handheld oscilloscope and the other models of the HDS200 /
+HDS300 family (see "Supported models" below), made for looking at DMX512 and RDM
 lighting-control signals. It shows the scope's picture on the PC, pulls whole recordings out of the
 scope's memory one after another, reads the bytes in them, and checks timing and voltages against
 the limits of the DMX and RDM standards. It can also show the scope's own screen, press the scope's
@@ -15,7 +16,8 @@ Everything in it can be tried without a scope: the app comes with a simulated on
 - Windows with Python 3.12, and the packages listed in `requirements.txt` (PySide6, pyqtgraph,
   numpy, pyusb, libusb-package). They are installed in `desktop/.venv`.
 - To try it: nothing else. Start it with `--sim`.
-- To use a real scope: an HDS2202S on USB, set to its PC-connection mode, with the WinUSB driver
+- To use a real scope: an HDS2202S or another model of the family on USB, set to its PC-connection
+  mode, with the WinUSB driver
   (installed once with Zadig). Recordings from the scope's memory, the scope's screen and keys, and
   the firmware update need the patched firmware of this project; with the original firmware the
   live picture and the settings work, the rest says that it is missing.
@@ -32,7 +34,9 @@ From the `desktop` folder:
 Other choices: `--sim offline` (no scope there), `--sim stock` (original firmware), `--sim safe`
 (patched firmware in its safe mode), `--sim uart`, `--sim lin`, `--sim i2c`, `--sim spi`,
 `--sim can`, `--sim ws2812`, `--sim nec` (a made-up signal of that protocol on the inputs, and the
-decoder set to it), `--session FILE` (open a saved session at the start),
+decoder set to it), `--sim-model NAME` with any of these (the simulated scope is that model of the
+family, by its internal name, e.g. `--sim --sim-model HDS2102S_LS`; default `HDS2202S_LS`),
+`--session FILE` (open a saved session at the start),
 `--compact` (start in the small window), `--keep N` (how many recordings the history holds; 2000
 if not given).
 
@@ -307,7 +311,8 @@ the build number read back from the scope, or "Not confirmed" with what happened
 
 **This is the one thing in the app that cannot be undone.** Read the warning in the dialog. The
 app refuses to start an update while a capture loop or a hunt is running, without the tick, with a
-package that is damaged or made for another model or stock version, and on a scope whose firmware
+package that is damaged or made for another model or stock version (the model name and the version
+in the package's header are compared with what the scope says it is), and on a scope whose firmware
 has no update command. It takes about a minute: the scope restarts 45 seconds after it is asked,
 whatever the copy takes. Leave the cable in and the scope on.
 
@@ -327,8 +332,41 @@ you press **Connect**; it does not take the link back on its own. The card in th
 window says which of the two it is doing: "No scope connected - looking" or "Disconnected". If the
 capture loop is running, Disconnect stops it first, so that the scope gets its settings back.
 
-A device that answers but is not an HDS2202S the app knows gets nothing more sent to it, and the
-app does not ask it again until you press "Look again now".
+A device that answers but is not a model of the family the app knows gets nothing more sent to
+it, and the app does not ask it again until you press "Look again now".
+
+## Supported models
+
+OWON's current firmware for the HDS200 / HDS300 handhelds is one and the same program on every
+model; it decides at run time, from the model name in the scope's factory data, what the hardware
+has. This project's patched firmware is that program too, so it runs on each of them (with one
+update package per model), and the app talks to all of them:
+
+| Board | Models (name on the case, internal name) | Timebases | Generator | Stock firmware |
+|---|---|---|---|---|
+| 200 MHz `_LS` | HDS2202S (HDS2202S_LS), HDS3202S (HDS2202SE_LS), HDS2202 (HDS2202_LS) | 1 ns .. 1000 s | all but the HDS2202 | V2.x |
+| 100 MHz `_LS` | HDS2102S (HDS2102S_LS), HDS310S (HDS2102SE_LS), HDS2102 (HDS2102_LS) | 2 ns .. 1000 s | all but the HDS2102 | V4.x |
+| older `_1` | HDS242S, HDS242, HDS272S, HDS272, HDS307S (HDS242S_1, HDS242_1, HDS272S_1, HDS272_1, HDS272SE_1) | 5 ns .. 1000 s | the ones with an `S` | V8.x |
+
+- On connecting, the app asks the scope who it is: the second field of `*IDN?` (the name on the
+  case) and `:MODel?` (the internal name) must both name the same model of this list. Anything
+  else gets nothing more sent to it. The model is shown in the Device dialog and in the status line
+  at the bottom of the window.
+- What differs between the models is kept in one place (`scopelink/models.py`): which timebases a
+  model takes, and whether it has a signal generator. The app never sends a timebase the model does
+  not have, nor a generator command to a model without one; the Generator page is greyed there and
+  says why. Everything else (volts per division, the generator's limits, the multimeter) is the
+  HDS2202S's: nothing measured says otherwise for the others. The write-up of the firmware
+  (`analysis/device/dmm_and_generator.md`) has the generator of the `E` models (HDS3202S, HDS310S,
+  HDS307S) going further for sine and square, and their multimeter with one more capacitance
+  range; the app keeps to the HDS2202S's limits, and none of this has been tried.
+- A firmware package is for one model and one major version: its header names the model, and the
+  scope's bootloader takes only a package with its own internal model name and the major version it
+  runs (V2, V4 or V8 above; anything else it refuses, and erases nothing). The Update dialog reads
+  the package's header (never its file name) and refuses a mismatch with the reason before it asks
+  the scope for anything. It also wants the whole version to be the one the scope runs.
+- Only the HDS2202S has been tried with the app. The other models have been tried in the simulator
+  only (`--sim-model`), with the limits measured in the project's emulator of the firmware.
 
 ## What it cannot do
 

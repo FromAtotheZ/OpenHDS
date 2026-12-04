@@ -264,6 +264,44 @@ class MeterPage(PanelCase):
         self.assertEqual(mv.numbers()["min"][0], "12.345 V")     # what was taken stays on show
 
 
+class ModelWithoutGenerator(PanelCase):
+    """An HDS2202 (no `S`): the Generator page is greyed, says why, and nothing of the generator is sent."""
+
+    def test_the_page_is_greyed_and_says_why(self):
+        bench, sim = self.make(model="HDS2202_LS")
+        w = bench.window
+        nav = w.nav.instruments["generator"]
+        self.assertFalse(nav.isEnabled())
+        self.assertEqual(nav.toolTip(), "The HDS2202 has no signal generator.")
+        self.assertTrue(w.nav.instruments["meter"].isEnabled())
+        w.show_page("generator")                                 # (the greyed button cannot do this; the page can be on show)
+        ah.pump_for(0.3)
+        gv, gen = w.generator, bench.generator
+        badge, text, switch, note = gv.mode.texts()
+        self.assertIn("The HDS2202 has no signal generator.", text)
+        self.assertEqual(switch, "")                             # no way to generator mode either
+        for control in (gv.waves, gv.arbitrary, gv.output, gv.refresh, gv.load, *gv.bus_buttons.values()):
+            self.assertFalse(control.isEnabled(), control)
+        self.assertEqual(gen.why_not(), "The HDS2202 has no signal generator.")
+        for action in (gen.refresh, lambda: gen.request("freq", 2000.0), lambda: gen.set_output(True),
+                       lambda: gen.set_wave("RAMP"), lambda: gen.set_load(50.0), lambda: gen.bus_signal("DMX")):
+            self.assertFalse(action())
+        self.assertFalse(bench.instrument.switch("AG"))
+        self.assertIn("has no signal generator", bench.instrument.note)
+        generator_words = (":FUNCtion", ":CHANnel", ":DECode GEN", ":MODe AG")
+        self.assertEqual([c for c in sent(sim) if c.startswith(generator_words)], [])
+        self.assertEqual((bench.asked, sets(sim)), ([], []))
+        self.assertEqual(sim.rejected, [])
+
+    def test_a_model_with_a_generator_keeps_its_page(self):
+        bench, sim = self.make(model="HDS2102S_LS")
+        self.assertTrue(bench.window.nav.instruments["generator"].isEnabled())
+        gv = self.to_generator(bench)
+        self.assertEqual(gv.rows["freq"].texts()[0], "1 kHz")
+        self.assertTrue(gv.waves.isEnabled())
+        self.assertEqual(bench.generator.why_not(), "")
+
+
 class GeneratorPage(PanelCase):
     def test_it_reads_in_any_mode_and_says_so(self):
         bench, sim = self.make()

@@ -137,20 +137,34 @@ is Full.
 
 ## What it works on, and how well it is tested
 
-- **One model, one firmware version**: HDS2202S (model string `HDS2202S_LS`) with OWON's firmware **V2.5.1**.
-  The tools refuse any other update file.
-- **One scope so far.** Everything here was developed and tested on a single unit.
+OWON's current firmware for the whole HDS200 / HDS300 family runs one and the same program; each scope decides at
+run time which model it is. OpenHDS patches that program, so it is made for every model from OWON's own file for
+that model.
+
+| Model | OWON's current firmware | Status |
+|---|---|---|
+| HDS2202S | V2.5.1 | **tested**: developed and used on one of these |
+| HDS3202S, HDS2202 | V2.5.1 | not tested; the same FPGA design as the HDS2202S |
+| HDS2102S, HDS2102, HDS310S | V4.7.1 | not tested; 100 MHz board with its own FPGA design |
+| HDS242S, HDS242, HDS272, HDS307S | V8.8.2 | not tested; older board generation with its own FPGA design |
+
+- **Only the HDS2202S has been tested.** Everything here was developed on a single HDS2202S. On the other models
+  the program is the same and runs in the emulator as each of them, but nobody has tried it on their hardware
+  ([docs/CONTINUING.md](docs/CONTINUING.md) says what was checked and what was not).
+- **Not supported:** scopes still on older firmware (HDS2102(S) V1.x or V2.0.x, HDS242/272 V3 to V6), which run an
+  older program. Also the HDS272S, for which OWON offers no V8 file.
 - A failed install can leave the scope dark. Recovery then needs a debug probe on the SWD pins inside the scope.
   **Use it at your own risk.** There is no warranty (see [LICENSE](LICENSE)).
 - The patch removes the seven languages other than English to make room.
 
 ## Installing the patch
 
-You need OWON's own `Scope.upp` for V2.5.1 and a web browser. The steps, the risks and the way back are in
-[release/INSTALL.md](release/INSTALL.md). In short:
+You need OWON's own `Scope.upp` for your model (from OWON's download page) and a web browser. The steps, the
+risks and the way back are in [release/INSTALL.md](release/INSTALL.md). In short:
 
 1. Open the patcher page from the [latest release](https://github.com/FromAtotheZ/OpenHDS/releases/latest) and choose OWON's `Scope.upp`.
-   The page runs on your computer only and gives you a patched `Scope.upp`.
+   The page recognises which model's file it is and gives you a patched `Scope.upp` for that model. It runs on
+   your computer only.
 2. Put the patched file on the scope the way OWON's updates are installed.
 
 ## Building it yourself, and using the tools

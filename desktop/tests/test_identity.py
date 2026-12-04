@@ -3,7 +3,7 @@ import unittest
 
 import helpers
 from helpers import WAIT
-from scopelink import Firmware, LinkState, SimScope
+from scopelink import Firmware, LinkState, SimScope, models
 from scopelink.errors import ForeignDevice, LinkLost, NotAvailable
 
 
@@ -112,22 +112,53 @@ class IdentityGate(helpers.LinkCase):
 
     def test_foreign_model_in_idn_nothing_more_is_sent(self):
         events = []
-        link, sim = self.make(SimScope(idn="OWON,HDS272S,2212345,V4.0.1"), listener=events.append)
+        link, sim = self.make(SimScope(idn="OWON,HDS1234X,SIM00002,V4.0.1"), listener=events.append)
         self.assertEqual(link.identity.firmware, Firmware.UNKNOWN)
-        self.assertEqual(link.identity.idn, "OWON,HDS272S,2212345,V4.0.1")       # what did answer is still reported
+        self.assertEqual(link.identity.idn, "OWON,HDS1234X,SIM00002,V4.0.1")     # what did answer is still reported
+        self.assertEqual((link.identity.model_name, link.identity.display_name, link.identity.spec), ("", "", None))
         self.assertEqual([e.state for e in events], [LinkState.CONNECTING, LinkState.FOREIGN])
         self.assertEqual(events[-1].identity, link.identity)
         self.refuses_everything(link, sim, [b"*IDN?"])                  # not even :MODel? was tried on it
 
+    def test_another_makers_instrument_gets_nothing_more(self):
+        for idn in ("RIGOL TECHNOLOGIES,DS1054Z,SIM00003,00.04.04", "OWON", "", "OWON,HDS2202S_LS,SIM00004,V2.5.1"):
+            link, sim = self.make(SimScope(idn=idn))
+            self.refuses_everything(link, sim, [b"*IDN?"])
+
     def test_foreign_model_string_nothing_more_is_sent(self):
-        link, sim = self.make(SimScope(model="HDS2102S"))
-        self.assertEqual(link.identity.model, "HDS2102S")
+        link, sim = self.make(SimScope(model="HDS1234X_LS", idn="OWON,HDS2202S,SIM00002,V2.5.1"))
+        self.assertEqual(link.identity.model, "HDS1234X_LS")
         self.refuses_everything(link, sim, [b"*IDN?", b":MODel?"])      # no :DECode? on an unknown tree
+
+    def test_idn_and_model_must_name_the_same_scope(self):
+        """Each name is known, but *IDN? and :MODel? disagree: a scope that contradicts itself gets nothing."""
+        for idn, model in (("OWON,HDS2202S,SIM00002,V2.5.1", "HDS2102S_LS"), ("OWON,HDS2102S,SIM00002,V4.7.1", "HDS2202S_LS"),
+                           ("OWON,HDS3202S,SIM00002,V2.5.1", "HDS2202S_LS"), ("OWON,HDS2202,SIM00002,V2.5.1", "HDS2202S")):
+            link, sim = self.make(SimScope(model=model, idn=idn))
+            self.assertIsNone(link.identity.spec, (idn, model))
+            self.refuses_everything(link, sim, [b"*IDN?", b":MODel?"])
 
     def test_both_model_spellings_are_this_scope(self):
         for model in ("HDS2202S_LS", "HDS2202S"):
             link, sim = self.make(SimScope(model=model))
             self.assertFalse(link.identity.foreign, model)
+            self.assertEqual((link.identity.model_name, link.identity.display_name), ("HDS2202S_LS", "HDS2202S"))
+
+    def test_every_model_of_the_family_in_every_firmware_state(self):
+        """One program on every model of the HDS200 / HDS300 family: each one is let in, as each firmware."""
+        for name, spec in models.MODELS.items():
+            for firmware, kind in (("patched", Firmware.PATCHED), ("safe", Firmware.SAFE_MODE), ("stock", Firmware.STOCK)):
+                link, sim = self.make(SimScope(model=name, firmware=firmware))
+                ident = link.identity
+                self.assertEqual((ident.foreign, ident.firmware, link.state), (False, kind, LinkState.CONNECTED),
+                                 (name, firmware))
+                self.assertEqual((ident.model, ident.model_name, ident.display_name), (name, name, spec.display))
+                self.assertIs(ident.spec, spec)
+                self.assertEqual(ident.idn.split(",")[1], spec.display)
+                gate = [b"*IDN?", b":MODel?", b":DECode?"] + ([b"*IDN?"] if firmware == "stock" else [])
+                self.assertEqual(sim.received, gate, (name, firmware))
+            link, sim = self.make(SimScope(model=spec.display))       # :MODel? in the name on the case: the same scope
+            self.assertEqual((link.identity.foreign, link.identity.model_name), (False, name))
 
     def test_an_unexpected_decode_reply_is_an_unknown_firmware(self):
         class Odd(SimScope):
@@ -138,7 +169,7 @@ class IdentityGate(helpers.LinkCase):
         self.refuses_everything(link, sim, [b"*IDN?", b":MODel?", b":DECode?"])
 
     def test_requests_queued_before_a_foreign_device_identified_itself(self):
-        link, sim = self.make(SimScope(idn="OWON,HDS272S,2212345,V4.0.1"), connect=False)
+        link, sim = self.make(SimScope(idn="OWON,HDS1234X,SIM00002,V4.0.1"), connect=False)
         queued = [link.query(":CH1:SCALe"), link.set(":RUNNing", "STOP")]
         link.connect().result(WAIT)
         for f in queued:

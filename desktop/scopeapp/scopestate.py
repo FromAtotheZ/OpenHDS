@@ -93,11 +93,13 @@ def step_scale(current, probe, direction):
     return steps[k] if 0 <= k < len(steps) else None
 
 
-def step_timebase(current, direction):
-    """The next time per division slower (+1) or faster (-1), as the table's text; None at the end."""
-    k = min(range(len(TIMEBASE_SECONDS)), key=lambda i: abs(TIMEBASE_SECONDS[i] - current))
+def step_timebase(current, direction, timebases=TIMEBASES):
+    """The next time per division slower (+1) or faster (-1), as the table's text; None at the end.
+    timebases: those of the scope's model (scopelink.models), fastest first; default the table's."""
+    seconds = [TIMEBASE_SECONDS[TIMEBASES.index(text)] for text in timebases]
+    k = min(range(len(seconds)), key=lambda i: abs(seconds[i] - current))
     k += direction
-    return TIMEBASES[k] if 0 <= k < len(TIMEBASES) else None
+    return timebases[k] if 0 <= k < len(timebases) else None
 
 
 class ScopeState(QtCore.QObject):
@@ -242,7 +244,8 @@ class ScopeState(QtCore.QObject):
         if path in (":CH1:SCALe", ":CH2:SCALe"):
             target = step_scale(base, self.values.get(path[:4] + ":PROBe", "10X"), direction)
         elif path == ":HORizontal:SCALe":
-            target = step_timebase(base, direction)
+            spec = getattr(getattr(self.client, "identity", None), "spec", None)     # the scope's model
+            target = step_timebase(base, direction, spec.timebases if spec is not None else TIMEBASES)
         elif path.endswith(":OFFSet"):
             target = round(base + 0.2 * direction, 2)
         elif path == ":TRIGger:EDGe:LEVel":

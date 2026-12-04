@@ -27,11 +27,14 @@ the first lines, for its options. Run them from the project folder.
 | `tools/fwpatch.py make` | Makes a patch file from OWON's file and your package. It holds only your bytes |
 | `tools/fwpatch.py apply` | OWON's file + patch file -> the patched update file |
 | `tools/fwpatch.py info` | Says what a patch file needs and makes |
-| `tools/fwpatch.py page` | Puts a patch into the patcher page: one HTML file to hand out |
+| `tools/fwpatch.py page` | Puts one or more patches into the patcher page: one HTML file to hand out. With one patch per model the page picks the right one from the OWON file the user chooses |
+| `tools/model_package.py` | Our package for another model: the same program with that model's name and version, cut to the length of OWON's program |
+| `tools/make_release.py` | One build and a folder of OWON's files: a patch file per model, the page with all of them, and a table of the OWON files they need |
 | `tools/patcher.html` | The patcher page: the same as `apply`, in a browser, with nothing sent anywhere |
 | `tools/patcher_node.js` | Runs the page's code on files with Node |
 | `tools/test_fwpatch.py` | Tests of the patch tool and of the page's code |
-| `tools/test_patcher_browser.js` | Drives the page in headless Edge or Chrome and compares the saved file |
+| `tools/test_patcher_browser.js` | Drives the page in headless Edge or Chrome and in headless Firefox, and compares the saved file |
+| `tools/test_model_package.py` | Tests of the package tool |
 
 ## The emulator (no scope needed)
 

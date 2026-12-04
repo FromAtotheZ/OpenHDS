@@ -9,8 +9,10 @@ letter or volume.
 
 The bootloader's part runs when the simulated scope comes back from an update restart: if there
 is a Scope.upp in the folder it is removed (the real one deletes the package after every attempt)
-and, if it is an intact package, "installed" - the simulated scope then reports the package's
-build number. A damaged package is rejected: the scope comes back unchanged.
+and, if it is an intact package for this scope, "installed" - the simulated scope then reports
+the package's build number. As the real bootloader it takes only a package whose model name is the
+scope's internal one and whose major version is the one the scope runs (field 4 of its *IDN?). A
+damaged or foreign package is rejected: the scope comes back unchanged.
 
 Knobs for tests: `mounts` (False: Windows gives the drive no letter), `accepts` (False: the
 bootloader rejects every package), `bad_reads` (that many read-backs return something else),
@@ -20,6 +22,8 @@ import hashlib
 import os
 import tempfile
 import time
+
+from scopelink import models
 
 from . import package
 from .drive import DRIVE_REMOVABLE
@@ -116,7 +120,10 @@ class SimDrives:
             found = package.parse(data)
         except package.PackageError:
             found = None
-        if found is None or not self.accepts or found.model != scope.model:
+        fields = scope.idn.split(",")                   # the real one: the same model name and the same major version
+        runs = models.major(fields[3].strip()) if len(fields) > 3 else None
+        if (found is None or not self.accepts or found.model != scope.model or runs is None
+                or models.major(found.version) != runs):
             self.rejected += 1
             return
         self.installed = data

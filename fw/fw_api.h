@@ -275,6 +275,12 @@ __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(
 /* generator: program the current waveform (FUN_08013DF0); the sine table is only re-uploaded
  * when this flag is 0 (DAT_2000F9CC) */
 #define fw_gen_program    FW_FN(0x08013DF0, void (*)(void))
+/* The model. The whole family (HDS2102/2202, HDS242/272, the HDS300 "SE" models) runs this program and decides every
+ * variant from the internal model name the factory block holds (analysis/firmware_compare/README.md); the start-up
+ * code copies the block to RAM. FUN_08016D8C is the stock test for a generator: an 'S' after the fourth character
+ * and before the '_'. */
+#define FW_MODEL          ((const char *)0x20001E8C)                 /* "HDS2202S_LS", at most 20 bytes */
+#define fw_has_generator  FW_FN(0x08016D8C, int (*)(void))
 #define FW_GEN_TABLE_OK   (*(volatile uint32_t *)0x2000F9CC)
 
 /* Two spare bytes of the stock settings structure (0x20001C60, 0x868 bytes) for settings of ours

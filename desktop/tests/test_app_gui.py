@@ -83,7 +83,7 @@ class Shell(BenchCase):
         ah.pump(lambda: "updates/s" in bench.window.nav.status.texts()[3], "the update rate")
         link, badge, trigger, detail = bench.window.nav.status.texts()
         self.assertEqual((link, badge, trigger), ("Simulator", "RUN", "Trig'd"))
-        self.assertTrue(bench.view.status.texts()[0].startswith("SIM · link: live trace"))
+        self.assertTrue(bench.view.status.texts()[0].startswith("SIM · HDS2202S · link: live trace"))
         self.assertIn("simulator", bench.window.windowTitle())
 
     def test_compact_mode_and_back(self):

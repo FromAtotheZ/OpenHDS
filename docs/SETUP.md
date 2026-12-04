@@ -73,6 +73,10 @@ because they contain OWON's firmware. Those tests need adapting to the builds yo
 
     python tools/fwpatch.py make Scope.upp fw/build/usb/Scope.upp release/my_build.hdspatch --name "my build"
     python tools/fwpatch.py page release/my_build.hdspatch release/my_build_patcher.html
+
+For every model at once, with OWON's files for each model unpacked into folders of their own:
+
+    python tools/make_release.py fw/build/usb/Scope.upp path/to/owon_files release/
     python -B tools/test_fwpatch.py
 
 The patch file and the page hold only the bytes your build adds. `make` checks that, applies the patch to

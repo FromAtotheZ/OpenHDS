@@ -139,7 +139,7 @@ class BenchFiles:
         if self.client.simulated and self.online:
             source, notes = "simulated scope", [SIMULATED]
         elif self.online:
-            source, notes = "OWON HDS2202S on USB", []
+            source, notes = f"OWON {getattr(self.client.identity, 'display_name', '') or 'scope'} on USB", []
         else:
             source = f"session file {os.path.basename(self.session_path)}" if self.session_path else "no scope connected"
             notes = []

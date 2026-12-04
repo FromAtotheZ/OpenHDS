@@ -1,5 +1,9 @@
 """The allow-list: every command this package can send to the HDS2202S, and nothing else.
 
+The other models of the HDS200 / HDS300 family run the same firmware program, so the same table
+serves them; what differs per model (timebases, the generator) is in `models`, whose `refusal`
+the link asks before every command, on top of this table.
+
 Source: analysis/device/scpi.md (stock firmware V2.5.1) and the SCPI comment block of fw/decode_ui.c
 (the patch's :DECode / :MEMory / :SNAP). One entry per node, keyed by the path in scpi.md spelling.
 A node that is missing here cannot be sent; a node that is here can only be sent in the listed
@@ -155,7 +159,8 @@ _TB_SECONDS = {tb: float(re.match(r"[\d.]+", tb).group()) * {"ns": 1e-9, "us": 1
 
 
 class Timebase:
-    """One of the 37 timebases of this model (scpi.md 3.2), sent in lower case with the `.0` below 10.
+    """One of the 37 timebases of the 200 MHz boards (scpi.md 3.2), sent in lower case with the `.0`
+    below 10. A model with fewer (models.Model.timebases) is refused the others by the link.
 
     Takes the list text in any case, with or without the decimal (`2MS` -> `2.0ms`), seconds as a
     number (0.002), or the scope's own read-back (`2e-03`). A bare `20` as text is refused: the

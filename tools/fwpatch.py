@@ -9,8 +9,10 @@ need OWON's file to use it.
                                                       (OUT: patched/Scope.upp if not given)
     python fwpatch.py info  PATCH                     what a patch file is for
     python fwpatch.py make  Scope.upp PATCHED.upp PATCH [--name TEXT]      (for whoever builds a release)
-    python fwpatch.py page  PATCH OUT.html            the patcher page (patcher.html) with this patch inside:
-                                                      one file to hand out, for a browser, no Python needed
+    python fwpatch.py page  PATCH... OUT.html         the patcher page (patcher.html) with these patches inside:
+                                                      one file to hand out, for a browser, no Python needed. With
+                                                      one patch per model, the page picks the one made from the
+                                                      OWON file the user chooses.
 
 `apply` checks OWON's file (size and SHA-256: it must be exactly the file the patch was made from), the
 patch file (its own SHA-256) and the result (SHA-256 again) and writes nothing unless all three are right.
@@ -316,14 +318,25 @@ def describe(patch):
     ))
 
 
-def page(patch):
-    """The patcher page (patcher.html beside this file) with `patch` inside it, as text."""
-    read_patch(patch)
+def page(patches):
+    """The patcher page (patcher.html beside this file) with these patch files inside it (one, or one per model), as
+    text. Two patches made from the same OWON file are refused: the page could not tell which to use."""
+    if isinstance(patches, (bytes, bytearray)):
+        patches = [patches]
+    if not patches:
+        raise PatchError("No patch to put into the page.")
+    seen = {}
+    for p in patches:
+        meta, _ = read_patch(p)
+        sha_of = meta["stock"]["sha256"]
+        if sha_of in seen:
+            raise PatchError(f"Two patches are made from the same OWON file ({meta['stock']['model']} {meta['stock']['version']}).")
+        seen[sha_of] = True
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "patcher.html"), encoding="utf-8") as f:
         html = f.read()
     if html.count(PAGE_MARK) != 1:
         raise PatchError("patcher.html is not the page this tool knows: it has no place for a patch.")
-    return html.replace(PAGE_MARK, '/*PATCH*/"' + base64.b64encode(patch).decode() + '"')
+    return html.replace(PAGE_MARK, "/*PATCH*/" + json.dumps([base64.b64encode(bytes(p)).decode() for p in patches]))
 
 
 # ---------------------------------------------------------------- command line
@@ -359,13 +372,14 @@ def main(argv=None):
             print(f"wrote:    {out_path}  ({len(out):,} bytes, checked)")
         elif len(a) == 2 and a[0] == "info":
             print(describe(_read(a[1], "the patch file")))
-        elif len(a) == 3 and a[0] == "page":
-            patch = _read(a[1], "the patch file")
-            html = page(patch)
-            with open(a[2], "w", encoding="utf-8", newline="\n") as f:
+        elif len(a) >= 3 and a[0] == "page":
+            patches = [_read(x, "the patch file") for x in a[1:-1]]
+            html = page(patches)
+            with open(a[-1], "w", encoding="utf-8", newline="\n") as f:
                 f.write(html)
-            print(describe(patch))
-            print(f"wrote:    {a[2]}  (the patcher page with this patch inside, {len(html):,} bytes)")
+            for p in patches:
+                print(describe(p))
+            print(f"wrote:    {a[-1]}  (the patcher page with {len(patches)} patch{'es' if len(patches) > 1 else ''} inside, {len(html):,} bytes)")
         elif len(a) == 4 and a[0] == "make":
             patch = make(_read(a[1], "the stock file"), _read(a[2], "the patched file"),
                          name or os.path.splitext(os.path.basename(a[3]))[0])

@@ -101,14 +101,18 @@ def _model_hash():
 
 class Machine:
     def __init__(self, package, *, boot=True, boot_ms=BOOT_MS, cache=True, pass_ms=30, fast_flush=True,
-                 trace=False, log=None, guard_seconds=GUARD_SECONDS):
+                 trace=False, log=None, guard_seconds=GUARD_SECONDS, model=None):
         """package: a Scope.upp, a raw application image, or a firmware.Image.
         boot=False leaves the machine at the reset vector (call boot() yourself).
         cache=False always boots from reset. fast_flush=False emulates every bus write of a picture
         push (slower; the result is the same as long as flush() is the stock routine).
         trace=True records every call (slow), for the report of a fault.
         guard_seconds: host time after which code that neither ends its pass nor calls delay() is
-        taken for a wait on the tick and given ticks (see _run)."""
+        taken for a wait on the tick and given ticks (see _run).
+        model: (internal model, display model), e.g. ("HDS2202SE_LS", "HDS3202S"): written into the
+        factory block in place of this unit's ("HDS2202S_LS", "HDS2202S"). The stock firmware decides every
+        model variant from the internal one (analysis/device/storage_and_calibration.md, factory block +03C);
+        the block has no checksum. Only the program's choices follow: the emulated hardware stays this unit's."""
         self.image = package if isinstance(package, F.Image) else F.load_image(package)
         self.log = log if log is not None else sys.stderr
         self.pass_ms = pass_ms
@@ -143,6 +147,12 @@ class Machine:
         else:
             self.note(f"no flash backup at {F.FLASH_BACKUP}: the factory block (model, calibration) is erased")
         flash[F.BASE - F.FLASH_LO:F.BASE - F.FLASH_LO + len(self.image.data)] = self.image.data
+        if model:
+            info = F.DATA_PAGES + 0x800 - F.FLASH_LO              # the factory block, 0x0807D800
+            for off, text in ((0x3C, model[0]), (0x50, model[1])):
+                raw = text.encode("ascii")
+                assert len(raw) < 20, text
+                flash[info + off:info + off + 20] = raw + bytes(20 - len(raw))
         uc.mem_write(F.FLASH_LO, bytes(flash))
         # what the booted state depends on besides the image: everything in flash that is not the image
         self._inputs_crc = zlib.crc32(bytes(flash[:F.BASE - F.FLASH_LO]) + bytes(flash[F.DATA_PAGES - F.FLASH_LO:]))

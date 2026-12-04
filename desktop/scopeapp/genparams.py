@@ -18,6 +18,11 @@ model name), each read from the firmware's own limit check:
 The scope refuses a value outside these without a word (a short beep) and keeps the old one. The
 panel checks first and says why (`check`); whatever was sent, the scope's read-back is what is shown.
 
+Other models (scopelink.models): these limits are used for every model that has a generator. Only
+the HDS2202S's have been read; the section above names `E` models (HDS3202S, HDS310S, HDS307S) as
+going further for sine and square, which nobody has measured, so the narrower limits stay for them.
+A model without a generator gets no generator command at all (the link refuses it).
+
 Not settable from here: the rise time. Its command does not tell the firmware's limit check which
 parameter is meant, so the check runs on whichever was edited last (scpi.md 3.7): the app shows the
 rise time and leaves setting it to the scope's own menu. A square is always 50 %: the firmware

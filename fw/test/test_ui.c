@@ -1417,6 +1417,18 @@ static void f_save_key(int k) { (void)k; n_save_key++; }
 #define fw_save_label      f_save_label
 #define fw_ref_mask_update f_ref_mask
 #define fw_gen_program     f_gen_program
+/* the factory block's internal model (0x20001E8C) and the stock test of it for a generator (FUN_08016D8C:
+ * an 'S' after the fourth character and before the '_') */
+static char f_model[20] = "HDS2202S_LS";
+#define FW_MODEL           ((const char *)f_model)
+static int f_has_generator(void)
+{
+    for (int i = 0; i < 20 && f_model[i] && f_model[i] != '_'; i++)
+        if (f_model[i] == 'S' && i > 3)
+            return 1;
+    return 0;
+}
+#define fw_has_generator   f_has_generator
 #define FW_SCPI_QUERY      (f_scpi_query)
 #define FW_SCPI_ARG        (f_scpi_arg)
 static uint8_t f_roll_tb = 24;                           /* 0x20000120: the time base index from which the stock firmware rolls */
@@ -1584,8 +1596,6 @@ static void strip_display(void)                          /* the display task in 
 #undef memset
 
 static int failures;
-/* a recording that is not in the folder: said, not counted (the recordings of a real bus are not published) */
-#define SKIP(...) do { printf("skipped: "); printf(__VA_ARGS__); printf("\n"); } while (0)
 /* a recording that is not in the folder: said, not counted (the recordings of a real bus are not published) */
 #define SKIP(...) do { printf("skipped: "); printf(__VA_ARGS__); printf("\n"); } while (0)
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -3432,6 +3442,18 @@ int main(int argc, char **argv)
         CHECK(!n_reboot && S.hunt == HUNT_OFF && S.status == ST_OK, "RUN: restarts %u, status %u", n_reboot, S.status);
     }
     CHECK(strstr(report(), " build="), "build id missing: %s", reply);
+    /* step 24: the model, as the factory block names it (what `:MODel?` answers): printable characters only, at
+     * most 19, so that a damaged block cannot break the line */
+    CHECK(strstr(report(), " model=HDS2202S_LS "), "the report does not name the model: %.300s", reply);
+    strcpy(f_model, "HDS2102SE_LS");
+    CHECK(strstr(report(), " model=HDS2102SE_LS "), "the report names another model: %.300s", reply);
+    memset(f_model, 'A', sizeof f_model);               /* no NUL at all */
+    f_model[3] = '\n';
+    f_model[4] = ' ';
+    CHECK(strstr(report(), " model=AAA?" "?AAAAAAAAAAAAAA "), "a damaged model name: %.300s", reply);
+    memset(f_model, 0, sizeof f_model);
+    CHECK(strstr(report(), " model=? "), "an empty model name: %.300s", reply);
+    strcpy(f_model, "HDS2202S_LS");
     /* the same from safe mode; a restart ends safe mode */
     enter_safe();
     n_reboot = n_update = 0;
@@ -4065,6 +4087,18 @@ int main(int argc, char **argv)
         set("PROTO DMX");
         set("CH1");
         set("BAUD AUTO");
+        /* step 24: a model without a generator (HDS2202, HDS2102, HDS242, HDS272) gets no table and no stock
+         * call: the generator's registers are left alone */
+        strcpy(f_model, "HDS2202_LS");
+        gen_n = 0;
+        n_gen_program = 0;
+        set("GEN DMX");
+        set("GEN OFF");
+        CHECK(gen_n == 0 && n_gen_program == 0, "GEN on a model without a generator: %u table samples, %u stock calls", gen_n, n_gen_program);
+        strcpy(f_model, "HDS2202SE_LS");                 /* the HDS3202S has one */
+        set("GEN DMX");
+        CHECK(gen_n == 8192, "GEN DMX on an HDS3202S wrote %u table samples", gen_n);
+        strcpy(f_model, "HDS2202S_LS");
         gen_n = 0;
         set("GEN DMX");
         memcpy(dmx, gen_table, sizeof dmx);

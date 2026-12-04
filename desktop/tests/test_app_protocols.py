@@ -1,6 +1,8 @@
 """The other protocols in the app: the simulator's made-up records decoded as UART, LIN, I2C, SPI, CAN,
 WS2812 and NEC, laid out for the packet table and the waveform; the protocol choice in the Decoder
 section; and that DMX / RDM stays as it was. Nothing here can reach the real scope (app_helpers)."""
+import contextlib
+import io
 import unittest
 
 import app_helpers as ah
@@ -280,6 +282,16 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(appmod.sim_decoder("can").protocol, "can")
         self.assertIsNone(appmod.sim_decoder("bus"))
         self.assertIsInstance(appmod.make_simulator("bus"), simbench.BenchSim)
+
+    def test_sim_model_chooses_the_model_the_simulator_is(self):
+        self.assertEqual(appmod.parse(["--sim"]).sim_model, "HDS2202S_LS")
+        self.assertEqual(appmod.parse(["--sim", "--sim-model", "HDS2102S_LS"]).sim_model, "HDS2102S_LS")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            appmod.parse(["--sim", "--sim-model", "HDS1234X_LS"])          # only the models of the family
+        for kind in ("bus", "can", "stock", "safe", "offline"):
+            sim = appmod.make_simulator(kind, model="HDS272_1")
+            self.assertEqual((sim.model, sim.spec.display, sim.idn.split(",")[3]), ("HDS272_1", "HDS272", "V8.8.2"), kind)
+        self.assertEqual(appmod.make_simulator("bus").model, "HDS2202S_LS")
 
     def test_the_simulator_starts_at_the_time_base_of_its_records(self):
         for protocol, rate in (("i2c", 1e6), ("ws2812", 25e6), ("nec", 5e4)):

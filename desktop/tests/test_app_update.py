@@ -2,11 +2,14 @@
 paths. Everything here runs against a simulated scope and a simulated drive - a temp folder - as
 tools/test_usb_update.py does for the command-line tool. No test opens USB, a drive letter or a volume.
 """
+import contextlib
 import ctypes
 import hashlib
+import io
 import os
 import shutil
 import struct
+import sys
 import tempfile
 import types
 import unittest
@@ -97,6 +100,31 @@ class Packages(TempCase):
         older = package.read(self.package_file(version="V2.4.0", name="older.upp"))
         self.assertIn("V2.4.0", package.mismatch(older, ident))
         self.assertIn("no scope", package.mismatch(other, None))
+
+    def test_the_model_name_and_the_major_version_must_be_the_scopes(self):
+        """The bootloader takes a package only for the scope's own internal model name and the major
+        version it runs; the app says why before anything is armed. The file name counts for nothing."""
+        def ident(model, idn):
+            return types.SimpleNamespace(model=model, idn=idn)
+        hds2102s = ident("HDS2102S_LS", "OWON,HDS2102S,SIM00001,V4.7.1")
+        mine = package.read(self.package_file(model="HDS2102S_LS", version="V4.7.1", name="mine.upp"))
+        self.assertEqual(package.mismatch(mine, hds2102s), "")
+        for model in ("HDS2202S_LS", "HDS2102SE_LS", "HDS2102_LS", "HDS2102S"):     # same board line or not: another name
+            other = package.read(self.package_file(model=model, version="V4.7.1", name="other.upp"))
+            self.assertIn(f"made for {model}, the scope says it is HDS2102S_LS", package.mismatch(other, hds2102s))
+        named = package.read(self.package_file(name="HDS2102S_LS_V4.7.1_build28935677.upp"))      # inside: HDS2202S_LS
+        self.assertIn("made for HDS2202S_LS", package.mismatch(named, hds2102s))
+        v2 = package.read(self.package_file(model="HDS2102S_LS", version="V2.5.1", name="v2.upp"))
+        why = package.mismatch(v2, hds2102s)
+        for words in ("made from stock firmware V2.5.1", "the scope runs V4.7.1", "bootloader", "V4.x"):
+            self.assertIn(words, why)
+        v8 = package.read(self.package_file(model="HDS242S_1", version="V8.8.2", name="v8.upp"))
+        self.assertEqual(package.mismatch(v8, ident("HDS242S_1", "OWON,HDS242S,SIM00001,V8.8.2")), "")
+        self.assertIn("takes only a V4.x package", package.mismatch(v8, ident("HDS242S_1", "OWON,HDS242S,SIM00001,V4.7.1")))
+        unreadable = package.read(self.package_file(model="HDS2102S_LS", version="4.7.1", name="odd.upp"))
+        self.assertIn("major version", package.mismatch(unreadable, hds2102s))
+        self.assertIn("major version", package.mismatch(mine, ident("HDS2102S_LS", "OWON,HDS2102S,SIM00001")))
+        self.assertIn("V4.6.0", package.mismatch(mine, ident("HDS2102S_LS", "OWON,HDS2102S,SIM00001,V4.6.0")))
 
     def test_encode_and_decode_are_the_tools(self):
         data = bytes(range(256)) * 3
@@ -368,8 +396,11 @@ class Sequence(ah.AppCase, TempCase):
     def setUp(self):
         TempCase.setUp(self)
 
-    def world(self, firmware="patched", build=OLD, realistic=True, package_build=NEW, **timing):
-        sim = simbench.BenchSim(realistic=realistic, speed=SPEED if realistic else 1.0, build=build, firmware=firmware)
+    def world(self, firmware="patched", build=OLD, realistic=True, package_build=NEW, model="HDS2202S_LS", package_for=None,
+              **timing):
+        """package_for: (model name, version) the package is made for; default the HDS2202S's."""
+        sim = simbench.BenchSim(realistic=realistic, speed=SPEED if realistic else 1.0, build=build, firmware=firmware,
+                                model=model)
         client, sim = self.make_client(sim)
         folder = os.path.join(self.tmp, "drive")
         drives = SimDrives(sim, folder=folder, mount_seconds=4.0 if realistic else 4.0 / SPEED)
@@ -377,7 +408,8 @@ class Sequence(ah.AppCase, TempCase):
         self.policy = ConnectionPolicy(auto=False)
         up = Updater(client, drives, presence=links.SimPresence(sim), connection=self.policy,
                      timing=Timing(speed=SPEED, **timing), log_dir=os.path.join(self.tmp, "logs"))
-        self.path = self.package_file(package_build)
+        made_for = dict(zip(("model", "version"), package_for)) if package_for else {}
+        self.path = self.package_file(package_build, **made_for)
         self.finished = []
         up.finished.connect(lambda: self.finished.append(up.outcome))
         self.addCleanup(up.close)
@@ -496,6 +528,34 @@ class Sequence(ah.AppCase, TempCase):
         up, client, sim, drives = self.world(firmware="stock")
         up.choose(self.path)
         self.nothing_sent(up, sim, "comes with the patched firmware")
+
+    def test_another_model_takes_a_package_made_for_it(self):
+        """An HDS2102S (V4.x) and an HDS272 (V8.x, no generator), each with a package of its own model and version."""
+        for model, version in (("HDS2102S_LS", "V4.7.1"), ("HDS272_1", "V8.8.2")):
+            up, client, sim, drives = self.world(model=model, package_for=(model, version))
+            self.assertEqual((client.identity.model_name, client.identity.idn.split(",")[3]), (model, version))
+            o = self.run_update(up)
+            self.assertEqual((o.confirmed, sim.build, drives.rejected), (True, NEW, 0), o.detail)
+            self.assertEqual(drives.installed, get(self.path))
+
+    def test_a_package_for_another_model_or_major_version_sends_nothing(self):
+        up, client, sim, drives = self.world(model="HDS2102S_LS")       # the package: HDS2202S_LS, V2.5.1
+        self.assertTrue(up.choose(self.path))
+        self.nothing_sent(up, sim, "not for this scope: it is made for HDS2202S_LS, the scope says it is HDS2102S_LS")
+        named = put(os.path.join(self.tmp, "HDS2102S_LS_V2.5.1_build1.upp"),
+                    package.pack(package.app_with_build(NEW), model="HDS2102S_LS"))         # right model, V2.5.1
+        self.assertTrue(up.choose(named))
+        self.nothing_sent(up, sim, "its bootloader takes only a V4.x package")
+
+    def test_the_simulated_bootloader_refuses_another_major_version_as_the_real_one(self):
+        up, client, sim, drives = self.world(model="HDS2102S_LS", realistic=False)
+        put(os.path.join(drives.folder, package.NAME_ON_DRIVE), package.pack(package.app_with_build(NEW), model="HDS2102S_LS"))
+        drives._bootloader(sim, True)
+        self.assertEqual((drives.rejected, drives.installed, sim.build), (1, None, OLD))
+        put(os.path.join(drives.folder, package.NAME_ON_DRIVE),
+            package.pack(package.app_with_build(NEW), model="HDS2102S_LS", version="V4.7.1"))
+        drives._bootloader(sim, True)
+        self.assertEqual((drives.rejected, sim.build), (1, NEW))
 
     def test_refused_where_the_platform_has_no_drive_letters(self):
         up, client, sim, drives = self.world()
@@ -640,6 +700,36 @@ class Sequence(ah.AppCase, TempCase):
         ah.pump(lambda: up.outcome is not None)
         self.assertTrue(up.close())
         self.assertEqual((up.looking, self.policy.held), (False, ""))
+
+
+class RealUpdateTool(TempCase):
+    """tools/realupdate.py, the Update dialog's sequence without a window, on the simulator of another model."""
+
+    def run_tool(self, *argv):
+        ah.qapp()
+        tools = os.path.join(ah.helpers.DESKTOP, "tools")
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import realupdate
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = realupdate.main([*argv, "--log-dir", os.path.join(self.tmp, "logs")])
+        return code, out.getvalue()
+
+    def test_a_package_for_another_model_is_refused_before_anything_is_armed(self):
+        code, text = self.run_tool(self.package_file(), "--sim", "--sim-model", "HDS2102S_LS", "--delay", "10")
+        self.assertEqual(code, 1, text)
+        self.assertIn("scope: HDS2102S (HDS2102S_LS), build", text)
+        self.assertIn("not started: This package is not for this scope: it is made for HDS2202S_LS, the scope says it is "
+                      "HDS2102S_LS.", text)
+        self.assertNotIn("UPDATE", text)
+
+    def test_the_models_own_package_is_installed(self):
+        path = self.package_file(model="HDS242_1", version="V8.8.2")
+        code, text = self.run_tool(path, "--sim", "--sim-model", "HDS242_1", "--delay", "10")
+        self.assertEqual(code, 0, text)
+        self.assertIn("scope: HDS242 (HDS242_1)", text)
+        self.assertIn(f"CONFIRMED: Installed. The scope runs build {NEW}.", text)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ from dataclasses import dataclass
 
 from PySide6 import QtCore
 
+from scopelink import models
 from scopelink.errors import ScopeLinkError
 
 from . import genparams as gp
@@ -89,11 +90,19 @@ class Generator(QtCore.QObject):
 
     # ---- reading ----
 
+    def absent(self):
+        """Why this scope has no generator to show, or "": the model the scope said it is has none
+        (scopelink.models). Also while it is not connected: the last scope seen had none."""
+        ident = getattr(self.client, "identity", None)
+        if models.has_generator(ident):
+            return ""
+        return f"The {ident.display_name} has no signal generator."
+
     def why_not(self):
         """Why the generator cannot be read or set now, or ""."""
         if not self.client.connected:
             return "No scope connected."
-        return self._blocked()
+        return self.absent() or self._blocked()
 
     def watch(self, on):
         if on and not self._timer.isActive():

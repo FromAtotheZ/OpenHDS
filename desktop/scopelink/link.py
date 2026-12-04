@@ -11,8 +11,11 @@ Rules it keeps (analysis/desktop_app.md section 5, items 5 to 10):
     builds from 28899978 on) is read the same way, and tells the link the mode as a :MODe? reply does;
   - a setter is sent once, followed (where a query exists) by a read-back, and resolves to it;
   - queued sets to the same setting collapse to the latest value;
-  - on connect the identity gate decides what the device is; anything that is not an HDS2202S with
-    a known firmware gets nothing at all after the identity queries (state FOREIGN);
+  - on connect the identity gate decides what the device is; anything that is not a known model of
+    the HDS200 / HDS300 family (scopelink.models: *IDN? and :MODel? must both name it) with a known
+    firmware gets nothing at all after the identity queries (state FOREIGN);
+  - what is not for the model the scope is never goes out (models.refusal: a timebase it does not
+    have, the generator of a model without one): NotOnThisModel, nothing is sent;
   - preconditions of the table are checked against what the scope last reported (header, trigger
     status, read-backs; asked again when older than `state_max_age`): V/div only on a channel that is
     on, memory depth only while running, :MEMory? only when stopped, :DMM commands only in DMM mode;
@@ -36,13 +39,13 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Optional
 
+from . import models
 from .errors import (ConfirmationRequired, ForeignDevice, FrameError, LinkClosed, LinkLost, NotAvailable,
-                     PreconditionFailed, ReplyTimeout, ScopeLinkError, TransportError)
+                     NotOnThisModel, PreconditionFailed, ReplyTimeout, ScopeLinkError, TransportError)
 from .parsers import ParseError, parse_decode_report, parse_dmm_line, parse_head
 from .table import FACT_QUERY, PATCH, PATCH_OR_SAFE, QUERY, SET, Reply, build_query, build_set
 from .transport import UsbTransport
 
-MODELS = ("HDS2202S", "HDS2202S_LS")     # what *IDN? (field 2) and :MODel? may say
 READ_SLICE = 0.05                        # seconds per read while waiting for a reply
 TEXT_LIMIT = 5.0                         # a multi-line reply is never read for longer than this
 DMM_OFF_MODES = {0: "OSC", 1: "AG"}      # `# dmm off mode=<n>` (fw/meter.c meter_reply) in the words of :MODe?
@@ -52,8 +55,8 @@ TEXT_END = (b"\n# end\n", b"\n# end\r\n")   # the last line of a :DECode? report
 class LinkState(enum.Enum):
     NEW = "new"                  # made, connect() not called yet
     CONNECTING = "connecting"    # the identity gate is running
-    CONNECTED = "connected"      # an HDS2202S; see Identity for the firmware
-    FOREIGN = "foreign"          # not an HDS2202S with a known firmware: nothing more is sent to it
+    CONNECTED = "connected"      # a known model of the family; see Identity for which, and its firmware
+    FOREIGN = "foreign"          # not a known model with a known firmware: nothing more is sent to it
     RESTARTING = "restarting"    # :DECode UPDATE / REBOOT was sent; traffic has stopped
     LOST = "lost"                # the scope stopped answering or left the bus; traffic has stopped
     CLOSED = "closed"
@@ -66,7 +69,7 @@ class Firmware(enum.Enum):
     PATCHED = "patched"          # :DECode? answered `# proto=...`
     SAFE_MODE = "safe mode"      # :DECode? answered `# safe mode...`: the patch is off until power-off
     STOCK = "stock"              # :DECode? got no answer
-    UNKNOWN = "unknown"          # not an HDS2202S, or an answer nobody expected
+    UNKNOWN = "unknown"          # not a known model, or an answer nobody expected
 
 
 @dataclass(frozen=True)
@@ -77,7 +80,18 @@ class Identity:
     build: Optional[int]         # build= of the :DECode? report
     patch: bool                  # the patch commands may be used (patched, and the build was accepted)
     safe: bool                   # safe mode of an accepted build: :DECode UPDATE / REBOOT and :SNAP? only
-    foreign: bool                # not an HDS2202S, or a firmware nobody knows: nothing more is sent
+    foreign: bool                # not a known model, or a firmware nobody knows: nothing more is sent
+    spec: Optional[models.Model] = None     # the model the gate recognised; None when it recognised none
+
+    @property
+    def model_name(self):
+        """The internal model name (`HDS2102S_LS`), "" when the model is not known."""
+        return self.spec.name if self.spec is not None else ""
+
+    @property
+    def display_name(self):
+        """The name on the case (`HDS2102S`), "" when the model is not known."""
+        return self.spec.display if self.spec is not None else ""
 
 
 @dataclass(frozen=True)
@@ -276,7 +290,7 @@ class Link:
         if self._state is LinkState.RESTARTING:
             return LinkLost("the scope is restarting; connect again when it is back")
         if self._state is LinkState.FOREIGN:
-            return ForeignDevice("the device is not a known HDS2202S; nothing is sent to it")
+            return ForeignDevice("the device is not a known model of the HDS200 / HDS300 family; nothing is sent to it")
         return None
 
     def _submit(self, command):
@@ -284,6 +298,10 @@ class Link:
             error = self._refusal()
             if error:
                 return _failed(error)
+            ident = self._identity                       # known: refuse at once what is not for this model
+            why = models.refusal(ident.spec, command) if ident is not None and not ident.foreign else ""
+            if why:
+                return _failed(NotOnThisModel(why))
             key = command.merge_key
             job = self._pending.get(key) if key is not None else None
             if job is not None:                  # still queued: the newer value takes its place
@@ -381,6 +399,9 @@ class Link:
 
     def _permit(self, command):
         ident = self._identity
+        why = models.refusal(ident.spec, command)                    # the model's own limits first
+        if why:
+            raise NotOnThisModel(why)
         need = command.needs
         if (need == PATCH and not ident.patch) or (need == PATCH_OR_SAFE and not (ident.patch or ident.safe)):
             raise NotAvailable(f"{command} needs the patched firmware with an accepted build; this is "
@@ -520,8 +541,8 @@ class Link:
             what = (f"{ident.idn}; {ident.model or 'model not asked'}; {ident.firmware.value} firmware, "
                     f"build {ident.build}, patch commands {'on' if ident.patch else 'off'}")
             if ident.foreign:                                        # its command tree is unknown: stop here
-                self._stop_traffic(LinkState.FOREIGN, f"not a known HDS2202S, nothing more is sent to it: {what}",
-                                   ForeignDevice)
+                self._stop_traffic(LinkState.FOREIGN, f"not a known model of the HDS200 / HDS300 family, nothing more "
+                                                      f"is sent to it: {what}", ForeignDevice)
                 self._ready.set_result(ident)
                 return False
             self._emit(self._state, what)
@@ -539,22 +560,23 @@ class Link:
             self._drain(max(self._drain_quiet, 0.1 * self._scale), 5.0 * self._scale)
             idn = self._exchange(idn_query)
         fields = [f.strip() for f in idn.split(",")]
-        if len(fields) < 2 or fields[1] != MODELS[0]:
+        if len(fields) < 2 or fields[1] not in models.BY_DISPLAY:    # not a name on the case of a known model
             return Identity(idn, "", Firmware.UNKNOWN, None, False, False, True)
         model = self._ask_or_probe(build_query(":MODel"))
-        if model is None or model.strip() not in MODELS:
+        spec = models.identify(fields[1], model)                     # both must name the same known model
+        if spec is None:
             return Identity(idn, model or "", Firmware.UNKNOWN, None, False, False, True)
         report = self._ask_or_probe(build_query(":DECode"))          # an unknown node is harmless on stock firmware
         if report is None:
-            return Identity(idn, model, Firmware.STOCK, None, False, False, False)
+            return Identity(idn, model, Firmware.STOCK, None, False, False, False, spec)
         try:
             parsed = parse_decode_report(report)
         except ParseError:
             return Identity(idn, model, Firmware.UNKNOWN, None, False, False, True)
         accepted = bool(self._accept_build(parsed.build))
         if parsed.safe_mode:
-            return Identity(idn, model, Firmware.SAFE_MODE, parsed.build, False, accepted, False)
-        return Identity(idn, model, Firmware.PATCHED, parsed.build, accepted, False, False)
+            return Identity(idn, model, Firmware.SAFE_MODE, parsed.build, False, accepted, False, spec)
+        return Identity(idn, model, Firmware.PATCHED, parsed.build, accepted, False, False, spec)
 
     def _ask_or_probe(self, command):
         """The reply, or None when there was none but the scope still answers *IDN?."""

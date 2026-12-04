@@ -1,4 +1,15 @@
-"""A simulated HDS2202S: the device side of the USB link, for development and tests.
+"""A simulated HDS2202S, or another model of the HDS200 / HDS300 family: the device side of the
+USB link, for development and tests.
+
+`SimScope(model=...)`: the internal name of a model in scopelink.models (`HDS2102S_LS`; the name on
+the case, `HDS2102S`, is taken too and is then what :MODel? answers). The simulator answers *IDN?
+with that model's name on the case and the stock version of its board line (`OWON,HDS2102S,SIM00001,
+V4.7.1`; `idn=` puts any other text there) and keeps its limits: only its timebases are taken (any
+other is refused with status 3, as an unknown word), autoset stops at its fastest. A model without
+the generator has no :FUNCtion and :CHANnel nodes here (what the real firmware does with them there
+is not known: a command that reaches them lands in `rejected`), refuses `:MODe AG`, plays no
+`:DECode GEN` frame, and its Mode key goes round scope and multimeter only (also an assumption).
+A model name that is not in scopelink.models still answers as given, with an HDS2202S's limits.
 
 SimScope takes OUT packets with feed() and queues what the scope would send back. It follows
 analysis/device/scpi.md: the splitter, queue, lexer and parser of section 1, the node tree with its
@@ -64,7 +75,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-from . import simgen, simmeter
+from . import models, simgen, simmeter
 from .errors import TransportError
 from .transport import Transport
 
@@ -215,10 +226,13 @@ class _Node:
 
 
 class SimScope:
-    def __init__(self, firmware="patched", build=28771234, model="HDS2202S_LS", idn="OWON,HDS2202S,SIM00001,V2.5.1",
+    def __init__(self, firmware="patched", build=28771234, model="HDS2202S_LS", idn=None,
                  seed=1, realistic=False, speed=1.0, report_end=True):
         if firmware not in ("patched", "safe", "stock"):
             raise ValueError(firmware)
+        self.spec = models.lookup(model) or models.DEFAULT       # the model whose limits it keeps
+        if idn is None:                                          # a made-up serial number
+            idn = f"OWON,{self.spec.display},SIM00001,{self.spec.version}"
         self.firmware, self.build, self.model, self.idn = firmware, build, model, idn
         self.report_end = report_end and build is not None   # `# end` and theme= in the :DECode? report
         self.realistic, self.speed = realistic, speed
@@ -573,7 +587,7 @@ class SimScope:
             if star == "IDN":
                 return self._reply(cmd, self.idn)
             if star == "ODN":
-                return self._reply(cmd, self.idn.replace("HDS2202S", self.model, 1))
+                return self._reply(cmd, self.idn.replace(self.spec.display, self.model, 1))
             if star == "RST":
                 return self._defaults()
             return self._reject(cmd, 2)
@@ -706,17 +720,18 @@ class SimScope:
             mc = m.add(f"CH{n + 1}")
             for item in MEAS_ITEMS:
                 mc.add(item, None, (lambda n, item: lambda: self._measure(n, item))(n, item))
-        # generator
+        # generator (a model without one: no such nodes here)
         g = lambda: self.s["gen"]                                # noqa: E731
-        f = root.add("FUNCtion", self._set_wave, lambda: g()["wave"])
-        for name, key, kind, fmt in simgen.NODES:
-            f.add(name, (lambda key, kind: lambda arg: self._set_gen(key, kind, arg))(key, kind),
-                  (lambda key, fmt: lambda: fmt % g()[key])(key, fmt))
-        f.add("LOAD", self._set_load, lambda: simgen.load_text(g()))
-        kw(f, "BUZZer", ("OFF", "ON"), "buzzer", g)
-        kw(root, "CHANnel", ("OFF", "ON"), "out", g)
-        # device
-        kw(root, "MODe", ("OSC", "DMM", "AG"), "mode")       # (the meter's REL stays on: only the Mode key ends it)
+        if self.spec.generator:
+            f = root.add("FUNCtion", self._set_wave, lambda: g()["wave"])
+            for name, key, kind, fmt in simgen.NODES:
+                f.add(name, (lambda key, kind: lambda arg: self._set_gen(key, kind, arg))(key, kind),
+                      (lambda key, fmt: lambda: fmt % g()[key])(key, fmt))
+            f.add("LOAD", self._set_load, lambda: simgen.load_text(g()))
+            kw(f, "BUZZer", ("OFF", "ON"), "buzzer", g)
+            kw(root, "CHANnel", ("OFF", "ON"), "out", g)
+        # device (the meter's REL stays on: only the Mode key ends it)
+        kw(root, "MODe", ("OSC", "DMM", "AG"), "mode", guard=lambda w: w == "AG" and not self.spec.generator)
         root.add("MODel", None, lambda: self.model)
         root.add("AUToseton", lambda arg: self._autoset(), None)
         root.add("AUTocalibration", danger("self-calibration overwrites the calibration tables"), None)
@@ -799,7 +814,7 @@ class SimScope:
         n = int(digits or 0)
         text = ("%d.0%s" if n < 10 else "%d%s") % (n, "".join(c for c in arg if c.islower()))
         i = _keyword(text, TIMEBASES)
-        if i < 0:
+        if i < 0 or TIMEBASES[i] not in self.spec.timebases:    # not a timebase of this model
             return 3
         cap = self.capture
         if self.s["stopped"] and cap and not cap["tb"] - 8 <= i <= cap["tb"]:
@@ -872,7 +887,8 @@ class SimScope:
             want = self.signals[n]["vpp"] / 4 / 10 ** PROBES.index(c["probe"])
             c["idx"] = next((i + 4 for i, step in enumerate(STEPS) if want <= step), 13)
         want = 3 / self.signals[0]["freq"] / 12
-        self.s["tb"] = next((i for i, tb in enumerate(TB_SECONDS) if tb >= want), 36)
+        fastest = TIMEBASES.index(self.spec.timebases[0])
+        self.s["tb"] = max(fastest, next((i for i, tb in enumerate(TB_SECONDS) if tb >= want), 36))
         self._run()
 
     def _press(self, key):
@@ -882,7 +898,8 @@ class SimScope:
         if key == 5:
             if mode == "DMM":
                 self.meter.leave()
-            self.s["mode"] = MODE_KEY[mode]
+            mode = MODE_KEY[mode]
+            self.s["mode"] = MODE_KEY[mode] if mode == "AG" and not self.spec.generator else mode
         elif mode == "DMM":
             action = {15: self.meter.key_range, 16: self.meter.key_auto, 17: self.meter.key_rel, 18: self.meter.key_hold}
             if key in action:
@@ -1047,8 +1064,9 @@ class SimScope:
                 d.update(hunt=True, status="hunting", hunt_end=time.perf_counter() + self.hunt_seconds)
                 self._run()
         elif first == "g":
-            self.gen_changes += 1
-            d["gen"] = {"d": "DMX", "r": "RDM", "i": "INV"}.get(w[:1].lower(), "OFF")
+            if self.spec.generator:                              # a model without one plays nothing
+                self.gen_changes += 1
+                d["gen"] = {"d": "DMX", "r": "RDM", "i": "INV"}.get(w[:1].lower(), "OFF")
         elif first == "o":
             if w[:1].isdigit():
                 d["opt"] = int(w[0]) % 4

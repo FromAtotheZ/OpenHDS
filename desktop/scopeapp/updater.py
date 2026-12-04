@@ -614,7 +614,8 @@ class Updater(QtCore.QObject):
                     self.say(f"the report could not be asked for ({e})")
             self._judge(Status(ident.build, None, ident.firmware is Firmware.SAFE_MODE))
         elif state == "foreign":
-            self._fail_return("A device answered that is not an HDS2202S this app knows. Nothing more is sent to it.")
+            self._fail_return("A device answered that is not a scope this app knows (a known model of the HDS200 / HDS300 "
+                              "family). Nothing more is sent to it.")
         elif state == "lost":
             if self._tries >= t.answer_tries:
                 self._fail_return(f"The scope is back on USB but does not answer ({reason}).")

@@ -63,6 +63,16 @@ class InstrumentPanels:
         g.changed.connect(self._show_generator)
         g.said.connect(self._panel_said)
         self.instrument.changed.connect(self._show_panel)
+        self.client.stateChanged.connect(lambda state, reason: self._show_model())
+        self._show_model()
+
+    def _show_model(self):
+        """What the model of the scope settles about the pages: a model without a signal generator
+        has its Generator page greyed in the rail, with the reason (the page itself says it too)."""
+        absent = self.generator.absent()
+        button = self.window.nav.instruments["generator"]
+        button.setEnabled(not absent)
+        button.setToolTip(absent or "The scope's signal generator")
 
     # ---- who may use the link ----
 
@@ -118,7 +128,7 @@ class InstrumentPanels:
         self._show_panel()
 
     def _panel_texts(self):
-        wire = "SIM" if self.client.simulated else "USB"
+        wire = self.wire_text()
         if not self.online:
             link = f"{wire} · no device"
         elif self.loop.running:

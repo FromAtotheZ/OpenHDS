@@ -125,11 +125,23 @@ class CheckReal(unittest.TestCase):
         self.assertIn("decode report: safe mode", text)
 
     def test_a_foreign_device_gets_the_identity_queries_only(self):
-        sim = SimScope(idn="OWON,HDS272S,2212345,V4.0.1")
+        sim = SimScope(idn="OWON,HDS1234X,SIM00002,V4.0.1")
         code, text = run(sim)
         self.assertEqual(code, 2)
         self.assertEqual(sim.received, [b"*IDN?"])
-        self.assertIn("not a known HDS2202S", text)
+        self.assertIn("not a known model of the HDS200 / HDS300 family", text)
+
+    def test_another_model_and_one_without_generator(self):
+        for model, generator in (("HDS2102S_LS", True), ("HDS2202_LS", False)):
+            sim = SimScope(model=model)
+            code, text = run(sim)
+            self.assertEqual(code, 0, text)
+            self.only_queries(sim)
+            self.assertIn(f"model {model} ({sim.spec.display})", text)
+            self.assertEqual(any(p.startswith((b":FUNCtion", b":CHANnel")) for p in sim.received), generator, model)
+            if not generator:
+                self.assertRegex(text, r":FUNCtion:FREQuency +- +skipped: :FUNCtion:FREQuency\? not sent: the HDS2202 "
+                                       r"has no signal generator")
 
     def test_a_scope_that_stops_answering(self):
         class Dies(SimScope):

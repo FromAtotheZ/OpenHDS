@@ -117,14 +117,16 @@ class ConnectionPolicy:
         every = f"every {self.period:.0f} seconds"
         looking = "looking on USB" if self.next_look is not None else "not looking"
         if state == "foreign":
-            return Words("Not an HDS2202S this app knows",
-                         "The device answered, but not as an HDS2202S with a known firmware. Nothing more is sent to "
+            return Words("Not a scope this app knows",
+                         "The device answered, but not as a known model of the HDS200 / HDS300 family with a known "
+                         "firmware. Nothing more is sent to "
                          "it, and the app does not ask it again by itself.", "Look again now", "not a known scope")
         if state == "restarting":
             return Words("The scope is restarting",
                          f"The app looks for it {every} and connects by itself when it is back.", "Look again now",
                          "restarting")
         return Words("No scope connected",
-                     f"Looking for an HDS2202S on USB {every}; the app connects by itself when one appears. Only one "
+                     f"Looking for a scope of the HDS200 / HDS300 family on USB {every}; the app connects by itself when "
+                     f"one appears. Only one "
                      "program can hold the link, so close the command-line tools if one of them is running.",
                      "Look again now", looking)

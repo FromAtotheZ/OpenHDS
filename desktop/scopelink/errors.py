@@ -30,8 +30,9 @@ class GateError(ScopeLinkError):
 # ---- delivered through the Future: they depend on the scope and the link state ----
 
 class ForeignDevice(ScopeLinkError):
-    """The device did not identify as an HDS2202S with a known firmware: nothing at all is sent to it
-    after the identity queries, because its command tree (and what crashes it) is unknown."""
+    """The device did not identify as a known model of the HDS200 / HDS300 family (scopelink.models)
+    with a known firmware: nothing at all is sent to it after the identity queries, because its
+    command tree (and what crashes it) is unknown."""
 
 
 class PreconditionFailed(ScopeLinkError):
@@ -41,6 +42,11 @@ class PreconditionFailed(ScopeLinkError):
 
 class NotAvailable(ScopeLinkError):
     """A patch command on a firmware that does not serve it (stock, safe mode, or no accepted build=)."""
+
+
+class NotOnThisModel(NotAvailable):
+    """The command is not for the model the scope is (scopelink.models.refusal): a timebase it does
+    not have, or the signal generator of a model without one. Nothing was sent."""
 
 
 class ReplyTimeout(ScopeLinkError):

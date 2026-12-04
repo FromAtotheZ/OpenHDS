@@ -2664,6 +2664,20 @@ static __attribute__((noinline)) void decode_report(void)
     reply_str(" theme=");
     *put_uint(t, theme()) = 0;
     reply_str(t);
+    /* step 24: " model=<the factory block's internal model>", what `:MODel?` answers ("HDS2202S_LS", "HDS2102SE_LS",
+     * "HDS242S_1" ...): the PC can tell the models apart from the report alone. Printable characters only, at most 19
+     * and up to the first NUL; '?' for anything else and for an empty name. */
+    {
+        char *p = put_str(t, " model=");
+        const char *m = FW_MODEL;
+        unsigned i = 0;
+        for (; i < 19 && m[i]; i++)
+            *p++ = m[i] > ' ' && m[i] < 0x7F ? m[i] : '?';
+        if (!i)
+            *p++ = '?';
+        *p = 0;
+        reply_str(t);
+    }
     /* `:DECode X 6 / 7`, ms: " sf=<last>/<largest> sp=<last>/<largest>"; strip mode (strips.h):
      * " st=<1 = strips draw>/<generation>/<frames sent>/<ms of the last frame>/<display passes>" */
     for (unsigned i = 0; i < 9; i++) {
@@ -2928,7 +2942,8 @@ int scpi_decode(const char *arg)
                 theme_grid_set((unsigned)n);
             break;
         }
-        gen_signal(c == 'd' ? GEN_DMX : c == 'r' ? GEN_RDM : c == 'i' ? GEN_INV : GEN_OFF);
+        if (fw_has_generator())                   /* step 24: a model without one (HDS2202, HDS2102, HDS242 ...) is left alone */
+            gen_signal(c == 'd' ? GEN_DMX : c == 'r' ? GEN_RDM : c == 'i' ? GEN_INV : GEN_OFF);
         break;
     }
     case 'o': {                                   /* OPT <n> */

@@ -24,6 +24,7 @@ import time
 
 from PySide6 import QtCore
 
+from scopelink import models
 from scopelink.errors import ScopeLinkError
 
 PATH = ":MODe"
@@ -159,6 +160,8 @@ class ModeWatch(QtCore.QObject):
             return f"The switch to {name(self.pending)} is on its way."
         if self.mode == target:
             return f"The scope is in {name(target)} already."
+        if target == AG and not models.has_generator(self.client.identity):
+            return f"The {self.client.identity.display_name} has no signal generator, so it has no generator mode."
         return self._blocked()
 
     def switch(self, target, rel_on=False):

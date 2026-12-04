@@ -9,8 +9,9 @@ What it does: connects (the identity gate: *IDN?, :MODel?, :DECode?), prints the
 every query of the command table that reads a setting, the trigger status, the measurements, the
 header, both screen channels and the decode report, reads each reply with the parser or validator
 that the app will use, then runs the live loop (header + CH1 + CH2) for --seconds and prints the
-updates per second. Left out: :SNAP? (5.5 s), :MEMory? (needs a stopped scope), and the :DMM
-queries unless the scope is in DMM mode.
+updates per second. Left out: :SNAP? (5.5 s), :MEMory? (needs a stopped scope), the :DMM
+queries unless the scope is in DMM mode, and what the link refuses for this model (the generator's
+queries on a model without one).
 
 --save DIR writes the replies in the layout of desktop/tests/data/real_2026-12-01 (head.json,
 ch1.bin, ch2.bin, decode_report.txt, queries.txt), ready to become test data.
@@ -25,7 +26,7 @@ import time
 
 import scopelink
 from scopelink import parsers
-from scopelink.errors import BadArgument, LinkClosed, LinkLost, PreconditionFailed, ScopeLinkError
+from scopelink.errors import BadArgument, LinkClosed, LinkLost, NotOnThisModel, PreconditionFailed, ScopeLinkError
 from scopelink.table import TABLE, Reply
 
 HEAD, CH1, CH2 = ":DATa:WAVe:SCReen:HEAD", ":DATa:WAVe:SCReen:CH1", ":DATa:WAVe:SCReen:CH2"
@@ -108,7 +109,7 @@ class Check:
                 continue
             try:
                 reply, ms = self.ask(path)
-            except PreconditionFailed as e:
+            except (PreconditionFailed, NotOnThisModel) as e:          # not now, or not on this model at all
                 self.say(f"{path:34s}{'-':>7s}  skipped: {e}")
                 continue
             except (LinkLost, LinkClosed):
@@ -265,10 +266,10 @@ def main(argv=None, scope=None, out=None, **link_options):
         except ScopeLinkError as e:
             check.say(f"no answer: {e}")
             return 1
-        check.say(f"{ident.idn} | {ident.model or '-'} | {ident.firmware.value} firmware, build {ident.build}, "
-                  f"patch commands {'on' if ident.patch else 'off'}")
+        check.say(f"{ident.idn} | model {ident.model or '-'}{f' ({ident.display_name})' if ident.spec else ''} | "
+                  f"{ident.firmware.value} firmware, build {ident.build}, patch commands {'on' if ident.patch else 'off'}")
         if ident.foreign:
-            check.say("not a known HDS2202S: nothing more is sent to it")
+            check.say("not a known model of the HDS200 / HDS300 family: nothing more is sent to it")
             return 2
         if not args.only_live:
             check.settings()

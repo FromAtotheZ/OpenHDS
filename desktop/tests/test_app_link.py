@@ -9,7 +9,8 @@ import app_helpers as ah
 import numpy as np
 
 import scopelink
-from scopelink import parsers
+from scopelink import models, parsers
+from scopelink.table import TIMEBASES
 from scopelink.errors import BadArgument, ConfirmationRequired, LinkClosed, PreconditionFailed, UnknownCommand
 from scopeapp import links, safety, simbench
 from scopeapp.captureloop import CaptureLoop
@@ -248,8 +249,8 @@ class Client(ah.AppCase):
 
 
 class Settings(ah.AppCase):
-    def ready(self):
-        client, sim = self.make_client()
+    def ready(self, sim=None):
+        client, sim = self.make_client(sim)
         state = ScopeState(client)
         a = Answers()
         client.query(HEAD, a)
@@ -318,6 +319,20 @@ class Settings(ah.AppCase):
             self.assertAlmostEqual(state.value(path), expected, places=6, msg=path)
         self.assertEqual(sets(sim), [":CH1:SCALe 2V", ":HORizontal:SCALe 200us", ":TRIGger:EDGe:LEVel 1.2V",
                                      ":CH2:OFFSet -2.52"])
+
+    def test_steps_stop_at_the_fastest_timebase_of_the_model(self):
+        for model in ("HDS2102S_LS", "HDS272_1"):
+            spec = models.MODELS[model]
+            sim = simbench.BenchSim(realistic=False, model=model)
+            sim.s["tb"] = TIMEBASES.index(spec.timebases[0])           # the scope is at its fastest
+            client, sim, state = self.ready(sim)
+            self.assertFalse(state.step(":HORizontal:SCALe", -1), model)  # nothing faster on this model: nothing sent
+            self.assertTrue(state.step(":HORizontal:SCALe", +1))
+            ah.pump(lambda: not state.is_pending(":HORizontal:SCALe"))
+            self.assertEqual(sets(sim), [f":HORizontal:SCALe {spec.timebases[1]}"], model)
+        self.assertIsNone(step_timebase(2e-9, -1, models.MODELS["HDS2102S_LS"].timebases))
+        self.assertEqual(step_timebase(2e-9, -1), "1.0ns")
+        self.assertEqual(step_timebase(5e-9, +1, models.MODELS["HDS242_1"].timebases), "10ns")
 
     def test_quick_steps_add_up(self):
         """Two clicks before the first read-back: the second step starts from the value on its way."""
