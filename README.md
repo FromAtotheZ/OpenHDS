@@ -29,7 +29,9 @@ This is a hobby project, so please read this before you install anything. **You 
 
 - The patch changes the program inside your scope. If something goes wrong, the scope can stop working, lose
   its calibration or settings, or measure wrongly. A failed install can mean opening the scope and writing the
-  program back with a debug probe, and in the worst case it can't be fixed at all.
+  program back with a debug probe, and in the worst case it can't be fixed at all. If you have a probe, take a
+  backup before your first install: [docs/RECOVERY.md](docs/RECOVERY.md) shows how, and how to write the scope
+  back.
 - Whether you install it is up to you. It may cost you the warranty and OWON's support.
 - The authors can't take responsibility for damage, lost data, wrong readings, injury or any other cost that
   comes from using the patch, the tools, the desktop app or the notes. That covers the scope, whatever is
@@ -152,7 +154,8 @@ that model.
   ([docs/CONTINUING.md](docs/CONTINUING.md) says what was checked and what was not).
 - **Not supported:** scopes still on older firmware (HDS2102(S) V1.x or V2.0.x, HDS242/272 V3 to V6), which run an
   older program. A scope takes only files of its own first version number, so these cannot move to V8 either.
-- A failed install can leave the scope dark. Recovery then needs a debug probe on the SWD pins inside the scope.
+- A failed install can leave the scope dark. Recovery then needs a debug probe on the SWD pins inside the scope
+  ([docs/RECOVERY.md](docs/RECOVERY.md)).
   **Use it at your own risk.** There is no warranty (see [LICENSE](LICENSE)).
 - The patch removes the seven languages other than English to make room.
 

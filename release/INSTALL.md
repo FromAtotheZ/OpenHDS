@@ -6,7 +6,8 @@ This is an unofficial change to the scope's firmware. It does not come from OWON
 - OpenHDS has been installed and used on **one HDS2202S** only. Every other model in the table below is
   **untested**: the patch is the same program, but nobody has tried it on that model's hardware yet.
 - If an install goes wrong, the scope can stay dark. There is then no way to repair it over USB: it has to be
-  opened and its program written back with a debug probe (SWD).
+  opened and its program written back with a debug probe (SWD). If you have a probe, take a backup before the
+  first install: [docs/RECOVERY.md](../docs/RECOVERY.md).
 - Install it only if you accept that risk. There is no warranty of any kind.
 
 ## Which scopes
@@ -136,7 +137,7 @@ name.
 ## If the scope stays dark after an install
 
 The main program was not written properly. This cannot be repaired over USB. The program has to be written back
-with a debug probe on the scope's SWD pins.
+with a debug probe on the scope's SWD pins: [docs/RECOVERY.md](../docs/RECOVERY.md), part 5 A.
 
 ## If you try it on an untested model
 

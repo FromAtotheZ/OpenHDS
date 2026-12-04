@@ -65,10 +65,12 @@ Needs the stock file, `unicorn` and `pillow`. See [tools/emu/README.md](../tools
 ## With a debug probe (SWD, J-Link)
 
 These were used early on, before updates went over USB. They need the scope opened and a probe on its SWD
-pins, and they hold a fixed path to the J-Link program that you will have to change.
+pins ([RECOVERY.md](RECOVERY.md) says how to wire it), and most hold a fixed path to the J-Link program that you
+will have to change (`jlink_flash_app.py` also takes it from the `JLINK` environment variable).
 
 | Tool | What it does |
 |---|---|
+| `tools/mcu_backup.py` | A read-only backup of the chip's whole flash, read twice and compared (J-Link, or ST-Link / CMSIS-DAP through OpenOCD) |
 | `tools/jlink_flash_app.py` | Writes an application image and restarts it without the scope switching off. This is the way back from a failed install |
 | `tools/screen_grab.py` | A screenshot of the whole screen, traces included |
 | `tools/mem_grab.py` | The stopped acquisition's sample memory |
@@ -76,8 +78,9 @@ pins, and they hold a fixed path to the J-Link program that you will have to cha
 | `tools/fb_dump.py` | Turns a memory dump of the UI layer into a PNG |
 | `tools/fpga_live.py`, `tools/fpga_trace.py`, `tools/fpga_probe.py` | How the FPGA's registers were mapped: live reads, and a tracer of every write (`fw/trace.c`) |
 
-Take a full backup of the chip's flash with your probe's own software before the first install. The scope's
-calibration is stored there.
+Take a full backup of the chip's flash before the first install (`tools/mcu_backup.py`,
+[RECOVERY.md](RECOVERY.md)). The scope's calibration is stored there, and OWON's bootloader, which no update file
+holds.
 
 ## Reading the firmware
 

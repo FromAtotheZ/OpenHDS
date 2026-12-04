@@ -25,7 +25,7 @@ import tempfile
 import time
 import zlib
 
-JLINK = r"C:\Program Files\SEGGER\JLink_V794i\JLink.exe"
+JLINK = os.environ.get("JLINK", r"C:\Program Files\SEGGER\JLink_V794i\JLink.exe")   # (or set JLINK to your J-Link Commander)
 APP_BASE, SETTINGS, HIGH_FROM = 0x0800C800, 0x0807D000, 0x08048000
 DEMCR_CATCH = 0x010007F0          # TRCENA | VC_HARDERR INTERR BUSERR STATERR CHKERR NOCPERR MMERR
 WS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -125,8 +125,9 @@ def main():
     if health():
         print(f"done: app running, vector catch disarmed (log {LOG})")
         return
-    if "--no-rollback" in sys.argv or os.path.samefile(app, OFFICIAL):
-        sys.exit("app crashed - core halted with power latched; fix over SWD")
+    if "--no-rollback" in sys.argv or not os.path.exists(OFFICIAL) or os.path.samefile(app, OFFICIAL):
+        sys.exit("app crashed - core halted with power latched; fix over SWD (docs/RECOVERY.md: write OWON's "
+                 "program, extracted/mcu_app.bin)")
     print("app crashed - restoring the official app")
     if flash(OFFICIAL, catch=False):
         time.sleep(8)
