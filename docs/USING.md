@@ -114,8 +114,8 @@ The temperature is shown to 0.1 degree. The conversion follows NIST's ITS-90 tab
 OL. How accurate the reading is depends on the meter's 200 mV range and on how close the cold junction setting is.
 
 **Clamp / shunt.** A current clamp with a voltage output, or a shunt resistor. Put the meter in voltage (DC or
-AC, V or mV) and set **Factor** to the clamp's millivolts per ampere: on the scope 0.1, 1, 10, 100 or 1000 mV/A;
-any other value (66.7 mV/A, say) over USB or in the file (below). The current is shown in A, or in mA below 1 A;
+AC, V or mV) and set **Factor** to the clamp's millivolts per ampere: on the scope 0.1, 1, 10, 100, 200, 300, 400,
+500 or 1000 mV/A; any other value (66.7 mV/A, say) over USB or in the file (below). The current is shown in A, or in mA below 1 A;
 from 100 000 A on the screen shows OL.
 
 **Scale.** Your own quantity from any reading: the value shown is m × reading + b, in a unit of up to four
@@ -167,6 +167,7 @@ sunit=
 alarm=off
 hi=0
 lo=0
+scope=off
 ```
 
 `sensor` is off, tc, clamp, scale, rtd, db or loop (4-20 mA); `tc` K, J, T, E or N; `cj` 0 to 50; `unit` C, F or
@@ -174,7 +175,7 @@ K; `mva` the clamp's mV per A, 0.1 to 10000 with up to three decimals; `rtd` 100
 600, 50, 75, 8, 4 (dBm against that load) or v (dBV); `ma0` and `ma100` the 4-20 mA points in mA, 0 to 50 with
 up to three decimals; `m` and `b` Scale's factor and offset, `sunit` its unit (up to
 four characters, no blank, `#` or `=`; empty or `-` for none); `alarm` off, above, below or outside; `hi` and
-`lo` the limits. A number (m, b, a limit) is written like `-1.25`: up to 9 digits before the point and 6 after
+`lo` the limits; `scope` on or off (the reading on the scope screen, below). A number (m, b, a limit) is written like `-1.25`: up to 9 digits before the point and 6 after
 it, 13 characters at most, no exponent. Put a comment on a line of its own (starting with `#`), not behind a
 value. A missing file means no sensor; a value that is not allowed keeps its default, and `:DECode? S` then says
 `file=bad`. The scope reads the file when it starts and each time USB goes back to HID, and writes it only while
@@ -202,7 +203,8 @@ every setting and a Send button (desktop/README.md). A Scale unit with other cha
 | `:DECode SENsor SU bar` | Scale's unit, up to four characters; `SU -` for none |
 | `:DECode SENsor ALARM ABOVE` (OFF, BELOW, OUTSIDE) | The limit alarm |
 | `:DECode SENsor HI 130`, `LO -40.5` | The high and the low limit |
-| `:DECode? S` | `# sensor kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 fits=1 val=125.3 vunit=C trip=0 file=ok`, then `# end` |
+| `:DECode SENsor SCOPE ON` (OFF) | The meter's reading on the scope screen (Show on screen) |
+| `:DECode? S` | `# sensor kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off fits=1 val=125.3 vunit=C trip=0 file=ok`, then `# end` |
 
 In the answer, `fits` = 1 when the meter is in the function the sensor needs, `val` is what the screen shows
 (`OL`, or `-` with none) and `vunit` its unit (`-` for none; an empty Scale unit is `sunit=-` too), `trip` the
@@ -223,11 +225,46 @@ high limit), Below (the low limit) or Outside (both). Its rows:
 Any other limit is set over USB (`:DECode SENsor HI 130`) or in `METER.TXT`. While the last valid reading is
 beyond a limit, the large reading and the bar turn red, a red badge in the header says which limit
 ("ALARM >130 °C"), and the scope beeps for a tenth of a second once a second, whether or not key clicks are on.
-The beep stops when the reading is back inside, and when you leave the multimeter. An overload (OL) is no alarm:
+The beep stops when the reading is back inside, and when you leave the multimeter (with the reading on the scope
+screen it goes on there: the line's reading is red then). An overload (OL) is no alarm:
 it needs a reading. Where a limit lies inside what the trend shows, it is a dashed red line there.
 
 Changing the alarm or a limit does not start the statistics, the trend or the log again (changing the sensor
 does). The settings are kept in `METER.TXT` with the sensor's.
+
+## The multimeter on the scope screen
+
+The meter's reading can stay on the screen while you use the scope: one line on the bottom edge of the plot, for
+example `DC V  12.470 V  MIN 12.310  MAX 12.620`. The function is in the accent colour; with a sensor its quantity and its tag
+(`3.214 A  clamp 10 mV/A`); red while the limit alarm is tripped; `HOLD` and `REL` when they are on. A decoder's
+result line stays at the edge and the reading goes just above it. With a list open at the side only the function
+and the reading are shown, left of the list; under a list of the full width (Menu style = Full) none.
+
+**Switch it on**: Measure key, then **Multimeter** (the first row, `Off >` / `On >`), right arrow. That opens the
+MULTIMETER list:
+
+| Row | What it does |
+|---|---|
+| Show on screen | The line on or off. Kept in `METER.TXT` (`scope=on`), so it is still on after power-off |
+| Function | DC V, AC V, DC A, AC A, Ohm, Cont., Diode, Cap., in both directions |
+| Input | V or mV; A or mA, as the meter's own Input key |
+| Range | Right: the next range (manual). Left: Auto. Not in mV and mA, which have one range |
+| Hold | Freezes the reading, as Run/Stop does in multimeter mode |
+| Relative | REL, as the Trigger key does in multimeter mode (not in AC, not during Hold) |
+| Sensor, Limit alarm, Reset statistics | The same rows as in the METER list of multimeter mode |
+
+The meter's rows are grey while Show on screen is off: the scope doesn't listen to the meter then. A change of
+function or input takes about half a second, as on the meter's own keys. MIN and MAX run on across scope and
+multimeter mode, and start again with another function, as on the multimeter screen.
+
+Good to know:
+- **Ground.** The meter's COM jack and the probes' ground are not connected inside the scope, so the meter's leads
+  don't have to be at the probe ground's voltage. Stay within the voltage ratings printed on the scope.
+- **Battery.** While the line is on, the meter's board stays powered (as it does for 5 minutes after you leave
+  multimeter mode). Switch the line off and the scope powers the board down 5 minutes later.
+- **How often it updates.** About three times a second, as fast as the meter sends readings. With Screen memory =
+  Strips each new reading redraws the screen.
+- The session log (Log to file) belongs to multimeter mode; nothing is logged from the scope screen.
 
 ## Themes
 

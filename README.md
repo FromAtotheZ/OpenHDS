@@ -66,6 +66,8 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
   shunt (mV per A), dB (dBm against 600 / 50 / 75 / 8 / 4 Ohm, or dBV), a 4-20 mA loop in %, or Scale (m × reading
   + b in your own unit), shown in its own unit on the meter screen, its statistics, trend and log.
 - **A limit alarm** on the multimeter: above, below or outside two limits, the reading in red, a badge, a beep.
+- **The multimeter on the scope screen**: its reading, MIN and MAX as one line at the bottom of the plot while you
+  use the scope, with a MULTIMETER list (Measure key, first row) for its function, input, range, hold and REL.
 - **Safe mode**: hold Back while switching on and the patch stays off until the next power-off.
 
 How to use all of this on the scope: [docs/USING.md](docs/USING.md).
