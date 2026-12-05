@@ -1,0 +1,63 @@
+name: Report from a model
+description: You installed OpenHDS on your scope. Tell us how it went, good or bad, above all on a model nobody has tested yet.
+title: "[Model] "
+labels: ["model report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Only the HDS2202S has been tested so far, so every report from another model helps.
+        Please do not post your scope's serial number.
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model
+      options:
+        - HDS2202S
+        - HDS3202S
+        - HDS2202
+        - HDS2102S
+        - HDS2102
+        - HDS310S
+        - HDS242S
+        - HDS242
+        - HDS272
+        - HDS272S
+        - HDS307S
+        - Another model (say which below)
+    validations:
+      required: true
+  - type: input
+    id: owon_version
+    attributes:
+      label: OWON's version before the install
+      description: From the scope's About page, for example V2.5.1
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: OpenHDS build
+      description: The release you installed, for example build-29255684
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Did the install work?
+      options:
+        - "Yes: the System key opens the list at the side"
+        - "The scope beeped three times and refused the file"
+        - "It installed, but something does not work (say what below)"
+        - "The screen stays dark"
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried, and what you saw
+      description: Menus, decoding, the multimeter, the app, safe mode. Screenshots (`:SNAP?` or the app) are welcome.
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else

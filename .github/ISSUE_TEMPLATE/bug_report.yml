@@ -1,0 +1,47 @@
+name: Something does not work
+description: A fault in OpenHDS on the scope, in the desktop app, the patcher page or the tools.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If a menu or a key misbehaves on the scope, safe mode turns OpenHDS off until the next power-off:
+        hold **Back** while switching on and keep it down for 10 seconds.
+        Please do not post your scope's serial number.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - On the scope
+        - Desktop app
+        - Patcher page
+        - Tools / build
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Scope model and OpenHDS build
+      description: For example HDS2202S, build-29255684
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      description: The keys or commands, one per line, from a known state.
+    validations:
+      required: true
+  - type: textarea
+    id: saw
+    attributes:
+      label: What happened, and what you expected
+      description: A screenshot helps (`:SNAP?`, the app's Remote page, or a photo). For the app, its log is in `logs\` beside the program.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings that may matter
+      description: Screen memory (Full / Strips), Menus (List / Full), theme, the decoder's mode, multimeter function or sensor.

@@ -230,6 +230,15 @@ Recordings of a real DMX / RDM bus are not included either. The recordings in th
 scope's own signal generator or are computed, and the device IDs in examples and tests are made up. Tests that
 replay recordings of a real bus skip them.
 
+## Questions, reports and ideas
+
+- **Questions and ideas**: [Discussions](https://github.com/FromAtotheZ/OpenHDS/discussions).
+- **Something does not work**, or **you tried it on your model**: open an
+  [issue](https://github.com/FromAtotheZ/OpenHDS/issues/new/choose); there is a form for each. Reports from
+  models other than the HDS2202S, good or bad, help most right now.
+- **The [wiki](https://github.com/FromAtotheZ/OpenHDS/wiki)**: a short guide, the models, and answers to common
+  questions.
+
 ## Thanks
 
 [OpenOSC](https://github.com/bve/OpenOSC), a firmware for another handheld scope, was a source of ideas for

@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and help
+    url: https://github.com/FromAtotheZ/OpenHDS/discussions/categories/q-a
+    about: How do I ..., does it work with ..., is this normal? Ask in Discussions.
+  - name: Ideas
+    url: https://github.com/FromAtotheZ/OpenHDS/discussions/categories/ideas
+    about: A feature you would like on the scope or in the app.
+  - name: How to use OpenHDS
+    url: https://github.com/FromAtotheZ/OpenHDS/blob/main/docs/USING.md
+    about: The list menus, the multimeter, sensors, themes and safe mode.

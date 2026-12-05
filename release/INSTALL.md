@@ -141,5 +141,7 @@ with a debug probe on the scope's SWD pins: [docs/RECOVERY.md](../docs/RECOVERY.
 
 ## If you try it on an untested model
 
-Please report what happened, good or bad, as an issue on the project's GitHub page, with the model, the firmware
-version from the About page, and what you saw.
+Please report what happened, good or bad, with the
+[model report form](https://github.com/FromAtotheZ/OpenHDS/issues/new?template=model_report.yml): the model, the
+firmware version from the About page, and what you saw. Questions go to
+[Discussions](https://github.com/FromAtotheZ/OpenHDS/discussions).
