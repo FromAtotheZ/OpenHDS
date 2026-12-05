@@ -26,8 +26,9 @@
  * greyed and does nothing. Left / right do what the stock arrow pair of that quantity does: right
  * = the stock up or right arrow, left = the stock down or left arrow; an action runs on right.
  *
- * Second lists. "Items CH1 >" / "Items CH2 >" of Measure and "References >" of Save open another
- * list on the right arrow; Back there returns to the first list, on the row it came from.
+ * Second lists. "Multimeter >" (meter.c: the meter's reading on the scope screen, step 38), "Items CH1 >" /
+ * "Items CH2 >" of Measure and "References >" of Save open another list on the right arrow; Back there returns to
+ * the first list, on the row it came from.
  *
  * Stock popups. They are drawn centred on the plot, which is where the list is, so none may stay
  * up while a list is open: whatever raises one (the menu key, a stock routine a row calls, a chord,
@@ -111,7 +112,7 @@
 #define KEY_CHORD_V 20                            /* up + down: channel position 0 */
 
 /* the stock menu a list stands in for */
-static const uint8_t LIST_MENU[16] = {0xFF, 0, 1, 3, 2, 2, 4, 4, 5, 5, 5, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+static const uint8_t LIST_MENU[16] = {0xFF, 0, 1, 3, 2, 2, 2, 4, 4, 5, 5, 5, 0xFF, 0xFF, 0xFF, 0xFF};
 
 static unsigned key_list(int key)
 {
@@ -141,6 +142,8 @@ static const char *note_text(unsigned id, unsigned note, unsigned row)
                                      "R4 is used by Decode", "Image saved"};
     static const char *const again[4] = {"Press right again to reset all settings", "Press right again to erase everything",
                                          "Press right again to calibrate", "Press right again to arm the upgrade"};
+    if (id == SM_METER)                           /* (a greyed row's reason: meter.c) */
+        return meter_scope_note(note);
     if (id >= SM_SYSTEM)                          /* (N_STRIPS: what "Screen memory" = Strips gives and costs, said when it is chosen) */
         return note == N_KEYPAD ? "Front-panel keys only" : note == N_ARMING || note == N_ARMED ? again[row & 3u] :
                note == N_STRIPS ? "Frees 28 KB; redraws 0.2 s" : note == N_NEEDLIST ? "Needs Menus = List" :
@@ -587,13 +590,13 @@ static void hori_change(unsigned row, int dir)
 /* ---- Measure / Cursor (stock menu 2: the Measure page with the panel switch, Source and the
  * Add / Del item list; the Cursor page with Type, A, B, AB and the cursor arrows) ------------- */
 
-enum { M_PANEL, M_ITEMS1, M_ITEMS2, M_CTYPE, M_CSEL, M_CA, M_CB, M_CAB, M_ROWS };
+enum { M_METER, M_PANEL, M_ITEMS1, M_ITEMS2, M_CTYPE, M_CSEL, M_CA, M_CB, M_CAB, M_ROWS };
 enum { I_ROWS = 12 };                             /* the items of one channel, in the stock order = the stock item numbers */
 
 static const char *meas_label(unsigned row)
 {
-    static const char *const n[M_ROWS] = {"Measurements", "Items CH1", "Items CH2", "Cursor", "Active cursor", "Cursor A", "Cursor B",
-                                          "Both (delta)"};
+    static const char *const n[M_ROWS] = {"Multimeter", "Measurements", "Items CH1", "Items CH2", "Cursor", "Active cursor", "Cursor A",
+                                          "Cursor B", "Both (delta)"};
     return row < M_ROWS ? n[row] : "";
 }
 
@@ -620,6 +623,8 @@ static int meas_value(unsigned row, char *out)
     unsigned v, k = cur_kind();
     char *p = out;
     switch (row) {
+    case M_METER:                                 /* the multimeter's reading on the scope screen, and its list (meter.c) */
+        return sm_text(out, meter_scope_show() ? "On >" : "Off >");
     case M_PANEL:                                 /* as the stock label: on is 1, and never in XY mode */
         return (FW_MEAS_PANEL == 1 && !xy ? MV_ON : MV_OFF) | xy;
     case M_ITEMS1:
@@ -1427,8 +1432,10 @@ static const menu_def_t LISTS[12] = {
 
 const menu_def_t *sm_def(unsigned list)
 {
-    static const uint8_t first[16] = {0, 0, 1, 3, 4, 5, 7, 8, 9, 10, 11, 0, 0, 0, 0, 0};
+    static const uint8_t first[16] = {0, 0, 1, 3, 4, 5, 0, 7, 8, 9, 10, 11, 0, 0, 0, 0};
     unsigned i = first[list & 15u];
+    if (list == SM_METER)
+        return meter_scope_menu();             /* (its rows follow the sensor and the alarm: meter.c) */
     if (list == SM_CHANNEL)
         i += (unsigned)ch_sel();
     else if (list == SM_ITEMS)
@@ -1479,7 +1486,7 @@ static void sm_popups(menu_state_t *st)
     if (FW_POPUP_ON != 1 || !sm_shown(st) || FW_MODE != 0)   /* (multimeter mode: its popups are the meter screen's banners) */
         return;
     id = FW_POPUP_ID;
-    n = SM_LIST(st) >= SM_SYSTEM ? N_NONE :       /* (the System lists have notices of their own) */
+    n = SM_LIST(st) >= SM_SYSTEM || SM_LIST(st) == SM_METER ? N_NONE :     /* (the System lists and MULTIMETER have notices of their own) */
         id == 0 ? N_LIMIT : id == 0x10 ? N_STOPPED : id == 0x14 || id == 0x1D ? N_XY : id == 0x15 ? N_CH1_OFF : id == 0x16 ? N_CH2_OFF :
         id == 10 ? N_IMAGE : N_NONE;
     fw_popup_clear();
@@ -1547,6 +1554,10 @@ static __attribute__((noinline)) int row_kind(unsigned id, unsigned row)
 static int sm_enter(menu_state_t *st, unsigned id)
 {
     unsigned row = st->sel, act = 0;
+    if (id == SM_MEASURE && row == M_METER) {
+        sm_goto(st, SM_METER, 0);
+        return 1;
+    }
     if (id == SM_MEASURE && (row == M_ITEMS1 || row == M_ITEMS2)) {
         FW_MEAS_SRC = (uint8_t)(row - M_ITEMS1);  /* the stock "Source" key: whose items */
         sm_goto(st, SM_ITEMS, 0);
@@ -1672,9 +1683,11 @@ int sm_list_key(menu_state_t *st, int key)
         }
     }
     set_note(st, N_NONE);                         /* any other key: the notice has been read */
-    if (key == KEY_BACK && (id == SM_ITEMS || id == SM_REFS || id == SM_ABOUT || id == SM_SERVICE)) {
+    if (key == KEY_BACK && (id == SM_ITEMS || id == SM_METER || id == SM_REFS || id == SM_ABOUT || id == SM_SERVICE)) {
         if (id == SM_ITEMS)                       /* a second list: back to the first, on the row it came from */
             sm_goto(st, SM_MEASURE, M_ITEMS1 + (FW_MEAS_SRC & 1u));
+        else if (id == SM_METER)
+            sm_goto(st, SM_MEASURE, M_METER);
         else if (id == SM_REFS)
             sm_goto(st, SM_SAVE, S_REFS);
         else

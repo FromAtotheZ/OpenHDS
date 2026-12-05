@@ -11,9 +11,11 @@
  * these; decode_ui.c: its own Decode list), and in bits 5..7 the notice that stands in the title
  * line until the next key (0 = none). The engine's layout bit MENU_FULL is not kept: the layout is
  * the Menu style setting, and a list is drawn from a copy of the state that has it (sm_draw,
- * sm_draw_menu). SM_ITEMS, SM_REFS, SM_ABOUT and SM_SERVICE are second lists, opened by a row of
+ * sm_draw_menu). SM_ITEMS, SM_METER, SM_REFS, SM_ABOUT and SM_SERVICE are second lists, opened by a row of
  * SM_MEASURE / SM_SAVE / SM_SYSTEM. */
-enum { SM_NONE, SM_TRIGGER, SM_CHANNEL, SM_HORI, SM_MEASURE, SM_ITEMS, SM_SAVE, SM_REFS, SM_SYSTEM, SM_ABOUT, SM_SERVICE };
+enum { SM_NONE, SM_TRIGGER, SM_CHANNEL, SM_HORI, SM_MEASURE, SM_ITEMS, SM_METER, SM_SAVE, SM_REFS, SM_SYSTEM, SM_ABOUT, SM_SERVICE };
+/* (SM_METER, the MULTIMETER list of meter.c, is a second list of Measure; it stands before SM_SAVE so that every list
+ * from SM_SYSTEM on is still a System list) */
 #define SM_SHIFT    1
 #define SM_BITS     0xFEu                         /* everything of ours in the flags */
 #define SM_LIST(st) (((st)->flags >> SM_SHIFT) & 15u)

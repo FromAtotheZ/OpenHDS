@@ -44,7 +44,7 @@ which ("Thermocouple: DC mV") and shows the plain reading.
 | Sensor | Function | Settings on the scope | Shows |
 |---|---|---|---|
 | Thermocouple | DC mV | Type K / J / T / E / N; Cold junction: 25 C, or 0..50 C in steps of 1; Unit C / F / K | temperature, 0.1 degree |
-| Clamp / shunt | DC or AC mV / V | Factor: 0.1, 1, 10, 100, 1000 mV/A or the value set from the app | A (mA below 1 A) |
+| Clamp / shunt | DC or AC mV / V | Factor: 0.1, 1, 10, 100, 200, 300, 400, 500, 1000 mV/A (the steps from 100 to 500 added 2026-12-05) or the value set from the app | A (mA below 1 A) |
 | RTD | Resistance | PT100 / PT1000; Unit C / F / K | temperature, 0.1 degree (IEC 60751) |
 | Scale | any | m and b and the unit (4 characters) from the app; the scope shows them | m x + b in the unit |
 | dB | AC V | dBm against 600 / 50 / 75 / 8 / 4 Ohm, or dBV | dB, 0.01 |

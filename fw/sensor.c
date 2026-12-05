@@ -84,17 +84,17 @@ RAM2 uint32_t sen_dirty_ms;
 void *memset(void *d, int c, unsigned n);         /* decode_ui.c */
 
 /* The keys of the file in their order; what kind of value each has, and where it is */
-enum { SK_SENSOR, SK_TC, SK_CJ, SK_UNIT, SK_MVA, SK_RTD, SK_REF, SK_MA0, SK_MA100, SK_M, SK_B, SK_SUNIT, SK_ALARM, SK_HI, SK_LO, SK_KEYS };
-enum { V_KIND, V_ALARM, V_TC, V_UNIT, V_RTD, V_REF, V_CJ, V_MVA, V_MA, V_NUM, V_SU };      /* (the first six: a word of SEN_W) */
-static const char *const SEN_KEY[SK_KEYS] = {"sensor", "tc", "cj", "unit", "mva", "rtd", "ref", "ma0", "ma100", "m", "b", "sunit", "alarm", "hi", "lo"};
-static const uint8_t SEN_V[SK_KEYS] = {V_KIND, V_TC, V_CJ, V_UNIT, V_MVA, V_RTD, V_REF, V_MA, V_MA, V_NUM, V_NUM, V_SU, V_ALARM, V_NUM, V_NUM};
+enum { SK_SENSOR, SK_TC, SK_CJ, SK_UNIT, SK_MVA, SK_RTD, SK_REF, SK_MA0, SK_MA100, SK_M, SK_B, SK_SUNIT, SK_ALARM, SK_HI, SK_LO, SK_SCOPE, SK_KEYS };
+enum { V_KIND, V_ALARM, V_TC, V_UNIT, V_RTD, V_REF, V_SCOPE, V_CJ, V_MVA, V_MA, V_NUM, V_SU };   /* (the first seven: a word of SEN_W) */
+static const char *const SEN_KEY[SK_KEYS] = {"sensor", "tc", "cj", "unit", "mva", "rtd", "ref", "ma0", "ma100", "m", "b", "sunit", "alarm", "hi", "lo", "scope"};
+static const uint8_t SEN_V[SK_KEYS] = {V_KIND, V_TC, V_CJ, V_UNIT, V_MVA, V_RTD, V_REF, V_MA, V_MA, V_NUM, V_NUM, V_SU, V_ALARM, V_NUM, V_NUM, V_SCOPE};
 #define SEN_AT(f) ((uint8_t)__builtin_offsetof(struct sen_set, f))
 static const uint8_t SEN_AT[SK_KEYS] = {SEN_AT(kind), SEN_AT(tc), SEN_AT(cj), SEN_AT(tunit), SEN_AT(uva), SEN_AT(rtd), SEN_AT(ref), SEN_AT(ma0),
-                                        SEN_AT(ma100), SEN_AT(m), SEN_AT(b), SEN_AT(su), SEN_AT(alarm), SEN_AT(hi), SEN_AT(lo)};
-/* The words of the six word values, as the file and `:DEC? S` write them (either case is read) */
-static const char *const SEN_W[27] = {"off", "tc", "clamp", "scale", "rtd", "db", "loop", "off", "above", "below", "outside", "K", "J", "T", "E", "N",
-                                      "C", "F", "K", "100", "1000", "600", "50", "75", "8", "4", "v"};
-static const uint8_t SEN_W0[6] = {0, 7, 11, 16, 19, 21}, SEN_WN[6] = {SEN_KINDS, AL_MODES, TC_TYPES, 3, 2, 6};
+                                        SEN_AT(ma100), SEN_AT(m), SEN_AT(b), SEN_AT(su), SEN_AT(alarm), SEN_AT(hi), SEN_AT(lo), SEN_AT(scope)};
+/* The words of the seven word values, as the file and `:DEC? S` write them (either case is read) */
+static const char *const SEN_W[29] = {"off", "tc", "clamp", "scale", "rtd", "db", "loop", "off", "above", "below", "outside", "K", "J", "T", "E", "N",
+                                      "C", "F", "K", "100", "1000", "600", "50", "75", "8", "4", "v", "off", "on"};
+static const uint8_t SEN_W0[7] = {0, 7, 11, 16, 19, 21, 27}, SEN_WN[7] = {SEN_KINDS, AL_MODES, TC_TYPES, 3, 2, 6, 2};
 
 void sen_defaults(struct sen_set *s)              /* (Off, K, C, the alarm off and an empty unit are 0) */
 {
@@ -111,7 +111,7 @@ void sen_ready(void)
 {
     if (!sen.uva || sen.kind >= SEN_KINDS || sen.tc >= TC_TYPES || sen.cj > SEN_CJ_MAX || sen.tunit > TU_K || sen.uva < SEN_UVA_MIN ||
         sen.uva > SEN_UVA_MAX || sen.alarm >= AL_MODES || sen.rtd > 1 || sen.ref > 5 || sen.ma0 > SEN_MA_MAX || sen.ma100 > SEN_MA_MAX || sen.m[SEN_NUM_MAX] || sen.b[SEN_NUM_MAX] || sen.su[4] || sen.hi[SEN_NUM_MAX] ||
-        sen.lo[SEN_NUM_MAX])
+        sen.lo[SEN_NUM_MAX] || sen.scope > 1)
         sen_defaults(&sen);
 }
 
@@ -344,7 +344,7 @@ int sen_set(const struct sen_set *s, int how)
             sen_loaded = 1;                       /* (a command that changes nothing is taken: the file is moot) */
         return 0;
     }
-    sen_gen += !sen_bytes(s, &sen, SEN_AT(alarm));    /* (the alarm and its limits come last: they are no new quantity) */
+    sen_gen += !sen_bytes(s, &sen, SEN_AT(alarm));    /* (the alarm, its limits and the scope switch come last: no new quantity) */
     sen = *s;
     if (how)
         sen_changed(how);
@@ -352,7 +352,7 @@ int sen_set(const struct sen_set *s, int how)
 }
 
 /* OFF | TC | CLAMP | SCALE | TYPE <K|J|T|E|N> | CJ <0..50> | UNIT <C|F|K> | MVA <0.1 .. 10000, 3 decimals at most> |
- * M <num> | B <num> | SU <unit, - for none> | ALARM <OFF|ABOVE|BELOW|OUTSIDE> | HI <num> | LO <num>, either case,
+ * M <num> | B <num> | SU <unit, - for none> | ALARM <OFF|ABOVE|BELOW|OUTSIDE> | HI <num> | LO <num> | SCOPE <OFF|ON>, either case,
  * blanks between the word and its value; nothing after it */
 int sen_command(const char *w)
 {

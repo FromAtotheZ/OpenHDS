@@ -468,6 +468,33 @@ __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(
  * renderer sets both flags on every pass - and clears the flag; the battery's also takes one
  * sample of the battery voltage for the average of 200 that the firmware works with). */
 #define fw_dmm_alive      FW_FN(0x0804048C, void (*)(void))
+
+/* --- the multimeter from scope mode (meter.c meter_scope_*, step 38; analysis/meter_on_scope_plan.md and
+ * analysis/device/dmm_and_generator.md 1.1 - 1.8). ------------------------------------------------------------------ */
+/* FUN_0801425C(n): n = 0..7 one of the eight relay / GPIO configurations (0 V, 1 mV, 2 A, 3 mA, 5 Ohm / Cont. /
+ * Diode, 6 Cap.), n = 8..14 the byte n - 8 to the chip (0 SELECT, 1 HOLD, 2 REL, 3 RANGE, 6 AUTO) */
+#define fw_dmm_cmd        FW_FN(0x0801425C, void (*)(int))
+/* FUN_0801509C: the main loop's multimeter step - every 100 ms (its own countdown) the parser FUN_08019784 takes the
+ * newest frame of the chip and the reading is formatted into FW_DMM_VALUE / FW_DMM_UNIT - only while FW_MODE == 2 */
+#define fw_dmm_step       FW_FN(0x0801509C, void (*)(void))
+/* FUN_08019EA4(1): the start the Mode key does on entering multimeter mode when the 5-minute timer is 0: the board's
+ * power on (FPGA 0xAA bit 0), 500 ms, the byte 0xEE, configuration 0 (DC V) */
+#define fw_dmm_start      FW_FN(0x08019EA4, void (*)(int))
+/* FUN_0801506C: 150 ms of buzzer clicks, after the stock soft key has chosen Ohm or Cap. */
+#define fw_dmm_click      FW_FN(0x0801506C, void (*)(void))
+/* GD32 usart_interrupt_enable / _disable (FUN_08043146 / FUN_0804312C) with (USART1, RBNE): how the stock mode
+ * switch starts and stops listening to the chip (on in multimeter mode only; every switch to the other modes and a
+ * start in them turn it off) */
+#define fw_usart_int_on   FW_FN(0x08043146, void (*)(uint32_t, uint32_t))
+#define fw_usart_int_off  FW_FN(0x0804312C, void (*)(uint32_t, uint32_t))
+#define FW_USART1         0x40004400u
+#define FW_USART_RBNE     0x305u                                /* CTL0 (0x0C) bit 5 */
+#define FW_USART1_CTL0    (*(volatile uint32_t *)0x4000440Cu)  /* bit 5 = 1: the receive interrupt is on */
+#define FW_DMM_POWER      (*(volatile uint8_t *)0x20001980)    /* the copy of FPGA 0xAA: bit 0 = the meter board is powered */
+/* The 5-minute timer of the meter (ms, counted down by the 1 ms tick; FUN_0804048C sets 300000): in the other modes
+ * the display task FUN_0801858C switches the board off when it is 0 (FUN_0803654C), and the Mode key starts the meter
+ * again (fw_dmm_start) when it finds it 0 */
+#define FW_DMM_TIMER      (*(volatile uint32_t *)0x200003A0)
 #define fw_icon_usb       FW_FN(0x08047194, void (*)(void *))
 #define fw_icon_bat       FW_FN(0x08044A8C, void (*)(void *))
 #define FW_ICON_USB_DRAW  (*(volatile uint8_t *)0x20002678)

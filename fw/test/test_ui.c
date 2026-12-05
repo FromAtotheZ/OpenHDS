@@ -1607,7 +1607,71 @@ static void icon_px(uint8_t *fb, int x, int y, unsigned c)
     uint8_t *b = fb + y * 160 + x / 2;
     *b = x & 1 ? (uint8_t)((*b & 0xF0) | c) : (uint8_t)((*b & 0x0F) | c << 4);
 }
-static void f_dmm_alive(void) { n_dmm_alive++; }
+/* The multimeter from scope mode (step 38): the receive interrupt, the board's power and the 5-minute timer; the stock
+ * start and step; the chip's commands, logged ("c0 b0 " = configuration 0, then the byte 0) and acted on as the chip
+ * does at once (the real chip says so in its next frame: the step after the stock wait). The stock step takes a frame
+ * the test has put up (ms_pend) as the parser does, and only in multimeter mode (n_step_bad counts calls in another). */
+static uint32_t f_usart_ctl0, f_dmm_timer;
+static uint8_t f_dmm_power;
+static unsigned n_dmm_start, n_dmm_step, n_step_bad, n_usart_on, n_usart_off, n_dmm_click;
+static char dmm_cmds[256];
+static char ms_pend_v[10], ms_pend_u[8];
+static int ms_pend;
+static void f_dmm_alive(void) { n_dmm_alive++; f_dmm_timer = 300000; }
+static void f_dmm_cmd(int n)
+{
+    size_t l = strlen(dmm_cmds);
+    if (l < sizeof dmm_cmds - 8)
+        snprintf(dmm_cmds + l, sizeof dmm_cmds - l, "%c%d ", n < 8 ? 'c' : 'b', n < 8 ? n : n - 8);
+    switch (n) {
+    case 0: case 1: dmm_func = 2; dmm_vsel = (uint8_t)(n == 0); dmm_rel = 0; break;
+    case 2: case 3: dmm_func = 7; dmm_asel = (uint8_t)(n == 2 ? 2 : 1); dmm_rel = 0; break;
+    case 5: dmm_func = 5; dmm_rel = 0; break;
+    case 6: dmm_func = 4; dmm_rel = 0; break;
+    case 8:                                              /* SELECT */
+        dmm_func = dmm_func == 2 ? 1 : dmm_func == 1 ? 2 : dmm_func == 7 ? 6 : dmm_func == 6 ? 7 : dmm_func == 5 ? 8 : dmm_func == 8 ? 3 : dmm_func == 3 ? 5 : dmm_func;
+        dmm_rel = 0;
+        break;
+    case 10: dmm_rel ^= 1; break;                        /* REL */
+    case 11: dmm_auto = 0; dmm_range = (uint8_t)((dmm_range + 1) % 5); break;   /* RANGE */
+    case 14: dmm_auto = 1; break;                        /* AUTO */
+    }
+}
+static void f_dmm_step(void)
+{
+    n_dmm_step++;
+    n_step_bad += f_mode != 2;
+    if (ms_pend) {
+        ms_pend = 0;
+        snprintf(dmm_value, sizeof dmm_value, "%s", ms_pend_v);
+        snprintf(dmm_unit, sizeof dmm_unit, "%s", ms_pend_u);
+        dmm_frame = 1;
+    }
+}
+static void f_dmm_start(int on)
+{
+    n_dmm_start++;
+    if (on == 1) {
+        f_dmm_power |= 1;
+        delay_total += 500;
+        strcat(dmm_cmds, "start ");
+        f_dmm_cmd(0);
+    }
+}
+static void f_dmm_click(void) { n_dmm_click++; }
+static void f_usart_on(uint32_t u, uint32_t i) { n_usart_on++; if (u == 0x40004400u && i == 0x305u) f_usart_ctl0 |= 0x20u; }
+static void f_usart_off(uint32_t u, uint32_t i) { n_usart_off++; if (u == 0x40004400u && i == 0x305u) f_usart_ctl0 &= ~0x20u; }
+#define fw_dmm_cmd         f_dmm_cmd
+#define fw_dmm_step        f_dmm_step
+#define fw_dmm_start       f_dmm_start
+#define fw_dmm_click       f_dmm_click
+#define fw_usart_int_on    f_usart_on
+#define fw_usart_int_off   f_usart_off
+#define FW_USART1          0x40004400u
+#define FW_USART_RBNE      0x305u
+#define FW_USART1_CTL0     (f_usart_ctl0)
+#define FW_DMM_POWER       (f_dmm_power)
+#define FW_DMM_TIMER       (f_dmm_timer)
 static void f_icon_usb(void *fb)
 {
     n_icon_usb++;
@@ -2417,6 +2481,14 @@ static int fits_side(const menu_def_t *d, unsigned row)  /* label and value side
     return *v == '<' || 7 * (strlen(d->label(row)) + strlen(v)) + 8 <= 162;
 }
 
+/* The Measure list without its first row "Multimeter" (step 38, section 41): section 25's rows of the stock menu, as
+ * they were numbered before it came */
+static const char *meas_stock_label(unsigned r) { return sm_def(SM_MEASURE)->label(r + 1); }
+static int meas_stock_value(unsigned r, char *o) { return sm_def(SM_MEASURE)->value(r + 1, o); }
+static void meas_stock_change(unsigned r, int d) { sm_def(SM_MEASURE)->change(r + 1, d); }
+static const menu_def_t MEAS_STOCK = {"MEASURE", M_ROWS - 1, meas_stock_label, meas_stock_value, meas_stock_change};
+#define MSR(r) ((r) + 1)                                 /* a stock row of section 25 as the list has it */
+
 /* ---- section 28: the multimeter screen (fw/meter.c) ---- */
 #define OHM "\xCE\xA9"
 #define STOCK_PX 14                                      /* what the stock renderer leaves in a frame: a colour the meter screen never uses */
@@ -2774,6 +2846,7 @@ static void section37(void);
 static void section38(void);
 static void section39(void);
 static void section40(void);
+static void section41(void);
 static int report_of(const char *path, int strips);
 
 /* test_ui                              every test
@@ -5630,7 +5703,7 @@ int main(int argc, char **argv)
      * sub-lists and Back, the actions that are left for the main loop, the notice in the title line
      * in place of the stock popups, a greyed row that says why */
     {
-        const menu_def_t *m = sm_def(SM_MEASURE), *sv = sm_def(SM_SAVE), *rf = sm_def(SM_REFS), *it;
+        const menu_def_t *m = &MEAS_STOCK, *sv = sm_def(SM_SAVE), *rf = sm_def(SM_REFS), *it;   /* (the stock rows: 1.., below Multimeter) */
         uint8_t keep_depth = f_depth_idx;
         int16_t keep_pos[2] = {ch_pos[0], ch_pos[1]};
         memset(&S, 0, sizeof S);
@@ -5654,7 +5727,7 @@ int main(int argc, char **argv)
               sm_shown(&S.menu), n_keys, last_key);
         CHECK(f_menu_cur == 2 && f_menu_visible == 0 && f_focus == 0xEE && !n_bar_frames && n_show == 1 && n_hide == 1,
               "Measure: menu %u visible %u focus %02X, %u frames with the stock bar, %u show %u hide", f_menu_cur, f_menu_visible, f_focus, n_bar_frames, n_show, n_hide);
-        CHECK(!strcmp(title_drawn(), "MEASURE") && drawn_is("1/8") && any_drawn("Cursor A") && !note_drawn()[0] && S.menu.sel == 0 && !f_popup_on,
+        CHECK(!strcmp(title_drawn(), "MEASURE") && drawn_is("1/9") && any_drawn("Cursor A") && !note_drawn()[0] && S.menu.sel == 0 && !f_popup_on,
               "Measure list not drawn: title '%s', notice '%s'", title_drawn(), note_drawn());
         S.menu.sel = 3;
         menu_pass(15, 30);                               /* the same key again closes it */
@@ -5914,6 +5987,7 @@ int main(int argc, char **argv)
          * the row it came from; the stock rule of at most 10 items in all is kept and shown */
         menus_reset();
         menu_pass(15, 30);
+        menu_pass(12, 30);                               /* (Multimeter, Measurements, then Items CH1) */
         menu_pass(12, 30);
         n_keys = 0;
         f_meas_src = 1;
@@ -5946,7 +6020,7 @@ int main(int argc, char **argv)
               (int)f_meas_items[0][11]);
         CALLS("item(11) status() ", "item 11 called '%s'", calls);
         menu_pass(8, 30);                                /* Back: the Measure list again, on the row it came from; not handed to the stock firmware */
-        CHECK(sm_shown(&S.menu) == SM_MEASURE && S.menu.sel == 1 && S.menu.top == 0 && n_keys == 0 && !strcmp(title_drawn(), "MEASURE") && drawn_is("2/8") &&
+        CHECK(sm_shown(&S.menu) == SM_MEASURE && S.menu.sel == MSR(1) && S.menu.top == 0 && n_keys == 0 && !strcmp(title_drawn(), "MEASURE") && drawn_is("3/9") &&
               !strcmp(lv(m, 1), "1 >"), "Back from the item list: list %d, sel %u, title '%s'", sm_shown(&S.menu), S.menu.sel, title_drawn());
         menu_pass(12, 30);
         menu_pass(14, 30);                               /* Items CH2 */
@@ -5958,7 +6032,7 @@ int main(int argc, char **argv)
         CHECK(f_meas_items[1][1] == 1 && f_meas_items[0][1] == 0, "Period of CH2: %d (CH1 %d)", (int)f_meas_items[1][1], (int)f_meas_items[0][1]);
         CALLS("item(1) status() ", "Period of CH2 called '%s'", calls);
         menu_pass(8, 30);
-        CHECK(sm_shown(&S.menu) == SM_MEASURE && S.menu.sel == 2 && !strcmp(lv(m, 2), "1 >"), "Back from Items CH2: list %d, sel %u", sm_shown(&S.menu), S.menu.sel);
+        CHECK(sm_shown(&S.menu) == SM_MEASURE && S.menu.sel == MSR(2) && !strcmp(lv(m, 2), "1 >"), "Back from Items CH2: list %d, sel %u", sm_shown(&S.menu), S.menu.sel);
         menu_pass(8, 30);                                /* and the second Back closes the Measure list */
         CHECK(!sm_shown(&S.menu) && !(S.menu.flags & (MENU_OPEN | SM_BITS)) && n_keys == 0, "second Back: list %d", sm_shown(&S.menu));
         memset(f_meas_items, 0, sizeof f_meas_items);    /* the limit: 10 on in all (stock: "Limit Reached") */
@@ -5977,6 +6051,7 @@ int main(int argc, char **argv)
         CHECK(f_meas_items[1][0] == 0 && !f_popup_on, "an 11th item: %d", (int)f_meas_items[1][0]);
         CALLS("", "an 11th item called '%s'", calls);
         menu_pass(15, 30);
+        menu_pass(12, 30);
         menu_pass(12, 30);
         menu_pass(12, 30);
         menu_pass(14, 30);
@@ -6666,13 +6741,14 @@ int main(int argc, char **argv)
         menu_pass(14, 30);
         CHECK(!strcmp(note_drawn(), "Not in XY mode") && ch_on[0] == 1, "Channel switch in XY mode: notice '%s'", note_drawn());
         menu_pass(15, 30);
+        S.menu.sel = MSR(0);
         menu_pass(14, 30);
         CHECK(!strcmp(note_drawn(), "Not in XY mode") && f_meas_panel_v == 0, "panel in XY mode: notice '%s'", note_drawn());
-        S.menu.sel = 3;
+        S.menu.sel = MSR(3);
         menu_pass(14, 30);
         CHECK(!strcmp(note_drawn(), "Not in XY mode"), "Cursor in XY mode: notice '%s'", note_drawn());
         f_xy = 0;
-        S.menu.sel = 5;
+        S.menu.sel = MSR(5);
         menu_pass(14, 30);                               /* a cursor row without a cursor: greyed, nothing to explain */
         CHECK(!note_drawn()[0], "Cursor A without a cursor: notice '%s'", note_drawn());
         CALLS("", "greyed rows called '%s'", calls);
@@ -6741,8 +6817,8 @@ int main(int argc, char **argv)
         CHECK(!f_popup_on && msg_is(0x19), "a popup without a list: stock %u", f_popup_on);
         msg_off();
         for (unsigned n = 1; n < 8; n++)                 /* every notice fits the title line of the side layout (7 px a character, 162 px) */
-            for (unsigned id = 1; id < 8; id++)
-                CHECK(strlen(note_text(id, n, 0)) >= 8 && 7 * strlen(note_text(id, n, 0)) <= 162, "notice %u of list %u: '%s'", n, id, note_text(id, n, 0));
+            for (unsigned id = 1; id <= SM_REFS; id++)   /* (MULTIMETER has five: meter.c) */
+                CHECK((id == SM_METER && n > 5) || (strlen(note_text(id, n, 0)) >= 8 && 7 * strlen(note_text(id, n, 0)) <= 162), "notice %u of list %u: '%s'", n, id, note_text(id, n, 0));
 
         /* 25i. the keys: F1..F4 do nothing in the two lists and do not wake the stock bars of
          * Measure and Save afterwards; the other keys close or switch as in the lists of step 2a */
@@ -6786,6 +6862,7 @@ int main(int argc, char **argv)
             menu_pass(key, 30);
             if (key == 15) {
                 menu_pass(12, 30);
+                menu_pass(12, 30);
                 menu_pass(14, 30);                       /* ... also for a sub-list */
             }
             for (int k = 0; k < 150; k++)
@@ -6808,7 +6885,7 @@ int main(int argc, char **argv)
         f_cur_row[0] = 190;
         f_cur_row[1] = 150;
         menu_pass(15, 30);
-        S.menu.sel = 5;
+        S.menu.sel = MSR(5);
         arrow_down(14, 50, 10);                          /* Cursor A, right held 0.5 s */
         CHECK(f_cur_row[0] == 189, "Cursor A held 0.5 s: %d", (int)f_cur_row[0]);
         arrow_down(14, 150, 10);                         /* ... 2 s */
@@ -6818,32 +6895,32 @@ int main(int argc, char **argv)
         calls[0] = 0;
         f_cur_row[0] = 190;
         f_cur_row[1] = 150;
-        S.menu.sel = 7;                                  /* both cursors: the same */
+        S.menu.sel = MSR(7);                                  /* both cursors: the same */
         arrow_down(14, 200, 10);
         arrow_up();
         CHECK(f_cur_row[0] < 170 && f_cur_row[1] < 130 && strstr(calls, "rows(-5) "), "both cursors held 2 s: %d %d, calls '%s'", (int)f_cur_row[0],
               (int)f_cur_row[1], calls);
-        S.menu.sel = 6;                                  /* cursor B too */
+        S.menu.sel = MSR(6);                                  /* cursor B too */
         f_cur_row[1] = 150;
         arrow_down(13, 200, 10);
         arrow_up();
         CHECK(f_cur_row[1] > 170, "Cursor B held 2 s: %d", (int)f_cur_row[1]);
         calls[0] = 0;
-        S.menu.sel = 3;                                  /* the type: once */
+        S.menu.sel = MSR(3);                                  /* the type: once */
         arrow_down(14, 200, 10);
         arrow_up();
         CHECK(f_cur_type == 1, "Cursor type held 2 s: %u", f_cur_type);
-        S.menu.sel = 4;                                  /* the active cursor: once */
+        S.menu.sel = MSR(4);                                  /* the active cursor: once */
         f_cur_sel = 0;
         arrow_down(14, 200, 10);
         arrow_up();
         CHECK(f_cur_sel == 1, "Active cursor held 2 s: %u", f_cur_sel);
-        S.menu.sel = 0;                                  /* the panel: once */
+        S.menu.sel = MSR(0);                                 /* the panel: once */
         calls[0] = 0;
         arrow_down(13, 200, 10);
         arrow_up();
         CALLS("panel(1) status() ", "panel held 2 s called '%s'", calls);
-        S.menu.sel = 1;                                  /* a sub-list: opened once, and its first row is not toggled by the same press */
+        S.menu.sel = MSR(1);                                 /* a sub-list: opened once, and its first row is not toggled by the same press */
         arrow_down(14, 200, 10);
         arrow_up();
         CHECK(sm_shown(&S.menu) == SM_ITEMS && f_meas_items[0][0] == 0, "Items CH1 held 2 s: list %d, item %d", sm_shown(&S.menu), (int)f_meas_items[0][0]);
@@ -6964,6 +7041,7 @@ int main(int argc, char **argv)
         menus_reset();
         menu_pass(15, 30);
         f_xy = 1;
+        S.menu.sel = MSR(0);                             /* (the second row: Multimeter is the first) */
         menu_pass(14, 30);                               /* the panel row in XY mode: greyed, selected, with its notice */
         for (int full = 0; full < 2; full++) {
             int x0 = full ? 8 : 140, dim = 0;
@@ -6977,8 +7055,8 @@ int main(int argc, char **argv)
                   fb_pixel(fb, x0, 100));
             CHECK(!strcmp(note_drawn(), "Not in XY mode") && fb_pixel(fb, x0 + 1, 30) == 5 && fb_pixel(fb, 312, 30) == 5, "Measure, layout %d: notice '%s', banner %d", full,
                   note_drawn(), fb_pixel(fb, x0 + 1, 30));
-            CHECK(dim && fb_pixel(fb, x0 + 4, 49) == 2 && fb_pixel(fb, x0 + 2, 49) == 8 && fb_pixel(fb, x0 + 4, 67) == 2, "Measure, layout %d: the greyed selected row: dim %d, fill %d, outline %d",
-                  full, dim, fb_pixel(fb, x0 + 4, 49), fb_pixel(fb, x0 + 2, 49));
+            CHECK(dim && fb_pixel(fb, x0 + 4, 67) == 2 && fb_pixel(fb, x0 + 2, 67) == 8 && fb_pixel(fb, x0 + 4, 85) == 2, "Measure, layout %d: the greyed selected row: dim %d, fill %d, outline %d",
+                  full, dim, fb_pixel(fb, x0 + 4, 67), fb_pixel(fb, x0 + 2, 67));
         }
         f_xy = 0;
         menu_pass(10, 30);
@@ -10796,6 +10874,7 @@ int main(int argc, char **argv)
     section38();
     section39();
     section40();
+    section41();
     CHECK(!n_skewed, "%u samples were read from one FIFO register alone (the skewed record)", n_skewed);
 
     printf(failures ?"%d FAILURES\n" : "all passed\n", failures);
@@ -13777,7 +13856,7 @@ static void section40(void)
         unsigned n, bad = 0, runs = 0;
         sen_defaults(&a);
         n = sen_text(&a, t, sizeof t);
-        CHECK(n == strlen(t) && !strcmp(t, "# OpenHDS meter settings\r\nsensor=off\r\ntc=K\r\ncj=25\r\nunit=C\r\nmva=10.000\r\nrtd=100\r\nref=600\r\nma0=4.000\r\nma100=20.000\r\nm=1\r\nb=0\r\nsunit=\r\nalarm=off\r\nhi=0\r\nlo=0\r\n"), "40.2a the defaults' file (%u): '%s'", n, t);
+        CHECK(n == strlen(t) && !strcmp(t, "# OpenHDS meter settings\r\nsensor=off\r\ntc=K\r\ncj=25\r\nunit=C\r\nmva=10.000\r\nrtd=100\r\nref=600\r\nma0=4.000\r\nma100=20.000\r\nm=1\r\nb=0\r\nsunit=\r\nalarm=off\r\nhi=0\r\nlo=0\r\nscope=off\r\n"), "40.2a the defaults' file (%u): '%s'", n, t);
         for (unsigned k = 0; k < SEN_KINDS; k++)
             for (unsigned ty = 0; ty < TC_TYPES; ty++)
                 for (unsigned u = 0; u < 3; u++)
@@ -13825,14 +13904,14 @@ static void section40(void)
         sen_defaults(&sen);
         sen.kind = SEN_TC;
         *sen_words(t) = 0;
-        CHECK(!strcmp(t, "kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0"), "40.2c the words: '%s'", t);
+        CHECK(!strcmp(t, "kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off"), "40.2c the words: '%s'", t);
         sen.kind = SEN_CLAMP;
         sen.uva = 66700;
         sen.tc = TC_N;
         sen.tunit = TU_K;
         sen.cj = 0;
         *sen_words(t) = 0;
-        CHECK(!strcmp(t, "kind=clamp type=N cj=0 tunit=K mva=66.700 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0"), "40.2c the words: '%s'", t);
+        CHECK(!strcmp(t, "kind=clamp type=N cj=0 tunit=K mva=66.700 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off"), "40.2c the words: '%s'", t);
         sen = keep;
     }
 
@@ -14164,7 +14243,8 @@ static void section40(void)
     }
 
     /* 40.8b the keys on the rows: Sensor round both ways (the selection stays on it), Type round, Cold junction
-     * +-1 within 0 .. 50, Unit round, Factor in decades 0.1 .. 1000 mV/A from any factor; each change starts the
+     * +-1 within 0 .. 50, Unit round, Factor in the steps 0.1, 1, 10, 100, 200, 300, 400, 500, 1000 mV/A from any
+     * factor; each change starts the
      * numbers again and is written 3 s later (sen_dirty 1), one at an end is none */
     {
         unsigned g;
@@ -14194,11 +14274,29 @@ static void section40(void)
         deckey(12);                                      /* the Factor */
         deckey(14);
         CHECK(sen.uva == 100000, "40.8b Factor right from 10: %u", (unsigned)sen.uva);
-        deckey(14);
-        deckey(14);
+        {
+            static const uint32_t up[] = {200000, 300000, 400000, 500000, 1000000};
+            for (unsigned k = 0; k < 5; k++) {
+                deckey(14);
+                CHECK(sen.uva == up[k], "40.8b ... right in steps of 100 mV/A from 100 to 500, then 1000: %u, want %u",
+                      (unsigned)sen.uva, (unsigned)up[k]);
+            }
+        }
         g = sen_gen;
         deckey(14);
         CHECK(sen.uva == 1000000 && sen_gen == g, "40.8b ... up to 1000 mV/A and no further: %u", (unsigned)sen.uva);
+        deckey(13);
+        CHECK(sen.uva == 500000, "40.8b left from 1000: %u", (unsigned)sen.uva);
+        deckey(13);
+        CHECK(sen.uva == 400000, "40.8b left from 500: %u", (unsigned)sen.uva);
+        sen.uva = 150000;                                /* (150 mV/A from the app: between two steps) */
+        deckey(13);
+        CHECK(sen.uva == 100000, "40.8b left from 150: %u", (unsigned)sen.uva);
+        deckey(13);
+        CHECK(sen.uva == 10000, "40.8b left from 100: %u", (unsigned)sen.uva);
+        sen.uva = 150000;
+        deckey(14);
+        CHECK(sen.uva == 200000, "40.8b right from 150: %u", (unsigned)sen.uva);
         sen.uva = 66700;
         deckey(13);
         CHECK(sen.uva == 10000, "40.8b left from 66.7: %u", (unsigned)sen.uva);
@@ -14363,7 +14461,7 @@ static void section40(void)
         CHECK(S.status == ST_NONE, "40.10a STOP: status %u", S.status);
         set("SEN OFF");
         decode_task(2);
-        CHECK(!strcmp(mq_arg("S"), "# sensor kind=off type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 fits=0 val=- vunit=- trip=0 file=ok\n# end\n"), "40.10b off: '%s'", mq_arg("S"));
+        CHECK(!strcmp(mq_arg("S"), "# sensor kind=off type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off fits=0 val=- vunit=- trip=0 file=ok\n# end\n"), "40.10b off: '%s'", mq_arg("S"));
         set("SEN TC");
         f_mode = 2;
         f_set_meter = 0;
@@ -14373,14 +14471,14 @@ static void section40(void)
         feed("4.136", " mV", 300);
         {
             char want[260];
-            snprintf(want, sizeof want, "# sensor kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 fits=1 val=%s vunit=C trip=0 file=ok\n# end\n", tc_text(TC_K, 4136, 25));
+            snprintf(want, sizeof want, "# sensor kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off fits=1 val=%s vunit=C trip=0 file=ok\n# end\n", tc_text(TC_K, 4136, 25));
             CHECK(!strcmp(mq_arg("S"), want), "40.10b TC: '%s'", mq_arg("S"));
         }
         set("SEN CLAMP");
         dmm_func = 1;
         settle("124.7", " mV");
         feed("124.7", " mV", 300);
-        CHECK(!strcmp(mq_arg("S"), "# sensor kind=clamp type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 fits=1 val=12.47 vunit=A trip=0 file=ok\n# end\n"), "40.10b clamp: '%s'", mq_arg("S"));
+        CHECK(!strcmp(mq_arg("S"), "# sensor kind=clamp type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off fits=1 val=12.47 vunit=A trip=0 file=ok\n# end\n"), "40.10b clamp: '%s'", mq_arg("S"));
         set("SEN MVA 66.7");
         CHECK(strstr(mq_arg("S"), " mva=66.700 ") && strstr(mq_arg("S"), " file=pending\n"), "40.10b a change not yet written: '%s'", mq_arg("S"));
         dmm_func = 2;
@@ -15670,3 +15768,334 @@ static void section40(void)
     sensor_to("");
     meter_reset();
 }
+
+/* ---- section 41: the multimeter's reading on the scope screen (step 38, fw/meter.c meter_scope_*) ---- */
+static void ms_reset(void)                               /* scope mode as after a start: the meter board off, not listened to */
+{
+    meter_reset();                                       /* (the meter's blocks and readings as a start leaves them) */
+    menus_reset();
+    f_mode = 0;
+    f_factory_menu = 0;
+    f_usart_ctl0 = f_dmm_timer = 0;
+    f_dmm_power = 0;
+    n_dmm_start = n_dmm_step = n_step_bad = n_usart_on = n_usart_off = n_dmm_click = n_dmm_alive = 0;
+    dmm_cmds[0] = 0;
+    ms_pend = 0;
+    delay_total = 0;
+    sensor_to("");
+}
+
+static int ms_at(const char *s, int y)                   /* x of the text s drawn at y by the last drawing, -1 = none */
+{
+    for (unsigned k = 0; k < MAXD && k < n_draws; k++)
+        if (drawn_y[k] == y && !strcmp(drawn[k], s))
+            return drawn_x[k];
+    return -1;
+}
+
+static int ms_col(const char *s)                         /* ... its colour */
+{
+    for (unsigned k = 0; k < MAXD && k < n_draws; k++)
+        if (!strcmp(drawn[k], s))
+            return drawn_col[k];
+    return -1;
+}
+
+static void ms_frame(const char *v, const char *u)       /* the chip's next frame: the stock step of the next pass takes it */
+{
+    snprintf(ms_pend_v, sizeof ms_pend_v, "%s", v);
+    snprintf(ms_pend_u, sizeof ms_pend_u, "%s", u);
+    ms_pend = 1;
+}
+
+static void section41(void)
+{
+    printf("section 41\n");
+    /* 41.1 the setting: scope=off|on in the file, after the alarm (no new quantity: the numbers go on), the words of
+     * `:DEC? S`, the command SCOPE ON|OFF; a value that is neither is the default */
+    {
+        static char t[512];
+        struct sen_set a, b;
+        uint8_t gen;
+        unsigned n;
+        sen_defaults(&a);
+        CHECK(a.scope == 0, "41.1 the default: scope %u", a.scope);
+        a.scope = 1;
+        n = sen_text(&a, t, sizeof t);
+        CHECK(n == strlen(t) && strstr(t, "\r\nlo=0\r\nscope=on\r\n") && !strcmp(t + n - 10, "scope=on\r\n"), "41.1 the file: '%s'", t);
+        memset(&b, 0x55, sizeof b);
+        CHECK(sen_parse(t, n, &b) && b.scope == 1, "41.1 the file read back: scope %u", b.scope);
+        CHECK(!sen_parse("scope=maybe\n", 12, &b) && b.scope == 0, "41.1 a bad value: scope %u", b.scope);
+        CHECK(sen_parse("SCOPE = ON\n", 11, &b) && b.scope == 1, "41.1 by hand: scope %u", b.scope);
+        sensor_to("");
+        gen = sen_gen;
+        CHECK(sen_command("SCOPE ON") && sen.scope == 1 && sen_gen == gen && sen_dirty == 2, "41.1 the command: scope %u, gen %u -> %u, dirty %u", sen.scope,
+              gen, sen_gen, sen_dirty);
+        *sen_words(t) = 0;
+        CHECK(strstr(t, " lo=0 scope=on") && !strcmp(t + strlen(t) - 9, " scope=on"), "41.1 the words: '%s'", t);
+        CHECK(!sen_command("SCOPE") && !sen_command("SCOPE 2") && sen.scope == 1, "41.1 near misses: scope %u", sen.scope);
+        CHECK(sen_command("scope off") && sen.scope == 0, "41.1 off again: scope %u", sen.scope);
+        sen.scope = 7;
+        sen_ready();
+        CHECK(sen.scope == 0 && sen.uva == SEN_UVA_DEF, "41.1 a value out of range: the defaults (scope %u)", sen.scope);
+    }
+
+    /* 41.2 the tick in scope mode. Off: nothing. On: listening, the stock start once (the timer was 0), the timer kept,
+     * the stock step on every pass with the mode byte 2 for its call only; a frame is one sample (the first two after a
+     * new function left out). A mode switch turned listening off: on again, no start; the 5 minutes over: the start
+     * again. Off: not listening any more. Multimeter mode and the factory state: nothing of this. */
+    {
+        static const char *const v[5] = {"12.000", "12.000", "12.310", "12.620", "12.470"};
+        unsigned n, m;
+        ms_reset();
+        sys_pass(30);
+        CHECK(!n_dmm_step && !n_dmm_start && !n_usart_on && !n_usart_off && !f_usart_ctl0 && f_mode == 0, "41.2a off: %u steps, %u starts, %u on %u off",
+              n_dmm_step, n_dmm_start, n_usart_on, n_usart_off);
+        sensor_to("SCOPE ON");
+        sys_pass(30);
+        CHECK(n_usart_on == 1 && (f_usart_ctl0 & 0x20) && n_dmm_start == 1 && (f_dmm_power & 1) && f_dmm_timer == 300000 && n_dmm_step == 1 && !n_step_bad &&
+              f_mode == 0 && !strcmp(dmm_cmds, "start c0 "), "41.2b on: %u on, ctl0 %X, %u starts, power %u, timer %u, %u steps (%u bad), mode %u, '%s'",
+              n_usart_on, (unsigned)f_usart_ctl0, n_dmm_start, f_dmm_power, (unsigned)f_dmm_timer, n_dmm_step, n_step_bad, f_mode, dmm_cmds);
+        for (int i = 0; i < 5; i++)
+            sys_pass(30);
+        CHECK(n_usart_on == 1 && n_dmm_start == 1 && n_dmm_step == 6 && !n_step_bad && f_mode == 0, "41.2c on: %u on, %u starts, %u steps (%u bad)", n_usart_on,
+              n_dmm_start, n_dmm_step, n_step_bad);
+        for (int i = 0; i < 5; i++) {
+            ms_frame(v[i], " V");
+            sys_pass(300);
+        }
+        CHECK(MM.n == 3 && MM.min == 12310000000ll && MM.max == 12620000000ll && MM.last == 12470000000ll && !dmm_frame && !strcmp(MM.val, "12.470"),
+              "41.2d readings: n %u, min %lld max %lld last %lld, frame %u, '%s'", MM.n, (long long)MM.min, (long long)MM.max, (long long)MM.last,
+              (unsigned)dmm_frame, MM.val);
+        f_usart_ctl0 = 0;                                /* the Mode key went round: the stock switch turned listening off */
+        sys_pass(30);
+        CHECK(n_usart_on == 2 && (f_usart_ctl0 & 0x20) && n_dmm_start == 1, "41.2e after a mode switch: %u on, %u starts", n_usart_on, n_dmm_start);
+        f_usart_ctl0 = 0;                                /* ... and back after more than 5 min: the display task switched the board off */
+        f_dmm_timer = 0;
+        f_dmm_power = 0;
+        sys_pass(30);
+        CHECK(n_usart_on == 3 && n_dmm_start == 2 && (f_dmm_power & 1) && MM.n == 3, "41.2f the 5 minutes over: %u on, %u starts, power %u, n %u", n_usart_on,
+              n_dmm_start, f_dmm_power, MM.n);
+        sen_command("SCOPE OFF");
+        n = n_dmm_step;
+        sys_pass(30);
+        sys_pass(30);
+        CHECK(n_usart_off == 1 && !(f_usart_ctl0 & 0x20) && n_dmm_step == n && f_mode == 0, "41.2g off: %u off, ctl0 %X, %u steps", n_usart_off,
+              (unsigned)f_usart_ctl0, n_dmm_step - n);
+        sen_command("SCOPE ON");
+        f_factory_menu = 1;
+        sys_pass(30);
+        CHECK(n_dmm_step == n && !(f_usart_ctl0 & 0x20), "41.2h the factory state: %u steps, ctl0 %X", n_dmm_step - n, (unsigned)f_usart_ctl0);
+        f_factory_menu = 0;
+        f_mode = 2;                                      /* multimeter mode: the stock main loop's own step, the stock switch's listening */
+        f_menu_cur = 7;
+        f_usart_ctl0 = 0x20;
+        m = n_usart_off;
+        sys_pass(30);
+        CHECK(n_dmm_step == n && n_usart_off == m && (f_usart_ctl0 & 0x20) && f_mode == 2, "41.2i multimeter mode: %u steps, %u off", n_dmm_step - n,
+              n_usart_off - m);
+    }
+
+    /* 41.3 the Measure list's first row "Multimeter" opens the MULTIMETER list; Back returns to it. Its rows: Show on
+     * screen, then the meter's own (greyed while Show is off), then the METER list's sensor and alarm rows and Reset
+     * statistics. Function steps through the eight functions in both directions with the stock soft keys' commands
+     * (a configuration, SELECT; the click after Ohm and Cap.; the stock wait after it, the step on the pass's tick); Input, Range, Hold,
+     * Relative as the stock keys of multimeter mode */
+    {
+        static const char *const lab[9] = {"Show on screen", "Function", "Input", "Range", "Hold", "Relative", "Sensor", "Limit alarm", "Reset statistics"};
+        static const struct { int key; const char *cmds, *after; } fn[16] = {
+            {14, "b0 ", "AC V"}, {14, "c2 ", "DC A"}, {14, "b0 ", "AC A"}, {14, "c5 ", "Ohm"}, {14, "b0 ", "Cont."}, {14, "b0 ", "Diode"},
+            {14, "c6 ", "Cap."}, {14, "c0 ", "DC V"}, {13, "c6 ", "Cap."}, {13, "c5 b0 b0 ", "Diode"}, {13, "b0 b0 ", "Cont."}, {13, "b0 b0 ", "Ohm"},
+            {13, "c2 b0 ", "AC A"}, {13, "b0 ", "DC A"}, {13, "c0 b0 ", "AC V"}, {13, "b0 ", "DC V"}};
+        const menu_def_t *m = sm_def(SM_MEASURE), *f;
+        unsigned clicks = 0, steps;
+        ms_reset();
+        menu_pass(15, 30);
+        CHECK(sm_shown(&S.menu) == SM_MEASURE && S.menu.sel == 0 && !strcmp(m->label(0), "Multimeter") && !strcmp(lv(m, 0), "Off >") && m->nrows == 9 &&
+              drawn_is("1/9"), "41.3a the Measure list: %d, sel %u, '%s' '%s', %u rows", sm_shown(&S.menu), S.menu.sel, m->label(0), lv(m, 0), m->nrows);
+        menu_pass(14, 30);
+        f = sm_def(SM_METER);
+        CHECK(sm_shown(&S.menu) == SM_METER && S.menu.sel == 0 && !strcmp(title_drawn(), "MULTIMETER") && f->nrows == 9 && drawn_is("1/9"),
+              "41.3b right on it: list %d, sel %u, title '%s', %u rows", sm_shown(&S.menu), S.menu.sel, title_drawn(), f->nrows);
+        for (unsigned r = 0; r < 9; r++)
+            CHECK(!strcmp(f->label(r), lab[r]), "41.3b row %u is '%s'", r, f->label(r));
+        CHECK(!strcmp(lv(f, 0), "<off>") && !strcmp(lv(f, 1), "~-") && !strcmp(lv(f, 3), "~-") && !strcmp(lv(f, 4), "~<off>") && !strcmp(lv(f, 6), "Off") &&
+              !strcmp(lv(f, 8), ">"), "41.3c off: %s | %s | %s | %s | %s | %s", lv(f, 0), lv(f, 1), lv(f, 3), lv(f, 4), lv(f, 6), lv(f, 8));
+        S.menu.sel = 1;
+        menu_pass(14, 30);
+        CHECK(!dmm_cmds[0] && !strcmp(note_drawn(), "Show on screen is off"), "41.3c Function while off: '%s', notice '%s'", dmm_cmds, note_drawn());
+        S.menu.sel = 0;
+        menu_pass(14, 30);
+        menu_pass(0, 30);
+        CHECK(sen.scope == 1 && sen_dirty == 1 && !strcmp(lv(f, 0), "<on>") && n_dmm_start == 1 && !strcmp(lv(f, 1), "DC V") && !strcmp(lv(f, 2), "V") &&
+              !strcmp(lv(f, 3), "Auto 20V") && !strcmp(lv(f, 4), "<off>") && !strcmp(lv(f, 5), "<off>"), "41.3d on: %u, dirty %u, start %u: %s | %s | %s | %s | %s",
+              sen.scope, sen_dirty, n_dmm_start, lv(f, 1), lv(f, 2), lv(f, 3), lv(f, 4), lv(f, 5));
+        S.menu.sel = 1;
+        for (unsigned i = 0; i < 16; i++) {
+            dmm_cmds[0] = 0;
+            delay_total = 0;
+            steps = n_dmm_step;
+            n_dmm_click = 0;
+            menu_pass(fn[i].key, 30);
+            clicks += n_dmm_click;
+            CHECK(!strcmp(dmm_cmds, fn[i].cmds) && !strcmp(lv(f, 1), fn[i].after) && delay_total >= 500 && n_dmm_step - steps == 1 && !n_step_bad && f_mode == 0,
+                  "41.3e Function %u (%s): '%s' -> %s, %u ms, %u steps", i, fn[i].key == 14 ? "right" : "left", dmm_cmds, lv(f, 1), delay_total, n_dmm_step - steps);
+        }
+        CHECK(clicks == 4, "41.3e the clicks after Ohm and Cap. (from another group): %u", clicks);
+        S.menu.sel = 2;                                  /* Input */
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!strcmp(dmm_cmds, "c1 ") && !strcmp(lv(f, 2), "mV") && !strcmp(lv(f, 1), "DC V") && !strcmp(lv(f, 3), "~200mV"), "41.3f Input in DC V: '%s' %s %s %s",
+              dmm_cmds, lv(f, 2), lv(f, 1), lv(f, 3));
+        dmm_cmds[0] = 0;
+        menu_pass(13, 30);
+        CHECK(!strcmp(dmm_cmds, "c0 ") && !strcmp(lv(f, 2), "V"), "41.3f and back: '%s' %s", dmm_cmds, lv(f, 2));
+        dmm_func = 1;
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!strcmp(dmm_cmds, "c1 b0 ") && !strcmp(lv(f, 2), "mV") && !strcmp(lv(f, 1), "AC V"), "41.3f Input in AC V: '%s' %s %s", dmm_cmds, lv(f, 2), lv(f, 1));
+        dmm_func = 7;
+        dmm_range = 0;                                   /* (the parser reports 200mA in mA) */
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!strcmp(dmm_cmds, "c3 ") && !strcmp(lv(f, 2), "mA") && !strcmp(lv(f, 3), "~200mA"), "41.3f Input in DC A: '%s' %s %s", dmm_cmds, lv(f, 2), lv(f, 3));
+        dmm_func = 3;
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!dmm_cmds[0] && !strcmp(lv(f, 2), "~-") && !strcmp(lv(f, 3), "~-") && !strcmp(note_drawn(), "Only in V and A"), "41.3f Input in Diode: '%s' %s %s '%s'",
+              dmm_cmds, lv(f, 2), lv(f, 3), note_drawn());
+        dmm_func = 2;                                    /* Range: right = the next range (manual), left = Auto */
+        dmm_vsel = 1;
+        dmm_auto = 1;
+        dmm_range = 2;
+        S.menu.sel = 3;
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!strcmp(dmm_cmds, "b3 ") && !strcmp(lv(f, 3), "200V"), "41.3g Range right: '%s' %s", dmm_cmds, lv(f, 3));
+        dmm_cmds[0] = 0;
+        menu_pass(13, 30);
+        CHECK(!strcmp(dmm_cmds, "b6 ") && !strcmp(lv(f, 3), "Auto 200V"), "41.3g Range left: '%s' %s", dmm_cmds, lv(f, 3));
+        dmm_func = 5;
+        dmm_range = 3;
+        CHECK(!strcmp(lv(f, 3), "Auto 200k Ohm"), "41.3g Range in Ohm: %s", lv(f, 3));
+        dmm_func = 2;
+        S.menu.sel = 5;                                  /* Relative, then Hold: Relative is not during Hold, nor in AC */
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!strcmp(dmm_cmds, "b2 ") && !strcmp(lv(f, 5), "<on>"), "41.3h Relative: '%s' %s", dmm_cmds, lv(f, 5));
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!strcmp(dmm_cmds, "b2 ") && !strcmp(lv(f, 5), "<off>"), "41.3h Relative off: '%s' %s", dmm_cmds, lv(f, 5));
+        S.menu.sel = 4;
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!strcmp(dmm_cmds, "b1 ") && dmm_hold == 1 && !strcmp(lv(f, 4), "<on>") && !strcmp(lv(f, 5), "~<off>"), "41.3h Hold: '%s' %u %s %s", dmm_cmds,
+              dmm_hold, lv(f, 4), lv(f, 5));
+        S.menu.sel = 5;
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!dmm_cmds[0] && !strcmp(note_drawn(), "Not during Hold"), "41.3h Relative during Hold: '%s' '%s'", dmm_cmds, note_drawn());
+        S.menu.sel = 4;
+        menu_pass(14, 30);
+        CHECK(dmm_hold == 0 && !strcmp(lv(f, 4), "<off>"), "41.3h Hold off: %u", dmm_hold);
+        dmm_func = 1;
+        S.menu.sel = 5;
+        dmm_cmds[0] = 0;
+        menu_pass(14, 30);
+        CHECK(!dmm_cmds[0] && !strcmp(lv(f, 5), "~<off>") && !strcmp(note_drawn(), "Not in AC"), "41.3h Relative in AC: '%s' %s '%s'", dmm_cmds, lv(f, 5),
+              note_drawn());
+        dmm_func = 2;
+        S.menu.sel = 6;                                  /* the METER list's rows: a thermocouple adds its three */
+        menu_pass(14, 30);
+        CHECK(sen.kind == SEN_TC && f->nrows == 12 && !strcmp(f->label(7), "  Type") && !strcmp(f->label(10), "Limit alarm") &&
+              !strcmp(f->label(11), "Reset statistics") && !strcmp(lv(f, 7), "K"), "41.3i Sensor: kind %u, %u rows, '%s' '%s' '%s' %s", sen.kind, f->nrows,
+              f->label(7), f->label(10), f->label(11), lv(f, 7));
+        menu_pass(13, 30);
+        CHECK(sen.kind == SEN_OFF && f->nrows == 9, "41.3i Sensor off: %u, %u rows", sen.kind, f->nrows);
+        MM.n = 5;
+        S.menu.sel = 8;
+        menu_pass(14, 30);
+        CHECK(MM.n == 0, "41.3i Reset statistics: n %u", MM.n);
+        menu_pass(8, 30);
+        CHECK(sm_shown(&S.menu) == SM_MEASURE && S.menu.sel == 0 && !strcmp(lv(m, 0), "On >") && !strcmp(title_drawn(), "MEASURE"), "41.3j Back: list %d, sel %u, %s",
+              sm_shown(&S.menu), S.menu.sel, lv(m, 0));
+        menu_pass(8, 30);
+        CHECK(!sm_shown(&S.menu), "41.3j Back again: list %d", sm_shown(&S.menu));
+    }
+
+    /* 41.4 the line on the plot's bottom edge: the function, the reading and its unit, MIN and MAX. Above a decoder's
+     * line when there is one; the stock messages go above it (draw_ours' result). The reading red while the alarm is
+     * tripped; HOLD; a clamp's current and its factor. A side list open: the function and the reading left of it; Menu
+     * style = Full: none. Off: none */
+    {
+        static const char *const v[5] = {"12.000", "12.000", "12.310", "12.620", "12.470"};
+        uint8_t *fb = FW_FB;
+        int y;
+        ms_reset();
+        sensor_to("SCOPE ON");
+        sys_pass(30);
+        for (int i = 0; i < 5; i++) {
+            ms_frame(v[i], " V");
+            sys_pass(300);
+        }
+        n_draws = 0;
+        y = draw_ours(fb);
+        CHECK(y == Y_LAST - DY && ms_at("DC V", Y_LAST) == 8 && ms_col("DC V") == 6 && ms_at("12.470", Y_LAST) > 40 && ms_col("12.470") == 1 &&
+              ms_at("V", Y_LAST) > ms_at("12.470", Y_LAST) && ms_at("MIN", Y_LAST) > ms_at("V", Y_LAST) && ms_at("12.310", Y_LAST) > ms_at("MIN", Y_LAST) &&
+              ms_at("MAX", Y_LAST) > ms_at("12.310", Y_LAST) && ms_at("12.620", Y_LAST) > ms_at("MAX", Y_LAST) && ms_at("12.620", Y_LAST) + 42 <= 316,
+              "41.4a the line: y %d; DC V at %d (colour %d), 12.470 at %d, V %d, MIN %d %d, MAX %d %d", y, ms_at("DC V", Y_LAST), ms_col("DC V"),
+              ms_at("12.470", Y_LAST), ms_at("V", Y_LAST), ms_at("MIN", Y_LAST), ms_at("12.310", Y_LAST), ms_at("MAX", Y_LAST), ms_at("12.620", Y_LAST));
+        S.place = PLACE_BOTTOM;                          /* a decoder's line (a status) at the edge: the reading above it */
+        S.status = ST_NO_LEVELS;
+        n_draws = 0;
+        y = draw_ours(fb);
+        CHECK(y == Y_LAST - 2 * DY && ms_at("No signal levels found", Y_LAST) == 8 && ms_at("DC V", Y_LAST - DY) == 8, "41.4b with a decoder's line: y %d, %d %d", y,
+              ms_at("No signal levels found", Y_LAST), ms_at("DC V", Y_LAST - DY));
+        S.status = ST_NONE;
+        sen_command("ALARM ABOVE");                      /* the alarm: the reading red */
+        sen_command("HI 12");
+        ms_frame("12.470", " V");
+        sys_pass(300);
+        dmm_hold = 1;
+        n_draws = 0;
+        draw_ours(fb);
+        CHECK(MM.alarm == 1 && ms_col("12.470") == 9 && ms_at("HOLD", Y_LAST) > ms_at("V", Y_LAST), "41.4c alarm %u: colour %d; HOLD at %d", MM.alarm, ms_col("12.470"),
+              ms_at("HOLD", Y_LAST));
+        dmm_hold = 0;
+        sen_command("ALARM OFF");
+        sen_command("CLAMP");                            /* a clamp at 10 mV/A on mV: its current, and its factor */
+        dmm_vsel = 0;
+        for (int i = 0; i < 3; i++) {
+            ms_frame("32.14", " mV");
+            sys_pass(300);
+        }
+        n_draws = 0;
+        draw_ours(fb);
+        CHECK(ms_at("DC mV", Y_LAST) == 8 && ms_at("3.214", Y_LAST) > 8 && ms_at("A", Y_LAST) > ms_at("3.214", Y_LAST) && ms_at("clamp 10 mV/A", Y_LAST) > ms_at("A", Y_LAST),
+              "41.4d a clamp: %d %d %d %d", ms_at("DC mV", Y_LAST), ms_at("3.214", Y_LAST), ms_at("A", Y_LAST), ms_at("clamp 10 mV/A", Y_LAST));
+        sen_command("OFF");
+        dmm_vsel = 1;
+        for (int i = 0; i < 3; i++) {
+            ms_frame("12.470", " V");
+            sys_pass(300);
+        }
+        menu_pass(15, 30);                               /* the Measure list (side): the function and the reading, left of it */
+        n_draws = 0;
+        y = draw_ours(fb);
+        CHECK(y == Y_LAST && ms_at("DC V", Y_LAST) == 8 && ms_at("V", Y_LAST) > 8 && ms_at("V", Y_LAST) + 7 <= 136 && ms_at("MIN", Y_LAST) < 0 &&
+              !strcmp(title_drawn(), "MEASURE"), "41.4e a side list: y %d, DC V %d, V %d, MIN %d", y, ms_at("DC V", Y_LAST), ms_at("V", Y_LAST), ms_at("MIN", Y_LAST));
+        f_set_style = 1;
+        n_draws = 0;
+        draw_ours(fb);
+        CHECK(ms_at("DC V", Y_LAST) < 0, "41.4f Menu style Full: DC V at %d", ms_at("DC V", Y_LAST));
+        f_set_style = 0;
+        menu_pass(8, 30);
+        sen_command("SCOPE OFF");
+        n_draws = 0;
+        y = draw_ours(fb);
+        CHECK(y == Y_LAST && ms_at("DC V", Y_LAST) < 0, "41.4g off: y %d, DC V at %d", y, ms_at("DC V", Y_LAST));
+    }
+    sensor_to("");
+    meter_reset();
+}
+

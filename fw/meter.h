@@ -3,6 +3,7 @@
 #define METER_H
 
 #include <stdint.h>
+#include "menu.h"
 
 /* Multimeter mode with "Meter screen" = New: the screen and the statistics of meter.c are in use.
  * 0 with Meter screen = Stock (FW_SET_METER == 1), in the other modes, in the stock factory state
@@ -43,6 +44,19 @@ void meter_keys_poll(void);
 void meter_sensor_migrate(void);
 /* " fits=1 val=125.3 vunit=C": the sensor's live words for `:DECode? S`; returns the end */
 char *meter_sensor_words(char *p);
+/* The reading on the scope screen (step 38): "Show on screen" is on and the scope is in scope mode (not the factory
+ * state). meter_scope_tick, every pass while not meter_on(): the chip listened to and its frames taken as in
+ * multimeter mode, or listening stopped when it is off. */
+int  meter_scope_on(void);
+void meter_scope_tick(void);
+/* The MULTIMETER list of scope mode (scope_lists.c SM_METER: the Measure list's first row opens it), the text of its
+ * notices (a greyed row's reason), and whether "Show on screen" is on (the Measure row's value) */
+const menu_def_t *meter_scope_menu(void);
+const char *meter_scope_note(unsigned note);
+int  meter_scope_show(void);
+/* decode_ui.c draw_ours, scope mode: the reading as one line at y (the plot's bottom edge, or above the decoder's line);
+ * narrow = a side list is open right of x 140: the function and the reading only. 1 = drawn (meter_scope_on()). */
+int  meter_scope_draw(uint8_t *fb, int y, int narrow);
 /* decode_ui.c: a System list of ours stands over the meter screen (scope_lists.c sm_dmm_list) */
 int  ui_dmm_list(void);
 

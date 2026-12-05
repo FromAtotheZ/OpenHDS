@@ -37,6 +37,7 @@ struct sen_set {
     uint8_t  ref;                                 /* dB: 0 dBm 600 Ohm, 1 50, 2 75, 3 8, 4 4 Ohm, 5 dBV */
     uint8_t  alarm;                               /* AL_* */
     char     hi[SEN_NUM_MAX + 1], lo[SEN_NUM_MAX + 1];  /* the limits, in the base unit of what is shown */
+    uint8_t  scope;                               /* 1 = the reading on the scope screen in scope mode (meter.c meter_scope_*) */
 };
 
 #define SEN_CJ_DEF  25u

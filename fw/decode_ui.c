@@ -1270,8 +1270,10 @@ void decode_task(int arg)
     meter_count();                                /* the multimeter, either screen: one more reading of the chip? (`:DECode? M`) */
     if (meter_on())                               /* the meter screen: statistics, its keys, the rows of the log; called from here, */
         meter_tick();                             /* with 8 bytes of ours under it (not under hunt_tick's frame) */
-    else
+    else {
         meter_away();                             /* (the meter screen's next frame is a whole one again) */
+        meter_scope_tick();                       /* the multimeter's reading on the scope screen, if it is on (step 38) */
+    }
     hunt_tick();
 }
 
@@ -2031,7 +2033,7 @@ static int res_key(int key)                       /* a key while the list is ope
  * or above our block. */
 FAR static int draw_ours(void *fb)
 {
-    int y = Y_LAST;
+    int y = Y_LAST, side = 0;
     /* (res_open is not touched here: it is in RAM2, which nothing of ours may read or write while the
      * scope idles - tools/scpi_proof.py counts on that. The two keys that open a list put it right.) */
     /* S survives warm resets; never trust it further than the bounds draw_overlay relies on */
@@ -2042,19 +2044,27 @@ FAR static int draw_ours(void *fb)
             sm_draw(&S.menu, fb);
     } else if (sm_shown(&S.menu)) {               /* the list of a stock menu (its rows read the firmware's own settings) */
         sm_draw(&S.menu, fb);
+        side = sm_shown(&S.menu) == SM_SERVICE ? 2 : 1;   /* (Service: always the full width) */
     } else if (bar_shown() && list_open() && S.proto < M_END && S.ch < SRC_COUNT) {
-        if (L.open)
+        side = 1;
+        if (L.open) {
             plog_draw(fb);
-        else if (res_open)
+            side = 2;                             /* (the packet log: the full width) */
+        } else if (res_open) {
             res_draw(fb);
-        else
+        } else {
             sm_draw_menu(&S.menu, &DECODE_MENU, fb);
+        }
     } else if (S.place < PLACE_OFF && S.view < VIEW_COUNT && S.filter < F_COUNT && S.proto < M_END && FW_MODE == 0 &&
                result_check() && S.status != ST_NONE && S.status <= ST_LAST &&
                (lane_view() || (unsigned)S.page * PER_PAGE < ev_room(&S.dec))) {
         /* (result_check first: it may turn the status into "decode again") */
         y = lane_view() && S.status == ST_OK ? draw_lane(fb) : draw_overlay(fb);
     }
+    /* The multimeter's reading (step 38, meter.c): a line at the edge, above the decoder's; a stock message goes above
+     * it. With a side list open the function and the reading left of the list; under a list of the full width none. */
+    if (FW_MODE == 0 && (!side || (side == 1 && FW_SET_STYLE != 1)) && meter_scope_draw(fb, y, side) && !side)
+        y -= DY;
     return y;
 }
 

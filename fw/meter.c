@@ -688,6 +688,7 @@ enum { MR_RESET, MR_SENSOR, MR_ALARM, MR_LOG, MR_IV, MR_SPAN, MR_SCREEN, MR_K_RA
        MR_TC_TYPE = MR_ROWS, MR_TC_CJ, MR_TC_UNIT, MR_CL_FACTOR, MR_SC_M, MR_SC_B, MR_SC_UNIT, MR_HI, MR_SET_HI, MR_LO, MR_SET_LO,
        MR_RTD_TYPE, MR_DB_REF, MR_LOOP_0, MR_LOOP_100, MR_IDS };
 static const menu_def_t *mm_menu(void);
+static unsigned mm_rows(int alarm);
 static char *mm_unit_text(char *p, int pfx, unsigned base);
 
 /* Before every use. The two words say whether the block is ours: if not - first use, the scope has
@@ -713,7 +714,8 @@ static void mm_ready(void)
     }
     if (!mt_ok())                                 /* (first use, or back from being a drive: the trend starts again) */
         mm_trend_clear();
-    if ((MM.menu.flags & ~MENU_OPEN) || MM.menu.sel >= mm_menu()->nrows || MM.menu.top > MM.menu.sel || MM.menu.sel - MM.menu.top >= MENU_VISIBLE_ROWS) {
+    if ((MM.menu.flags & ~MENU_OPEN) || MM.menu.sel >= MR_ROWS + mm_rows(0) + mm_rows(1) || MM.menu.top > MM.menu.sel ||   /* (not mm_menu: */
+        MM.menu.sel - MM.menu.top >= MENU_VISIBLE_ROWS) {     /* its def is the MULTIMETER list's in scope mode) */
         MM.menu.flags = 0;
         MM.menu.sel = MM.menu.top = 0;
     }
@@ -1135,19 +1137,22 @@ static int mm_row_value(unsigned row, char *out)
     return MV_TEXT;
 }
 
-/* The clamp's factor on the scope: the decades 0.1 .. 1000 mV/A; right = the next above the factor (which the
- * app may have set to anything), left = the next below */
+/* The clamp's factor on the scope: 0.1, 1, 10, then 100 .. 500 in steps of 100, then 1000 mV/A (in uV/A); right =
+ * the next above the factor (which the app may have set to anything), left = the next below; none = the factor */
 static uint32_t mm_factor_step(uint32_t uva, int dir)
 {
-    uint32_t d = dir > 0 ? 100u : 1000000u;
+    static const uint32_t st[] = {100u, 1000u, 10000u, 100000u, 200000u, 300000u, 400000u, 500000u, 1000000u};
+    unsigned i;
     if (dir > 0) {
-        while (d <= uva && d < 1000000u)
-            d *= 10u;
-        return d > uva ? d : uva;
+        for (i = 0; i < sizeof st / sizeof st[0]; i++)
+            if (st[i] > uva)
+                return st[i];
+        return uva;
     }
-    while (d >= uva && d > 100u)
-        d /= 10u;
-    return d < uva ? d : uva;
+    for (i = sizeof st / sizeof st[0]; i--;)
+        if (st[i] < uva)
+            return st[i];
+    return uva;
 }
 
 /* "= reading": the last valid reading as a limit, in the base unit of what is shown (nF for a capacitance) with the
@@ -1346,36 +1351,12 @@ void meter_count(void)
     }
 }
 
-void meter_tick(void)
+/* What both modes do with the meter on every pass (meter_tick; meter_scope_tick, the reading on the scope screen):
+ * the trend's clock, a frame of the chip as one sample, the alarm, the reading as the screen shows it. */
+static __attribute__((noinline)) void mm_follow(uint32_t now, uint32_t prev, int away)
 {
-    uint32_t now = FW_MS, per, gone, prev;
-    int away;
+    uint32_t per, gone;
     unsigned span = mm_span();
-    mm_ready();
-    if (now < MM.tick_ms) {                       /* the tick went backwards: the scope has restarted, and the block is of the run before */
-        MM.magic = 0;
-        mm_ready();
-    }
-    away = MM.left || now - MM.tick_ms > MM_AWAY_MS;
-    MM.left = 0;
-    if (away || FW_MENU_CUR != 7) {
-        if (now - MM.tick_ms > MM_AWAY_MS || !mm_cur())     /* (leaving cleared it already: meter_away) */
-            MM.flags &= (uint8_t)~MM_F_SHOWN;     /* (and the next frame starts from the stock renderer's picture) */
-        /* Not called for a while (another mode, the drive, the factory state), or the System menu is
-         * up (the stock one, or a list of ours over this screen): no list of this file; and what the
-         * key scan did meanwhile is not looked at afterwards. */
-        MM.menu.flags = 0;
-        MM.flags &= (uint8_t)~MM_F_OPENER;
-        MM.latch = FW_KEY_LATCH;
-        MM.latch_ms = now;
-    }
-    prev = MM.tick_ms;
-    MM.tick_ms = now;
-    if (!ui_dmm_list())                           /* (under a System list of ours the arrows are its own, paced once) */
-        mm_keys(now);
-    if (FW_SET_METER == 1)                        /* (the list's last row has just chosen the stock screen) */
-        return;
-
     /* the trend moves on with the time, whether readings come or not, except during hold. A column
      * that got no reading while readings keep coming holds the one before it: at 1 min a column is
      * 250 ms and the chip sends a reading about every 300 ms. A pause of the chip stays a gap. */
@@ -1414,7 +1395,258 @@ void meter_tick(void)
         for (unsigned i = 0; i < sizeof MM.unit - 1; i++)
             MM.unit[i] = FW_DMM_UNIT[i];
     }
+}
+
+void meter_tick(void)
+{
+    uint32_t now = FW_MS, prev;
+    int away;
+    mm_ready();
+    if (now < MM.tick_ms) {                       /* the tick went backwards: the scope has restarted, and the block is of the run before */
+        MM.magic = 0;
+        mm_ready();
+    }
+    away = MM.left || now - MM.tick_ms > MM_AWAY_MS;
+    MM.left = 0;
+    if (away || FW_MENU_CUR != 7) {
+        if (now - MM.tick_ms > MM_AWAY_MS || !mm_cur())     /* (leaving cleared it already: meter_away) */
+            MM.flags &= (uint8_t)~MM_F_SHOWN;     /* (and the next frame starts from the stock renderer's picture) */
+        /* Not called for a while (another mode, the drive, the factory state), or the System menu is
+         * up (the stock one, or a list of ours over this screen): no list of this file; and what the
+         * key scan did meanwhile is not looked at afterwards. */
+        MM.menu.flags = 0;
+        MM.flags &= (uint8_t)~MM_F_OPENER;
+        MM.latch = FW_KEY_LATCH;
+        MM.latch_ms = now;
+    }
+    prev = MM.tick_ms;
+    MM.tick_ms = now;
+    if (!ui_dmm_list())                           /* (under a System list of ours the arrows are its own, paced once) */
+        mm_keys(now);
+    if (FW_SET_METER == 1)                        /* (the list's last row has just chosen the stock screen) */
+        return;
+    mm_follow(now, prev, away);
     mm_log_clock(now);
+}
+
+/* ---- the reading on the scope screen (step 38; analysis/meter_on_scope_plan.md) -------------------------------------
+ * "Show on screen" (sen.scope, 1:/METER.TXT) in scope mode. The stock firmware listens to the chip in multimeter mode
+ * only, and runs its step (parser and formatter, fw_dmm_step) only there. Here, on every pass while it is on:
+ *   - listening: the receive interrupt is on, as the Mode key leaves it in multimeter mode (every switch to scope mode
+ *     and every start turn it off); with it the stock start if the 5-minute timer has run out (the display task has
+ *     switched the board off then, or it never was on since the start): exactly what entering multimeter mode does;
+ *   - the timer reloaded, as the stock meter screen does on each pass: the board stays on;
+ *   - the stock step, with the mode byte 2 for the length of its call (no interrupt handler reads the byte: the 1 ms
+ *     tick, USART0, USART1, USB); a frame it takes is one sample of this file's numbers, as in multimeter mode.
+ * Off: listening stops; the timer runs out and the stock display task switches the board off 5 min later, as after
+ * leaving multimeter mode. The session log is the multimeter mode's: nothing is collected for it here. */
+int meter_scope_on(void)
+{
+    sen_ready();
+    return FW_MODE == 0 && sen.scope == 1 && !FW_FACTORY_MENU;
+}
+
+static void mm_scope_step(void)                   /* the stock step from scope mode */
+{
+    FW_MODE = 2;
+    fw_dmm_step();
+    FW_MODE = 0;
+}
+
+void meter_scope_tick(void)
+{
+    uint32_t now = FW_MS, prev;
+    if (!meter_scope_on()) {
+        if (FW_MODE == 0 && !FW_FACTORY_MENU && (FW_USART1_CTL0 & 0x20u))
+            fw_usart_int_off(FW_USART1, FW_USART_RBNE);
+        return;
+    }
+    if (!(FW_USART1_CTL0 & 0x20u)) {              /* as the Mode key enters multimeter mode (0x0801C520) */
+        fw_usart_int_on(FW_USART1, FW_USART_RBNE);
+        if (!FW_DMM_TIMER || !(FW_DMM_POWER & 1u)) {
+            fw_dmm_alive();
+            fw_dmm_start(1);
+        }
+    }
+    fw_dmm_alive();
+    mm_scope_step();
+    mm_ready();
+    if (now < MM.tick_ms) {                       /* (the scope has restarted: the block is of the run before) */
+        MM.magic = 0;
+        mm_ready();
+    }
+    prev = MM.tick_ms;
+    MM.tick_ms = now;
+    MM.flags &= (uint8_t)~(MM_F_REC | MM_F_HDR);  /* (no row of the log here; multimeter mode starts a recording afresh) */
+    mm_follow(now, prev, now - prev > MM_AWAY_MS);
+}
+
+/* ---- the MULTIMETER list (scope mode; the Measure list's row "Multimeter" opens it: scope_lists.c) ----------------------
+ * Show on screen, the meter's own rows - as the stock keys of multimeter mode work them - and then the METER list's
+ * rows from Sensor to the alarm's, and Reset statistics. The meter's rows are greyed while Show is off: nothing listens
+ * to the chip then, so nothing is known of it. */
+enum { MS_SHOW, MS_FUNC, MS_INPUT, MS_RANGE, MS_HOLD, MS_REL, MS_ROWS };
+enum { MSN_OFF = 1, MSN_VA, MSN_AC, MSN_HOLD, MSN_FIXED };       /* the notices of the greyed rows */
+#define MS_WHY(n) (MV_GREY | (n) << 4)
+
+const char *meter_scope_note(unsigned note)
+{
+    static const char *const t[6] = {"", "Show on screen is off", "Only in V and A", "Not in AC", "Not during Hold", "One range here"};
+    return t[note < 6 ? note : 0];
+}
+
+int meter_scope_show(void)                        /* "Show on screen" (the Measure list's row says it) */
+{
+    sen_ready();
+    return sen.scope == 1;
+}
+
+static unsigned ms_meter_row(unsigned row)        /* a row below the meter's own: the METER list's row */
+{
+    unsigned q = row - MS_ROWS, n = 2u + mm_rows(0) + mm_rows(1);    /* Sensor, its rows, Limit alarm, its rows */
+    return q < n ? q + 1u : 0u;                   /* ... then Reset statistics (the METER list's row 0) */
+}
+
+/* The eight functions in the row's order, and FW_DMM_FUNC's place in it (the order is the stock soft keys': F1 V, F2 A,
+ * F4 Ohm -> Cont. -> Diode -> Cap.) */
+static const uint8_t MS_FN[8] = {2, 1, 7, 6, 5, 8, 3, 4};
+
+static unsigned ms_fn_at(unsigned f)
+{
+    for (unsigned i = 0; i < 8; i++)
+        if (MS_FN[i] == f)
+            return i;
+    return 0;
+}
+
+static unsigned ms_group(unsigned f)              /* 0 V, 1 A, 2 Ohm / Cont. / Diode, 3 Cap. */
+{
+    return f == 1 || f == 2 ? 0u : f == 6 || f == 7 ? 1u : f == 4 ? 3u : 2u;
+}
+
+static const char *ms_label(unsigned row)
+{
+    static const char *const n[MS_ROWS] = {"Show on screen", "Function", "Input", "Range", "Hold", "Relative"};
+    return row < MS_ROWS ? n[row] : mm_row_label(ms_meter_row(row));
+}
+
+static int ms_value(unsigned row, char *out)
+{
+    static const char *const fn[9] = {"-", "AC V", "DC V", "Diode", "Cap.", "Ohm", "AC A", "DC A", "Cont."};
+    static const char *const in[2][3] = {{"mV", "V", "V"}, {"uA", "mA", "A"}};
+    unsigned f = FW_DMM_FUNC, g = ms_group(f), on = meter_scope_show() && f >= 1 && f <= 8;
+    const char *r;
+    if (row >= MS_ROWS)
+        return mm_row_value(ms_meter_row(row), out);
+    if (row == MS_SHOW)
+        return meter_scope_show() ? MV_ON : MV_OFF;
+    if (row == MS_HOLD || row == MS_REL) {
+        int v = (row == MS_HOLD ? FW_DMM_HOLD != 0 : FW_DMM_REL == 1) ? MV_ON : MV_OFF;
+        return !on ? v | MS_WHY(MSN_OFF) : row == MS_HOLD || v == MV_ON ? v : f == 1 || f == 6 ? v | MS_WHY(MSN_AC) :
+               FW_DMM_HOLD ? v | MS_WHY(MSN_HOLD) : v;
+    }
+    mm_cpy(out, "-");
+    if (!on)
+        return MS_WHY(MSN_OFF);
+    if (row == MS_FUNC) {
+        mm_cpy(out, fn[f]);
+        return MV_TEXT;
+    }
+    if (row == MS_INPUT) {
+        if (g > 1)
+            return MS_WHY(MSN_VA);
+        mm_cpy(out, in[g][(g ? FW_DMM_ASEL : FW_DMM_VSEL) < 3 ? (g ? FW_DMM_ASEL : FW_DMM_VSEL) : 2]);
+        return MV_TEXT;
+    }
+    r = mm_range(f, FW_DMM_RANGE);                /* Range: "Auto 20V", "200k Ohm"; one range in mV and mA, none in Diode / Cont. */
+    if (f == 3 || f == 8 || !*r)
+        return MS_WHY(MSN_FIXED);
+    if ((g == 0 && FW_DMM_VSEL != 1) || (g == 1 && FW_DMM_ASEL != 2)) {
+        mm_cpy(out, r);                           /* (the stock Measure key does nothing in mV and mA) */
+        return MS_WHY(MSN_FIXED);
+    }
+    mm_cpy(mm_cpy(mm_cpy(out, FW_DMM_AUTO == 1 ? "Auto " : ""), r), f == 5 ? " Ohm" : "");
+    return MV_TEXT;
+}
+
+/* The chip from one function to the next, as the stock soft keys of multimeter mode do it (menu7_sub0_key 0x08035458):
+ * within V or A one SELECT turns DC <-> AC; within Ohm the SELECTs go Ohm -> Cont. -> Diode -> Ohm; another group is
+ * its configuration (V and A at their own input, Ohm, Cap.; the stock click after the last two) and then the SELECTs
+ * from where it starts (DC, Ohm). The stock waits between, and 500 ms at the end, as after F3 / F4; the stock step of
+ * this pass's meter_scope_tick then takes the chip's new frame, and the list shows what the chip says it is now. */
+static void ms_function(unsigned to)
+{
+    static const uint8_t cfg[4] = {0, 2, 5, 6}, at[9] = {0, 1, 0, 2, 0, 0, 1, 0, 1};   /* (each function's place in its group) */
+    unsigned f = FW_DMM_FUNC, g = ms_group(to), k;
+    if (f < 1 || f > 8 || to == f)
+        return;
+    FW_DMM_HOLD = 0;                              /* (every stock soft key ends the hold) */
+    if (ms_group(f) == g) {
+        k = g == 2 ? (at[to] + 3u - at[f]) % 3u : 1u;
+    } else {
+        fw_dmm_cmd((int)cfg[g]);
+        if (g >= 2)
+            fw_dmm_click();
+        k = at[to];
+        if (k)
+            fw_delay_ms(g >= 2 ? 500 : 50);
+    }
+    for (; k; k--) {
+        fw_dmm_cmd(8);                            /* SELECT */
+        if (k > 1)
+            fw_delay_ms(500);
+    }
+    fw_delay_ms(500);                             /* (the stock step itself runs on this pass's meter_scope_tick, from the main loop: */
+}                                                 /* not here, under the key path, where its depth is not known) */
+
+static void ms_change(unsigned row, int dir)
+{
+    unsigned f = FW_DMM_FUNC, g = ms_group(f);
+    struct sen_set s;
+    if (row >= MS_ROWS) {
+        mm_row_change(ms_meter_row(row), dir);
+        return;
+    }
+    if (row == MS_SHOW) {
+        sen_ready();
+        s = sen;
+        s.scope ^= 1u;
+        sen_set(&s, 1);                           /* (written to the file a few seconds later: decode_ui.c) */
+        return;
+    }
+    switch (row) {
+    case MS_FUNC:
+        ms_function(MS_FN[(ms_fn_at(f) + (dir > 0 ? 1u : 7u)) % 8u]);
+        break;
+    case MS_INPUT:                                /* the stock F3: V <-> mV, A <-> mA, at the same DC / AC */
+        fw_dmm_cmd(g ? FW_DMM_ASEL == 2 ? 3 : 2 : FW_DMM_VSEL == 1 ? 1 : 0);
+        if (f == 1 || f == 6) {
+            fw_delay_ms(50);
+            fw_dmm_cmd(8);
+        }
+        fw_delay_ms(500);                         /* (the step: meter_scope_tick, as after Function) */
+        break;
+    case MS_RANGE:                                /* the stock Measure key: the next range (manual); Auto: the stock Auto key */
+        fw_dmm_cmd(dir > 0 ? 11 : 14);
+        break;
+    case MS_HOLD:                                 /* the stock Run/Stop key: HOLD to the chip, the display holds */
+        fw_dmm_cmd(9);
+        FW_DMM_HOLD = !FW_DMM_HOLD;
+        break;
+    case MS_REL:                                  /* the stock Trigger key */
+        fw_dmm_cmd(10);
+        break;
+    }
+}
+
+static const menu_def_t MS_MENU = {"MULTIMETER", MS_ROWS, ms_label, ms_value, ms_change};
+
+const menu_def_t *meter_scope_menu(void)          /* the list as the sensor and the alarm make it (in mm_def: one list at a time) */
+{
+    sen_ready();
+    mm_def = MS_MENU;
+    mm_def.nrows = (uint8_t)(MS_ROWS + 3u + mm_rows(0) + mm_rows(1));
+    return &mm_def;
 }
 
 /* ---- the multimeter in one line, for the PC (`:DECode? M`) ----------------------------------------- */
@@ -2293,6 +2525,68 @@ uint8_t *meter_render(uint8_t *fb)
     /* (under a System list of ours every pass is painted and sent: the list's rows are not in the number) */
     MM.flags |= sig == MM.sig && now - MM.paint_ms < MM_BEAT_MS && !ui_dmm_list() ? MM_F_FAST | MM_F_QUIET : MM_F_FAST;
     return 0;
+}
+
+/* The reading on the scope screen: one line at y (decode_ui.c draw_ours: the plot's bottom edge, or above a decoder's
+ * line), in the list font, on black like the decoder's. "DC V  12.470 V  HOLD REL  clamp 10 mV/A  MIN 12.310  MAX
+ * 12.620": the function in the accent colour, the reading as the meter screen shows it (a sensor's quantity where it
+ * applies; red while the alarm is tripped), then what fits of the rest. narrow: a side list stands right of x 140: the
+ * function and the reading only. 1 = drawn. */
+int meter_scope_draw(uint8_t *fb, int y, int narrow)
+{
+    struct mm_rd raw, r;
+    unsigned f = FW_DMM_FUNC;
+    int kind, sq, x, xr = narrow ? 136 : 316, col;
+    char t[24], *p;
+    if (!meter_scope_on() || !mm_ok())
+        return 0;
+    menu_fill(fb, 4, y - 1, xr - 4, 14, MM_C_BG);
+    x = mm_text(fb, 8, y, mm_fname(f), 0, MM_C_ACCENT) + 8;
+    kind = mm_parse(MM.val, MM.unit, &raw);
+    sq = mm_sensor(&raw, kind, f, &r);
+    col = MM.alarm ? MM_C_ALERT : MM_C_TEXT;
+    if (sq == SQ_OL || kind == MM_OL) {
+        x = mm_text(fb, x, y, "OL", 0, col);
+    } else if (kind == MM_OK) {
+        mm_put_val(t, r.v, r.base, r.pfx, r.dec);
+        if (x + (int)fw_text_width(t, 0) + 24 > xr)
+            return 1;
+        x = mm_text(fb, x, y, t, 0, col) + 4;
+        x = mm_unit(fb, x, y, r.pfx, r.base, 0, 1, col);
+    } else {
+        x = mm_text(fb, x, y, "-", 0, MM_C_DIM);
+    }
+    if (narrow)
+        return 1;
+    x += 8;
+    if (FW_DMM_HOLD)
+        x = mm_text(fb, x, y, "HOLD", 0, MM_C_WARN) + 6;
+    if (FW_DMM_REL == 1)
+        x = mm_text(fb, x, y, "REL", 0, MM_C_ACCENT) + 6;
+    if (sen.kind != SEN_OFF) {                    /* the sensor: "clamp 10 mV/A", "TC K", ...; dim with the function it needs */
+        int fit = mm_fits(f);
+        if (sen.kind == SEN_CLAMP)
+            p = mm_cpy(sen_factor_text(mm_cpy(t, "clamp "), sen.uva), " mV/A");
+        else
+            p = mm_cpy(t, sen.kind == SEN_TC ? "TC " : sen.kind == SEN_RTD ? sen.rtd ? "PT1000" : "PT100" :
+                          sen.kind == SEN_DB ? sen.ref == 5 ? "dBV" : "dBm" : sen.kind == SEN_SCALE ? "scale" : MM_TAG[sen.kind]);
+        if (sen.kind == SEN_TC)
+            p = mm_cpy(p, sen.tc == TC_J ? "J" : sen.tc == TC_T ? "T" : sen.tc == TC_E ? "E" : sen.tc == TC_N ? "N" : "K");
+        if (!fit)
+            mm_cpy(mm_cpy(p, ": "), MM_NEED[sen.kind]);
+        if (x + (int)fw_text_width(t, 0) <= xr)
+            x = mm_text(fb, x, y, t, 0, fit ? MM_C_SOFT : MM_C_DIM) + 8;
+    }
+    if (!MM.n)
+        return 1;
+    for (unsigned k = 0; k < 2; k++) {            /* MIN, MAX: in the reading's unit */
+        mm_put_val(t, k ? MM.max : MM.min, MM.base, MM.pfx, MM.dec);
+        if (x + (int)fw_text_width(k ? "MAX" : "MIN", 0) + 4 + (int)fw_text_width(t, 0) > xr)
+            break;
+        x = mm_text(fb, x, y, k ? "MAX" : "MIN", 0, MM_C_DIM) + 4;
+        x = mm_text(fb, x, y, t, 0, MM_C_TEXT) + 8;
+    }
+    return 1;
 }
 
 int meter_quiet(void)

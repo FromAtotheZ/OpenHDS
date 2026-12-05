@@ -177,9 +177,9 @@ The current build is in [release/](../release/). What it does is in the [README]
 
 **Limits to plan around**
 
-- Flash: about 36 KB are free (build 29208664), most of it in the regions `FLASH5`, `FLASH11` and `FLASH16`;
+- Flash: about 34 KB are free (build 29255684), most of it in the regions `FLASH5`, `FLASH11` and `FLASH16`;
   the others are full to a few dozen bytes. `tools/build_patch.py` prints the figures for each region.
-- RAM: the state struct is full, and so is `RAM2` (2,996 of 3,016 bytes). New state needs room found first; the
+- RAM: the state struct is full, and so is `RAM2` (3,000 of 3,016 bytes). New state needs room found first; the
   area strips free is there only while strips draw.
 - Stack: the deepest chain uses 512 of the 520 bytes.
 - One pass over 4,000 samples takes 30 to 100 ms on the scope. A DMX decode takes about 200 ms.
