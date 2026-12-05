@@ -18,6 +18,7 @@ the first lines, for its options. Run them from the project folder.
 | `tools/test_ram2.py` | Checks that the linker script places the second RAM region as it says | Arm toolchain |
 | `tools/upp_tool.py` | Unpacks and repacks `.upp` update files | |
 | `tools/keil_rwdata.py` | Works out the firmware's initial RAM contents from the image | stock file |
+| `tools/tc_tables.py` | Writes `fw/tc_tables.h`, the thermocouple tables of the meter's sensors, from NIST's ITS-90 coefficients (`tools/data/its90_tc.json`); `--check` only checks them | |
 | `fw/test/run_tests.py` | Compiles and runs the firmware's host tests on the PC | `gcc` |
 
 ## Making a release for other people
@@ -54,7 +55,7 @@ Needs the stock file, `unicorn` and `pillow`. See [tools/emu/README.md](../tools
 | `tools/scope_usb.py` | Sends commands and queries; reads the screen's samples |
 | `tools/decode_remote.py` | Drives the on-scope decoder: set it up, start a hunt, read the report |
 | `tools/usb_update.py` | Installs a package on a scope that runs the patch, without key presses |
-| `tools/theme_apply.py` | Sends a colour theme from `themes/` to the scope |
+| `tools/theme_apply.py` | Sends a colour theme from `themes/` to the scope for a look (it lasts until power-off; the app's Themes page saves themes in the scope's own slots) |
 | `tools/theme_editor.html` | Makes a theme in the browser, with a preview |
 | `tools/bode.py` | Gain and phase against frequency, with the scope's own generator |
 | `tools/uart_decode.py` | Decodes UART / RS485 / DMX bytes from a screen capture on the PC |
@@ -100,8 +101,8 @@ holds.
 To build it into a stand-alone Windows program (no Python needed to run it): `python tools/build_exe.py`
 from the `desktop` folder, with PyInstaller installed; see "Running without Python" in the app's README.
 
-Pages: Bench (live view, recordings, DMX / RDM checks), Remote (the scope's screen and keys), Multimeter,
-Generator, Device, Update. [desktop/README.md](../desktop/README.md) describes them; `desktop/tools/shoot.py`
+Pages: Bench (live view, recordings, DMX / RDM checks), Remote (the scope's screen and keys), Multimeter (with
+the sensor and the limit alarm), Generator, Themes, Device, Update. [desktop/README.md](../desktop/README.md) describes them; `desktop/tools/shoot.py`
 makes screenshots of every page for review.
 
 ## Commands the patch adds to the scope
@@ -110,7 +111,7 @@ The patch reuses four dangerous factory commands of the stock firmware as its ow
 
 | Command | What it does |
 |---|---|
-| `:DECode ...`, `:DECode?` | The decoder and everything around it: protocol, hunt, report, packet log, themes, remote keys, update, restart |
+| `:DECode ...`, `:DECode?` | The decoder and everything around it: protocol, hunt, report, packet log, themes, the multimeter's sensor and limit alarm, remote keys, update, restart |
 | `:SNAP?` | The screen's UI layer as a picture |
 | `:MEMory ...`, `:MEMory?` | The sample memory of a stopped capture, whole or a window of it |
 

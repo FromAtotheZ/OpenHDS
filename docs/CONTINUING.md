@@ -35,6 +35,14 @@ where the stock code is made to call it.
   frees about 28 KB while it is on.
 - **Stack.** The stock stack is 1 KB and the patch runs on it. The patch's own call chains may use 520 bytes at
   most; `tools/stack_check.py` measures them.
+- **Keys.** The stock key task looks at the keys once per main-loop pass and knows only a key that is down at
+  that moment, but a pass can take 0.2 to 0.4 s (a decode, the multimeter screen, a frame with strips). So the
+  patch looks at the key matrix during the long work as well (`key_sample` in `fw/decode_ui.c`,
+  `meter_keys_poll` in `fw/meter.c`, `kb_poll` in `fw/strips.c`) and hands a tap the key task missed over as a
+  remote key. The keys of an open list go to the list only, never also to OWON's handler (`our_key`,
+  `dmm_key_hook`): OWON's handler would act on them as well (in the multimeter it clears its popup and redraws
+  its menu over the screen). With strips a held arrow's next
+  step waits until the last one is on the screen (`strip_unseen`).
 
 The source files:
 
@@ -44,7 +52,8 @@ The source files:
 | `fw/decoder.c`, `fw/proto.c`, `fw/packets.c` | Bit and byte recovery, the protocols, packet views and the log |
 | `fw/analyze.c` | Measure, Math, FFT, Mask and Pulse modes |
 | `fw/menu.c`, `fw/scope_lists.c` | The list-menu engine and the stock menus as lists |
-| `fw/meter.c` | The multimeter screen |
+| `fw/meter.c` | The multimeter screen, its METER list and the limit alarm |
+| `fw/sensor.c`, `fw/tc_tables.h` | The multimeter's sensors: the conversions, their settings, `METER.TXT`, `:DECode SENsor`; the thermocouple tables come from `tools/tc_tables.py` |
 | `fw/strips.c`, `fw/strip_pixel.S` | Strip drawing |
 | `fw/theme.c` | Colour themes |
 | `fw/keepset.c` | Keeping the settings across an install |
@@ -72,6 +81,8 @@ routines by address and Ghidra name; make your own decompile to follow along ([S
 | [memory_reclaim.md](../analysis/memory_reclaim.md) | Where flash and RAM were found |
 | [long_capture.md](../analysis/long_capture.md), [low_rate_decode.md](../analysis/low_rate_decode.md), [usb_speed.md](../analysis/usb_speed.md) | Studies: longer recordings, decoding at few samples per bit, USB throughput |
 | [ui_menu_design.md](../analysis/ui_menu_design.md), [ui_menu_plan.md](../analysis/ui_menu_plan.md), [ui_menu_ledger.md](../analysis/ui_menu_ledger.md) | The menu redesign: design, plan, and a log of every step with its decisions and proofs |
+| [meter_sensors_design.md](../analysis/meter_sensors_design.md), [meter_sensors_plan.md](../analysis/meter_sensors_plan.md) (and `_plan2`, `_plan3`) | The multimeter's sensors and limit alarm: design and build plans |
+| [theme_design.md](../analysis/theme_design.md), [theme_plan.md](../analysis/theme_plan.md) | Colour themes: the scope's own slots, the commands, the app's page |
 | [desktop_app.md](../analysis/desktop_app.md), [desktop_app_features.md](../analysis/desktop_app_features.md) | The desktop app's design and feature list |
 | [mockups/](../analysis/mockups/) | Mockups of the scope's screens and of the app |
 | [stream_dev/](../analysis/stream_dev/) | The streaming measurements: the test scripts' output and analysis (the signal was the scope's own generator) |
@@ -141,7 +152,12 @@ The current build is in [release/](../release/). What it does is in the [README]
 
 **Seen working on the real scope, on one unit**
 
-- Keeping the settings across a firmware install: three installs in a row left every setting as it was.
+- Keeping the settings across a firmware install: three installs in a row left every setting as it was; the
+  later installs were compared before and after in the same way.
+- The multimeter's METER list with all seven sensors, and the limit alarm with its red reading, badge and beep.
+  The conversions (thermocouple, RTD, dB, 4-20 mA, Scale) are checked by the host tests against reference
+  values.
+- The key handling above: the METER list, the scope's lists during a decode, and a held arrow with strips.
 
 **Known and unexplained**
 
@@ -152,15 +168,20 @@ The current build is in [release/](../release/). What it does is in the [README]
 - A frame now waits while a soft key is drawn pressed (`soft_key_shown_down` in `fw/strips.c`). In the
   emulator that saves a redraw per soft key; on the real scope no difference could be measured.
 
+- Seen once, with Screen memory = Full: for a while the top part of the picture was drawn again, moving, at the
+  bottom of the screen, then the screen went back to normal by itself. Not reproduced; the emulator shows nothing
+  like it.
 - About one read of the sample memory in a hundred is one sample early or late as a whole.
 - One three-minute episode of single-sample glitches in the record, which did not come back.
 - Setting the FPGA's roll flag by hand does not start a roll; the stock routine does more than that.
 
 **Limits to plan around**
 
-- The flash region that holds the analysis code is nearly full. More analysis code needs the build to place it
-  elsewhere.
-- Static RAM for the state struct is full; new variables go to `RAM2`.
+- Flash: about 36 KB are free (build 29208664), most of it in the regions `FLASH5`, `FLASH11` and `FLASH16`;
+  the others are full to a few dozen bytes. `tools/build_patch.py` prints the figures for each region.
+- RAM: the state struct is full, and so is `RAM2` (2,996 of 3,016 bytes). New state needs room found first; the
+  area strips free is there only while strips draw.
+- Stack: the deepest chain uses 512 of the 520 bytes.
 - One pass over 4,000 samples takes 30 to 100 ms on the scope. A DMX decode takes about 200 ms.
 
 **Ideas not started**

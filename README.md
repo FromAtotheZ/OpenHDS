@@ -1,19 +1,20 @@
 # OpenHDS
 
-Open tools and a firmware patch for the OWON HDS2202S handheld oscilloscope: protocol decoding on the scope,
-list menus, colour themes, full sample memory and screenshots over USB, a PC app, and an emulator that runs the
-firmware without the scope.
+Open tools and a firmware patch for the OWON HDS200 / HDS300 handheld oscilloscopes, developed and tested on the
+HDS2202S: protocol decoding on the scope, list menus, a reworked multimeter with sensors and a limit alarm, colour
+themes, full sample memory and screenshots over USB, a PC app, and an emulator that runs the firmware without the
+scope.
 
-This is an unofficial project. It is not made, endorsed or supported by OWON. "OWON" and "HDS2202S" are names of
-their owner and are used here only to say what the project works with.
+This is an unofficial project. It is not made, endorsed or supported by OWON. "OWON" and the model names are names
+of their owner and are used here only to say what the project works with.
 
 **The project contains no OWON firmware.** The patch is a set of changes that you apply to OWON's own update
 file, which you get from OWON. See [Installing](#installing-the-patch).
 
 | | | |
 |---|---|---|
-| ![The System menu as a list](docs/img/scope_system.png) | ![The Save menu as a list, with the Decode menu on top](docs/img/scope_save.png) | ![The multimeter screen](docs/img/scope_meter.png) |
-| Stock menus as lists | The decoder sits in the Save menu | The multimeter screen |
+| ![The System menu as a list](docs/img/scope_system.png) | ![The Save menu as a list, with the Decode menu on top](docs/img/scope_save.png) | ![The multimeter screen with a sensor and the limit alarm](docs/img/scope_meter_sensor.png) |
+| Stock menus as lists | The decoder sits in the Save menu | The multimeter with a sensor (Scale, in bar) and the limit alarm |
 
 The pictures above come from the emulator, which shows the menu layer without traces. These are from a real
 scope, decoding a DMX test frame from its own generator:
@@ -59,7 +60,8 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
   alone, a quick tap while the scope is busy still counts, and with Screen memory = Strips a held arrow moves
   one row per picture.
 - **Colour themes**, and a browser tool to make your own.
-- **A reworked multimeter screen**: a large reading, minimum / average / maximum, a log.
+- **A reworked multimeter screen**: a large reading, minimum / average / maximum, a bar, a trend, a log to a
+  file, and its own list (METER) for the settings below.
 - **Multimeter sensors**: a thermocouple (K, J, T, E, N; °C, °F or K), an RTD (PT100 / PT1000), a current clamp /
   shunt (mV per A), dB (dBm against 600 / 50 / 75 / 8 / 4 Ohm, or dBV), a 4-20 mA loop in %, or Scale (m × reading
   + b in your own unit), shown in its own unit on the meter screen, its statistics, trend and log.
@@ -71,7 +73,8 @@ How to use all of this on the scope: [docs/USING.md](docs/USING.md).
 **Over USB**
 
 - The whole sample memory (`:MEMory?`), the screen as a picture (`:SNAP?`), the decoder's report (`:DECode?`),
-  remote keys, and firmware updates without touching the scope.
+  the multimeter's sensor and limit alarm (`:DECode SENsor ...`, `:DECode? S`), themes, remote keys, and firmware
+  updates without touching the scope.
 
 **On the PC**
 
@@ -100,11 +103,17 @@ The scope draws its bars, labels and menus from 16 colours. The patch lets you c
 |---|---|---|---|
 | ![Matrix](docs/img/scope_theme1.png) | ![Synthwave](docs/img/scope_theme2.png) | ![Vaporwave](docs/img/scope_theme3.png) | ![Game Boy](docs/img/scope_theme4.png) |
 
-**Built-in themes.** Press **System** and change the **Theme** row: Stock, Matrix, Synthwave, Vaporwave or
-Game Boy. Over USB the same is `:DECode THEme 0` to `4`.
+**Built-in themes.** Press **System** and change the **Theme** row: Stock, Matrix, Synthwave, Vaporwave,
+Game Boy, Amber, Ice or High contrast. Over USB the same is `:DECode THEme 0` to `7`.
 
-**Your own theme.** Open [tools/theme_editor.html](tools/theme_editor.html) in a browser. It needs no install
-and no network.
+**Your own themes.** The scope keeps up to eight themes of its own, as the files `THEME1.TXT` to `THEME8.TXT` on
+its drive. They stay through power-off and OpenHDS updates, and the Theme row lists them after the built-in ones
+([docs/USING.md](docs/USING.md#themes)). There are two ways to make one:
+
+- **The desktop app's Themes page** shows a theme on pictures of real scope screens, sends it to the scope and
+  saves it in one of the eight slots ([desktop/README.md](desktop/README.md#themes)).
+- **The theme editor**, [tools/theme_editor.html](tools/theme_editor.html), in a browser. It needs no install
+  and no network.
 
 ![The theme editor](docs/img/theme_editor.png)
 
@@ -114,15 +123,17 @@ and no network.
    warns when a text colour becomes hard to read on its background.
 3. Give the theme a name and press **Save theme file**. You get a small JSON file, like the fifteen in
    [themes/](themes/).
+4. To keep it on the scope, rename the file to `THEME1.TXT` (up to `THEME8.TXT`) and copy it onto the scope's
+   drive (System list: USB = MSC, copy, then back to HID).
 
-**Getting a theme onto the scope.** With the scope connected over USB ([docs/SETUP.md](docs/SETUP.md), step 7):
+**A quick look without saving.** With the scope connected over USB ([docs/SETUP.md](docs/SETUP.md), step 7):
 
     python tools/theme_apply.py themes/matrix.json            show the commands, send nothing
     python tools/theme_apply.py themes/matrix.json --send     send them to the scope
 
 The editor's **Copy scope commands** button gives you the same thirteen commands as text, if you want to send
 them with another tool. A theme sent this way lasts until the scope is switched off or its Auto key is
-pressed; send it again afterwards. The built-in themes do not need a PC.
+pressed. The built-in themes and the scope's own slots do not need a PC.
 
 ## Screen memory: Full or Strips
 
@@ -135,8 +146,9 @@ The scope has very little free memory. Its screen layer alone takes 38 KB. With 
 
 **What it costs.** With Strips, every change on the screen is a full redraw, and on the scope this was
 measured on one redraw takes 0.25 to 0.37 s (the note on the scope's screen says 0.2 s, which is optimistic).
-From pressing a key to the finished picture it is close to a second, so keys and menus feel clearly slower.
-Use Full for everyday work and switch to Strips when a feature asks for it.
+From pressing a key to the finished picture it is close to a second, so keys and menus feel clearly slower
+(a held arrow in a list moves one row per picture, so no row goes by unseen). Use Full for everyday work and
+switch to Strips when a feature asks for it.
 
 **What needs it.** Features that keep more data than fits otherwise, such as decoding at slow time bases and
 the byte lane under the waveform. They say so on the screen ("needs Screen memory = Strips").
@@ -199,15 +211,15 @@ risks and the way back are in [release/INSTALL.md](release/INSTALL.md). In short
 | [desktop/](desktop/) | The PC app, its simulator and its tests |
 | [themes/](themes/) | Colour themes |
 | [analysis/](analysis/) | The findings: hardware, memory map, FPGA registers, bootloader, storage, SCPI, menus, and the working notes |
-| [release/](release/) | The patch file, the patcher page and the install notes for the current build |
+| [release/](release/) | The patch files (one per model), the patcher page and the install notes for the current build |
 | [docs/](docs/) | Setup, tools, and how to continue the work |
 
 ## What is not here, and why
 
 OWON's firmware is OWON's. This repository therefore has no update file, no firmware image, no patched image,
 no decompiled code and no dump of the firmware's texts. Everything that needs the firmware takes it from the
-file you supply ([docs/SETUP.md](docs/SETUP.md)). The patch file in [release/](release/) holds only bytes this
-project adds; the tool that makes it checks that ([tools/fwpatch.py](tools/fwpatch.py)).
+file you supply ([docs/SETUP.md](docs/SETUP.md)). The patch files in [release/](release/) hold only bytes this
+project adds; the tool that makes them checks that ([tools/fwpatch.py](tools/fwpatch.py)).
 
 The notes in [analysis/](analysis/) describe how the scope works: addresses, register maps, file formats,
 command lists, and what routines do, in this project's own words.

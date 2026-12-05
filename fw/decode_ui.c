@@ -2571,8 +2571,9 @@ void save_menu_key(int key)
  *                             n = 16 is register 0xCD. Nothing is kept: the firmware reloads its
  *                             palette at the start and on the Auto key, and a theme writes 3..15
  *                             again on the next pass. Anything else after COL writes nothing
- *   :DECode THEme <n>         0 = stock colours, 1 Matrix, 2 Synthwave, 3 Vaporwave, 4 Game Boy
- *                             (the Theme row of the list); remembered by the firmware's own
+ *   :DECode THEme <n>         0..7 the built-in themes (Stock, Matrix, Synthwave, Vaporwave, Game Boy, Amber,
+ *                             Ice, High contrast), 8..15 the own slots 1..8; PUT / NAME / SAVE / DEL fill and
+ *                             keep a slot (theme_command); the Theme row of the list; remembered by the firmware's own
  *                             settings file, so it is there again after a clean power-off
  *   :DECode GRId <n>          brightness of the plot's grid: 0 Normal, 1 Dim, 2 Off, 3 Bright (the Grid
  *                             row of the System list; kept with the theme in the settings)

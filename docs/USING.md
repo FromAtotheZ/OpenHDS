@@ -87,6 +87,13 @@ Stock): its last row, Meter screen, switches between the two. While the list is 
 
 ## Sensors
 
+| | |
+|---|---|
+| ![The meter screen with Scale on and the limit alarm tripped](img/scope_meter_sensor.png) | ![The METER list with the sensor's and the alarm's rows](img/scope_meter_list.png) |
+| Scale (2 × the reading, in bar) and the limit alarm above 2 bar: the reading and the bar in red, the badge in the header, the meter's own reading small at the left | The METER list: the sensor and its rows, the alarm and its limits |
+
+(From the emulator, whose meter reading is made up.)
+
 With a sensor set in the METER list, the meter screen shows what the sensor measures: the large reading,
 minimum / average / maximum, the bar, the trend and the log are all in the sensor's unit. The meter's own reading
 stays small at the left of the large digits, with the sensor's main setting under it, and a yellow tag in the
