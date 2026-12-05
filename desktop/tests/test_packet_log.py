@@ -86,7 +86,7 @@ class TheCommands(unittest.TestCase):
         command = build_query(":DECode", "L")
         self.assertEqual((command.data, command.kind, command.arg), (b":DECode? L", table.QUERY, "L"))
         self.assertFalse(command.caution or command.final)
-        self.assertEqual(TABLE[":DECode"].query_args, ("M", "L"))
+        self.assertEqual(TABLE[":DECode"].query_args, ("M", "L", "T", "S"))
         clear = build_set(":DECode", "LOG CLEAR")
         self.assertEqual(clear.data, b":DECode LOG CLEAR")
         self.assertFalse(clear.caution or clear.final)

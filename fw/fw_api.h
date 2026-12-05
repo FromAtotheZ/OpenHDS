@@ -36,6 +36,9 @@
 /* what a 3.5 s hold of the System key does (FUN_08037594): USB to drive mode, upgrade flag set and
  * saved; the bootloader then installs 1:/Scope.upp at the next power-on */
 #define fw_update_arm     FW_FN(0x08037594, void (*)(void))
+/* the settings to 1:/system/table.bin, if they differ from what was saved last (FUN_08047480: the
+ * power key's save; analysis/device/storage_and_calibration.md 2.1). Shares the firmware's one FIL. */
+#define fw_settings_save  FW_FN(0x08047480, void (*)(void))
 /* flag the waveform area for redraw (FUN_080392EC) */
 #define fw_redraw_wave    FW_FN(0x080392EC, void (*)(void))
 /* push the 4 bpp framebuffer to the FPGA (FUN_0803CC5C) */
@@ -67,6 +70,7 @@
 #define fw_f_close        FW_FN(0x08037800, int (*)(void *))
 #define FA_WRITE          0x02
 #define FA_OPEN_ALWAYS    0x10
+#define FA_CREATE_ALWAYS  0x08                              /* (FatFs: a new, empty file, the old one gone) */
 /* SCPI plumbing (analysis/device/scpi.md): reply to the current command's source (USB or USART0;
  * text must be NUL-terminated for USART0), raw USB IN send in 64-byte packets, the query flag
  * (1 = "?" form) and the source byte of the command being executed (1 = USB). */
@@ -98,6 +102,10 @@
 
 /* the scope-mode key handler (scope_key_handler), called by the key task with the key code */
 #define fw_scope_key      FW_FN(0x0803E4C4, void (*)(int))
+/* the multimeter's key handler (FUN_08035B7C), which the key task calls in mode 2 (0x0802047E,
+ * replaced by dmm_key_hook): System makes menu 5 current with its bar showing, Back on a first
+ * sub-page makes the multimeter's menu 7 current again (menu_open(7)) */
+#define fw_dmm_key        FW_FN(0x08035B7C, void (*)(int))
 
 /* --- the stock menus 0 Trigger, 1 Channel, 3 Hori as lists (scope_lists.c) -------------------
  * Everything here is from analysis/stock_menus.md (section 0.1: the "direct" routine of each

@@ -55,11 +55,9 @@
 #define STRIP_KEY_MS   150u                       /* no frame is started this soon after a key went down, up or came over USB */
 #define STRIP_KEY_MAX_MS 1000u                    /* ... but one is, this long after the first pass that waited, however many keys keep coming */
 #define KQ             8u                         /* keys that can wait for the key task */
-#define X_UNITS        300u                       /* X 6 / X 7: a frame costs 1 + its ms / 64 of these */
-#define X_UNIT_MS      64u
 #define FA_MAGIC       0x57A1F00Du
 
-enum { ST_OWN = 1, ST_X6 = 2, ST_X7 = 4, ST_X = ST_X6 | ST_X7 };
+enum { ST_OWN = 1 };
 enum { F_VALID = 1, F_TORN = 2 };                 /* shown is the hash of what the screen shows; the frame mixes two states */
 
 typedef struct {                                  /* the head of the freed area, at STRIP_A_HASH */
@@ -70,7 +68,7 @@ typedef struct {                                  /* the head of the freed area,
     uint32_t shown;                               /* hash of the picture on screen */
     uint32_t frame;                               /* hash of the picture being sent */
     uint32_t t_frame, t_pass, t_shown;            /* FW_MS: the frame began, the pass began, the last frame or whole-picture hash */
-    uint16_t x_left;
+    uint16_t n_step;                              /* n_frames when the last arrow step was taken (strip_stepped) */
     uint8_t  flags;
     uint8_t  gen;
     uint16_t n_frames, n_pass;                    /* for the report: frames sent and display passes since the head was set up */
@@ -97,10 +95,10 @@ static uint8_t strip_st;                                /* ST_* */
 static uint8_t fa_gen_;                           /* the generation the area has, or will have when it is ours next */
 
 /* Strips draw the screen now: scope mode, the block set up and the main loop alive (so never in
- * safe mode and never in the first seconds), and strips switched on or an experiment running. */
+ * safe mode and never in the first seconds), and strips switched on. */
 static int strip_active(void)
 {
-    return FW_MODE == 0 && FW_MS >= STRIP_MIN_UP_MS && ui_ready() && (FW_SET_MENUS == 2 || (strip_st & ST_X));
+    return FW_MODE == 0 && FW_MS >= STRIP_MIN_UP_MS && ui_ready() && FW_SET_MENUS == 2;
 }
 
 static int strip_head_ok(void)
@@ -123,24 +121,6 @@ void strip_reset(void)
     fa_gen_++;
 }
 
-static void strip_time(int frame, uint32_t ms)    /* frame 1: a whole frame, 0: one render pass; -1: start again */
-{
-    uint16_t *t = ui_strip_t();
-    uint16_t check = (uint16_t)(t[0] + 3u * t[1] + 5u * t[2] + 0x5A5Au);
-    if (frame < 0 || t[3] != check)               /* (the words are also the decoder's sample hashes: decode_ui.c) */
-        t[0] = t[1] = t[2] = 0;
-    if (frame > 0) {
-        uint16_t v = ms > 0xFFFF ? 0xFFFF : (uint16_t)ms;
-        t[0] = v;
-        if (v > t[1])
-            t[1] = v;
-    } else if (!frame) {
-        unsigned v = ms > 255 ? 255 : ms, top = t[2] >> 8;
-        t[2] = (uint16_t)(v | (v > top ? v : top) << 8);
-    }
-    t[3] = (uint16_t)(t[0] + 3u * t[1] + 5u * t[2] + 0x5A5Au);
-}
-
 unsigned strip_figure(const uint16_t *t, unsigned i)
 {
     if (i >= 4) {                                 /* " st=": strips draw the screen / generation / frames / last frame ms / passes */
@@ -160,16 +140,8 @@ void strip_command(int n)
 {
     if (!ui_magic())
         return;
-    strip_st &= (uint8_t)~ST_X;
-    if (n == 0 || n == 1) {                       /* (Menus = Stock stays what it is: with it nothing of ours draws) */
-        if (FW_SET_MENUS != 1)
-            FW_SET_MENUS = n ? 2 : 0;
-    } else if ((n == 6 || n == 7) && FW_MODE == 0) {
-        strip_st |= n == 6 ? ST_X6 : ST_X7;
-        if (strip_head_ok())
-            HEAD->x_left = X_UNITS;
-        strip_time(-1, 0);
-    }
+    if ((n == 0 || n == 1) && FW_SET_MENUS != 1)  /* (Menus = Stock stays what it is: with it nothing of ours draws) */
+        FW_SET_MENUS = n ? 2 : 0;
 }
 
 int strip_on(void)
@@ -281,6 +253,22 @@ int strip_key_next(void)
     return (int)k;
 }
 
+/* A held arrow and the screen (the user 2026-12-05: "when in strip it can skip several menu entries, 3-4 even"): a frame
+ * takes 0.25 .. 0.37 s, the pacing steps every 0.1 s, and rows went by between two frames. arrow_step (scope_lists.c)
+ * notes each step here and asks whether the last one is on the screen yet: a frame has been sent since (n_frames
+ * moved), or there is nothing new to send (the last display pass drew what the screen shows). */
+void strip_stepped(void)
+{
+    if (ui_magic() && strip_head_ok())
+        HEAD->n_step = HEAD->n_frames;
+}
+
+int strip_unseen(void)
+{
+    head_t *h = HEAD;
+    return ui_magic() && strip_head_ok() && h->n_step == h->n_frames && h->dry != h->prev;
+}
+
 int strip_owns(void)
 {
     if (!ui_magic() || !(strip_st & ST_OWN))
@@ -307,7 +295,6 @@ uint8_t *strip_poll(uint8_t *fb)
             ((uint8_t *)h)[i] = 0;
         h->magic = FA_MAGIC;
         h->gen = fa_gen_;
-        h->x_left = strip_st & ST_X ? X_UNITS : 0;
     }
     ui_take();
     h->hash = 0;
@@ -326,7 +313,7 @@ static uint8_t *strip_pass(head_t *h, uint8_t *ptr)     /* the next pass: a full
 uint8_t *strip_step(uint8_t *ptr)
 {
     head_t *h = HEAD;
-    unsigned tag = (unsigned)((uintptr_t)ptr - (uintptr_t)FW_FB), x = strip_st & ST_X, words, ms;
+    unsigned tag = (unsigned)((uintptr_t)ptr - (uintptr_t)FW_FB), words, ms;
     uint32_t now = FW_MS, p;
     int first, small;
     if (!tag)
@@ -336,13 +323,13 @@ uint8_t *strip_step(uint8_t *ptr)
     if (tag == STRIP_TAG_DRY) {
         int beat = now - h->t_shown >= STRIP_BEAT_MS;
         h->dry = p;
-        if (!x && (h->flags & F_VALID) && p == h->prev && !beat) {
+        if ((h->flags & F_VALID) && p == h->prev && !beat) {
             h->t_wait = 0;
             return 0;                             /* the pass drew what the pass before drew */
         }
-        if (!x && (h->flags & F_VALID) && !beat && now - h->t_shown < STRIP_GAP_MS)
+        if ((h->flags & F_VALID) && !beat && now - h->t_shown < STRIP_GAP_MS)
             return 0;                             /* too soon after the last frame: on a later pass */
-        if (!x && (h->flags & F_VALID) && !beat &&
+        if ((h->flags & F_VALID) && !beat &&
             (now - h->t_key < STRIP_KEY_MS || h->kq_n || FW_KEY_REMOTE || soft_key_shown_down())) {
             if (!h->t_wait)
                 h->t_wait = (uint16_t)(now | 1u);
@@ -352,15 +339,13 @@ uint8_t *strip_step(uint8_t *ptr)
         h->t_wait = 0;
         kb_poll(h, 0);
         h->t_frame = now;
-        return strip_pass(h, FW_FB + (x & ST_X6 ? STRIP_TAG_A : STRIP_TAG_B));
+        return strip_pass(h, FW_FB + STRIP_TAG_B);
     }
     small = tag < STRIP_TAG_B;
     first = tag == STRIP_TAG_A || tag == STRIP_TAG_B;
     words = (small ? STRIP_ROWS_A : STRIP_ROWS_B) * (STRIP_ROW_BYTES / 2);
-    if (x)
-        strip_time(0, now - h->t_pass);
     if (first) {
-        if (!x && (h->flags & F_VALID) && p == h->shown) {    /* drawn differently, but the picture that is on screen */
+        if ((h->flags & F_VALID) && p == h->shown) {     /* drawn differently, but the picture that is on screen */
             h->prev = h->dry;
             h->t_shown = now;
             return 0;
@@ -383,18 +368,12 @@ uint8_t *strip_step(uint8_t *ptr)
     h->shown = h->frame;
     h->prev = h->dry;
     h->t_shown = now;
+    if (h->n_frames == h->n_step && FW_KEY_FIRST && FW_KEY_SLOT <= 5)
+        FW_KEY_HOLD_MS = 1;                       /* a held arrow's first step is on the screen now: its first repeat counts from here */
     h->n_frames++;
     h->ms_last = ms > 0xFFFF ? 0xFFFF : (uint16_t)ms;
     if (!(h->flags & F_TORN) && ms <= STRIP_MAX_MS)
         h->flags = F_VALID;
-    if (x) {
-        unsigned units = 1 + ms / X_UNIT_MS;
-        strip_time(1, ms);
-        if (h->x_left <= units || ms > STRIP_MAX_MS)
-            strip_st &= (uint8_t)~ST_X;                 /* the experiment is over (strips stay if they are switched on) */
-        else
-            h->x_left = (uint16_t)(h->x_left - units);
-    }
     return 0;
 }
 

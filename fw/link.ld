@@ -1,6 +1,6 @@
 /* Patch layout inside the V2.5.1 application slot (0x0800C800..0x0807CFFF).
  *
- * FLASH: nine regions of the stock image that the English-only build does not need (how each was
+ * FLASH: twenty-one regions of the stock image that the English-only build does not need (how each was
  *        shown to be unused: analysis/NOTES.md and analysis/memory_reclaim.md section 6):
  *          FLASH   the 18x18 CJK font (0x0804A496-0x0804D7A2); only reference: the glyph base literal
  *                  at 0x080344CC, 3-byte UTF-8 only
@@ -19,13 +19,19 @@
  *                  follows the first 4 bytes of the two CJK code-point lists (0x0807A8F8, 0x0807B390:
  *                  those 4 bytes are written as zeros, the end mark the stock search FUN_0802FE04
  *                  stops at); FLASH8 is the rest of the piece that holds the last moved strings
+ *          FLASH11 .. FLASH21  (2026-12-04) the glyphs of font 5 (60 x 60, 96 x 481 B at 0x08055E62) that no
+ *                  text can draw: the font draws only the stock multimeter's unit, one of 14 constant strings
+ *                  (analysis/glyphs_deepdive.md, checked against the unit table 0x08047690); kept as stock
+ *                  bytes: space A E F H M V k m n p u z (tools/check_package.py STOCK_KEPT). Drawn after all,
+ *                  a freed glyph is random dots in its place (set_pixel keeps it in the framebuffer).
  *          FLASH10 the end of the slot behind the stock image (0x0807C7BC-0x0807CFFF). The package's
  *                  application is therefore 0x70800 bytes, the whole slot, which is what the
  *                  bootloader erases and what the firmware's own flash CRC covers. Filled last.
- *        Not a link region (it was FLASH9 in step 5a, and empty): 0x08063FE4-0x08064C73, the 14-px
- *        table of 2-byte UTF-8 glyphs minus glyphs 0-1. Its first 3,016 bytes are the stock SCPI
- *        command tree as a prebuilt table (step 5b: tools/build_patch.py puts it there as its last
- *        step, experiments/ram/scpi_table); the 200 bytes behind it are spare.
+ *          FLASH9  (2026-12-04) the last 200 bytes of 0x08063FE4-0x08064C73, the 14-px table of 2-byte
+ *                  UTF-8 glyphs minus glyphs 0-1 (FLASH9 of step 5a, then empty). Its first 3,016 bytes
+ *                  are the stock SCPI command tree as a prebuilt table (step 5b: tools/build_patch.py puts
+ *                  it there as its last step, experiments/ram/scpi_table), not a link region; FLASH9 is
+ *                  what is behind it, 0x08064BAC-0x08064C73.
  *
  *        Which code goes where is not written here. tools/build_patch.py compiles every C file with
  *        one section per function, gives each input section (.text.<function>, .rodata, strings) a
@@ -71,7 +77,19 @@ MEMORY
     FLASH6 (rx)  : ORIGIN = 0x0807A8FC, LENGTH = 0x0807B390 - 0x0807A8FC
     FLASH7 (rx)  : ORIGIN = 0x0807B394, LENGTH = 0x0807B9D4 - 0x0807B394
     FLASH8 (rx)  : ORIGIN = 0x0807BCC8, LENGTH = 0x0807C068 - 0x0807BCC8
+    FLASH9 (rx)  : ORIGIN = 0x08064BAC, LENGTH = 0x08064C74 - 0x08064BAC
     FLASH10 (rx) : ORIGIN = 0x0807C7BC, LENGTH = 0x0807D000 - 0x0807C7BC
+    FLASH11 (rx) : ORIGIN = 0x08056044, LENGTH = 0x08059C60 - 0x08056044
+    FLASH12 (rx) : ORIGIN = 0x08059E44, LENGTH = 0x0805A3E4 - 0x08059E44
+    FLASH13 (rx) : ORIGIN = 0x0805A7AC, LENGTH = 0x0805A988 - 0x0805A7AC
+    FLASH14 (rx) : ORIGIN = 0x0805AB6C, LENGTH = 0x0805B2EC - 0x0805AB6C
+    FLASH15 (rx) : ORIGIN = 0x0805B4D0, LENGTH = 0x0805C3D8 - 0x0805B4D0
+    FLASH16 (rx) : ORIGIN = 0x0805C5BC, LENGTH = 0x0805EB4C - 0x0805C5BC
+    FLASH17 (rx) : ORIGIN = 0x0805ED30, LENGTH = 0x0805EF0C - 0x0805ED30
+    FLASH18 (rx) : ORIGIN = 0x0805F2D4, LENGTH = 0x0805F4B0 - 0x0805F2D4
+    FLASH19 (rx) : ORIGIN = 0x0805F694, LENGTH = 0x0805FE14 - 0x0805F694
+    FLASH20 (rx) : ORIGIN = 0x0805FFF8, LENGTH = 0x0806077C - 0x0805FFF8
+    FLASH21 (rx) : ORIGIN = 0x08060960, LENGTH = 0x080612C0 - 0x08060960
     RAM  (rw)    : ORIGIN = 0x2000FDE8, LENGTH = 0x20010000 - 0x2000FDE8
     RAM2 (rw)    : ORIGIN = 0x20000D6C, LENGTH = 0x20001934 - 0x20000D6C
 }
@@ -86,7 +104,19 @@ SECTIONS
     .text6  : { INCLUDE place_FLASH6.ld   . = ALIGN(4); } > FLASH6
     .text7  : { INCLUDE place_FLASH7.ld   . = ALIGN(4); } > FLASH7
     .text8  : { INCLUDE place_FLASH8.ld   . = ALIGN(4); } > FLASH8
+    .text9  : { INCLUDE place_FLASH9.ld   . = ALIGN(4); } > FLASH9
     .text10 : { INCLUDE place_FLASH10.ld  . = ALIGN(4); } > FLASH10
+    .text11 : { INCLUDE place_FLASH11.ld  . = ALIGN(4); } > FLASH11
+    .text12 : { INCLUDE place_FLASH12.ld  . = ALIGN(4); } > FLASH12
+    .text13 : { INCLUDE place_FLASH13.ld  . = ALIGN(4); } > FLASH13
+    .text14 : { INCLUDE place_FLASH14.ld  . = ALIGN(4); } > FLASH14
+    .text15 : { INCLUDE place_FLASH15.ld  . = ALIGN(4); } > FLASH15
+    .text16 : { INCLUDE place_FLASH16.ld  . = ALIGN(4); } > FLASH16
+    .text17 : { INCLUDE place_FLASH17.ld  . = ALIGN(4); } > FLASH17
+    .text18 : { INCLUDE place_FLASH18.ld  . = ALIGN(4); } > FLASH18
+    .text19 : { INCLUDE place_FLASH19.ld  . = ALIGN(4); } > FLASH19
+    .text20 : { INCLUDE place_FLASH20.ld  . = ALIGN(4); } > FLASH20
+    .text21 : { INCLUDE place_FLASH21.ld  . = ALIGN(4); } > FLASH21
 
     .data : { *(.data*) } > RAM AT > FLASH    /* must stay empty: nothing copies it */
 

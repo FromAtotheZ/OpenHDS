@@ -38,10 +38,11 @@ from scopelink import Record, SimScope
 
 from . import simscreen, synth
 
-CURRENT_BUILD = 28915367           # the patch build the simulated scope of `--sim` reports: the first that keeps a
-#                                    packet log (`:DECode? L`); from 28899978 on the
-#                                    multimeter answers in one line (`:DECode? M`). BenchSim itself keeps the
-#                                    simulator's older default, so a test names the build it means
+CURRENT_BUILD = 29185394           # the patch build the simulated scope of `--sim` reports (the one on the scope since
+#                                    2026-12-04): own colour themes (`:DECode? T`, from 29184522 on), the packet log
+#                                    (`:DECode? L`, from 28915367 on), the multimeter in one line (`:DECode? M`, from
+#                                    28899978 on). BenchSim itself keeps the simulator's older default, so a test
+#                                    names the build it means
 RECORD_RATE = 1_000_000
 RECORD_SCALE = 1.0                 # volts per division the records were made with
 A_ZERO, B_ZERO = 22, -58           # their zero lines, counts

@@ -14,6 +14,9 @@ The multimeter's line (`:DECode? M`, parse_dmm_line) follows three replies of th
 2026-12-01 (build 28899978: DC volts with open inputs, twice, resistance with open leads, and scope
 mode; they are the examples of tests/test_dmm_query.py) and, for every word and value those three
 do not show, the comment at meter_reply in fw/meter.c.
+
+The theme list (`:DECode? T`, parse_theme_list) is read from fw/decode_ui.c theme_report (build
+29184522 on); no reply of the real scope to it has been saved here yet.
 """
 import json
 import math
@@ -250,7 +253,8 @@ class DecodeReport:
 
     @property
     def theme(self):
-        """0 = stock colours, 1 Matrix, 2 Synthwave, 3 Vaporwave, 4 Game Boy; None on builds without it."""
+        """0 = stock colours, 1 Matrix, 2 Synthwave, 3 Vaporwave, 4 Game Boy (5 Amber, 6 Ice, 7 High contrast,
+        8..15 the own slots 1..8 from build 29184522 on); None on builds without it."""
         return self._int("theme")
 
 
@@ -289,6 +293,9 @@ DMM_UNITS = {"V": 1.0, "mV": 1e-3, "A": 1.0, "mA": 1e-3, "uA": 1e-6, "ohm": 1.0,
              "nF": 1e-9, "uF": 1e-6, "mF": 1e-3}
 # min= avg= max= are in the unit of su=, whatever the range was: V, A, ohm or nF
 DMM_STAT_UNITS = {"V": 1.0, "A": 1.0, "ohm": 1.0, "nF": 1e-9}
+DMM_STAT_BASE = {"V": "V", "A": "A", "ohm": "ohm", "nF": "F"}
+# (with a sensor on the scope su= can also be C, F, K - a temperature - or A while the reading is volts: a clamp.
+#  Such statistics are not numbers of the reading's quantity and are left out: parse_dmm_line.)
 DMM_BASE = {"V": "V", "mV": "V", "A": "A", "mA": "A", "uA": "A", "ohm": "ohm", "kohm": "ohm", "Mohm": "ohm",
             "nF": "F", "uF": "F", "mF": "F"}
 _DMM_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
@@ -376,6 +383,8 @@ def parse_dmm_line(text):
     unit, stat_unit = said("unit"), said("su")
     number = _dmm_number(said("val"))
     scale = DMM_STAT_UNITS.get(stat_unit)
+    if scale is not None and unit in DMM_BASE and DMM_BASE[unit] != DMM_STAT_BASE[stat_unit]:
+        scale = None                    # a sensor's statistics (a clamp's A on a volts reading): not the reading's quantity
 
     def stat(name):
         value = _dmm_number(said(name))
@@ -450,3 +459,73 @@ def parse_packet_log(text):
     if len(rows) != sent:
         raise ParseError(f"the packet log says sent={sent} and has {len(rows)} lines")
     return PacketLog(packets, bad, kept, sent, tuple(rows), text)
+
+
+# ---- :DECode? T ----
+
+THEMES_PREFIX = "# themes"   # the first words of the reply (fw/decode_ui.c theme_report)
+OWN_SLOTS = 8
+THEME_NUMBERS = 16           # 0..7 built in, 8..15 the own slots 1..8
+_THEMES_HEAD = re.compile(r"# themes cur=(\d{1,2})")
+_OWN_EMPTY = re.compile(r"# own ([1-8]) used=0")
+_OWN_USED = re.compile(r"# own ([1-8]) used=1 c=((?:[0-9A-Fa-f]{4},){12}[0-9A-Fa-f]{4}) name=(.*)")
+
+
+@dataclass(frozen=True)
+class OwnTheme:
+    """One own theme slot of the scope, as `:DECode? T` reports it."""
+    slot: int                    # 1..8 (theme number slot + 7)
+    used: bool                   # False: the slot holds no theme
+    colours: Tuple[int, ...] = ()    # palette entries 3..15 as RGB565; () when the slot holds none
+    name: str = ""               # as the scope keeps it, up to 15 characters (blanks too); "" when empty
+
+
+@dataclass(frozen=True)
+class ThemeList:
+    """The reply to `:DECode? T`: the chosen theme and the eight own slots (builds from 29184522 on).
+
+        # themes cur=9
+        # own 1 used=0
+        # own 2 used=1 c=3A0C,10A3,FF20,6E3E,07E0,CE9B,F8E0,4A69,2187,7431,FBE4,17DE,B9F7 name=Night 2
+        ... (slots 3 to 8)
+        # end"""
+    current: int                 # 0..15: 0..7 the built-in themes, 8..15 the own slots 1..8
+    slots: Tuple[OwnTheme, ...]  # all eight, slot 1 first
+    text: str = field(default="", repr=False, compare=False)
+
+    def slot(self, number):
+        """Own slot 1..8."""
+        return self.slots[number - 1]
+
+
+def parse_theme_list(text):
+    """The `:DECode? T` reply. Raises ParseError for anything that is not the whole list: the decode
+    report of a build from before the query, the safe-mode line, a reply cut short (no `# end`, a
+    slot missing or out of order), a colour that is not four hex digits. The name is what follows
+    `name=` to the end of its line, blanks included."""
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text).decode("ascii", "replace")
+    if not isinstance(text, str):
+        raise ParseError(f"not a :DECode? T reply: {text!r}")
+    lines = text.replace("\r\n", "\n").split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    head = _THEMES_HEAD.fullmatch(lines[0].strip()) if lines else None
+    if not head:
+        raise ParseError(f"not a :DECode? T reply: {(lines[0] if lines else '')[:40]!r}")
+    current = int(head.group(1))
+    if current >= THEME_NUMBERS:
+        raise ParseError(f"cur={current} is no theme number (0..{THEME_NUMBERS - 1})")
+    if len(lines) != OWN_SLOTS + 2 or lines[-1].strip() != END_LINE:
+        raise ParseError(f"the theme list has {len(lines)} lines, not a head, {OWN_SLOTS} slots and `# end`")
+    slots = []
+    for number, line in enumerate(lines[1:1 + OWN_SLOTS], 1):
+        empty, used = _OWN_EMPTY.fullmatch(line.strip()), _OWN_USED.fullmatch(line)
+        found = empty or used
+        if not found or int(found.group(1)) != number:
+            raise ParseError(f"not slot {number} of the theme list: {line[:60]!r}")
+        if empty:
+            slots.append(OwnTheme(number, False))
+        else:
+            slots.append(OwnTheme(number, True, tuple(int(v, 16) for v in used.group(2).split(",")), used.group(3)))
+    return ThemeList(current, tuple(slots), text)

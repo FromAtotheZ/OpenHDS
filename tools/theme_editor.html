@@ -581,7 +581,7 @@ details.more pre { margin-top: 10px; }
   const W = 320, H = 240;
   const STORE = "hds2202s-theme-editor";
   const FEATURED = ["Matrix", "Synthwave", "Vaporwave", "Game Boy"];
-  const UNMAPPED = "Where the scope draws this one is not mapped yet. The colour test shows it.";
+  const UNMAPPED = "Where the scope draws this one is not mapped yet. The Colour test screen here shows it.";
   const INFO = {
     3: ["Panel fill", "The area around the plot, the faces of the soft keys and the selected row of a list."],
     4: ["Button fill", "Status and channel boxes, the menu tab and the gaps between the soft keys."],
@@ -617,7 +617,7 @@ details.more pre { margin-top: 10px; }
     full: { map: laidOver(raw.full), label: "The Decode list at full width",
             hint: "The Decode list at full width. Click anything to find its colour." },
     test: { map: decodeRuns(raw.test, W * H), label: "Colour test: all 16 colours of the palette with their numbers",
-            hint: "The scope's own colour test (:DECode TEST). Click a swatch to find its colour." }
+            hint: "All 16 colours with their numbers, as the scope's colour test showed them. Click a swatch to find its colour." }
   };
   Object.keys(SCREENS).forEach(function (key) {
     const used = new Uint8Array(16), map = SCREENS[key].map;

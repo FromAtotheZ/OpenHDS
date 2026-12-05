@@ -61,12 +61,22 @@ coupling, timebase, horizontal position and depth act on what is served, so with
 record was taken with :MEMory? returns it code for code. `triggers = False` is a line with nothing
 on it: an armed single shot never fires. A subclass may override `plan` and `live_record`.
 
+Colour themes (fw/decode_ui.c theme_command / theme_report, fw/theme.c): a build from THEME_BUILD on
+has 8 built-in themes and 8 own slots, `:DECode THEme 0..15`, `THEme P|N|SAVE|DEL <s> ...` and the
+query `:DECode? T`; an older one knows `THEme 0..4` only and leaves the rest alone. `theme_slots` is
+the scope's RAM (slot 1 first: None, or {"c": 13 RGB565 values, "name": text}); `theme_files` is its
+drive (slot number -> the text of 1:/THEMEn.TXT, "" for the empty file DEL leaves). The drive
+survives a restart and the slots are read from it at the start (at once here; the firmware takes a
+main-loop pass per file); SAVE writes a file at once (the firmware within a pass or so). A file is
+read with Python's json, not with theme_parse's own scanner: the same files are themes.
+
 For a firmware update: after :DECode UPDATE the scope is in `drive_mode` until it restarts, and
 `on_restart(scope, updating)` - if set - runs when it comes back, before it answers anything: the
 place for a test's bootloader to install a package (set `scope.build`). `restart()` brings a scope
 that is off the bus back at once (switched off and on). `screen` replaces the colour bars of :SNAP?.
 """
 import collections
+import json
 import math
 import random
 import re
@@ -75,7 +85,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-from . import models, simgen, simmeter
+from . import models, sensors, simgen, simmeter
 from .errors import TransportError
 from .transport import Transport
 
@@ -98,6 +108,12 @@ DMM_LINE_BUILD = 28899978                # the first build whose :DECode? answer
 STRIPS_BUILD = 28892151                  # the first build that can draw the screen in strips: st= in the report, `:DECode X n`
 PLOG_BUILD = 28915367                    # the first build with the packet log: `:DECode? L`, `:DECode LOG CLEAR`
 PULSE_BUILD = 28921840                   # the first build with the mode Pulse, the software pulse trigger
+TEST_GONE_BUILD = 29194953               # the first build without `:DECode TEST` (the colour swatches, taken out 2026-12-04)
+THEME_BUILD = 29184522                   # the first build with 8 built-in themes and 8 own slots: THEme 0..15,
+#                                          THEme P / N / SAVE / DEL, `:DECode? T`
+THEME_OWN = 8
+THEME_STOCK = (0x3A0C, 0x10A3, 0xFF20, 0x6E3E, 0x07E0, 0xCE9B, 0xF8E0, 0x4A69, 0x2187, 0x7431, 0xFBE4, 0x17DE,
+               0xB9F7)                   # fw/theme.c PALETTE[0]: what an empty slot starts as
 PLOG_RING = 128                          # entries the scope keeps (fw/packets.h)
 PLOG_REPLY = 4000                        # characters of entry lines one reply holds (fw/decode_ui.c plog_report)
 MODE_KEY = {"OSC": "DMM", "DMM": "AG", "AG": "OSC"}      # the Mode key goes round: scope, multimeter, generator
@@ -173,6 +189,46 @@ def _arg_num(text, digits):
     start of the text, (-1, text) when there is none."""
     m = re.match(r"[0-9]{1,%d}" % digits, text)
     return (int(m.group()), text[m.end():]) if m else (-1, text)
+
+
+def _printable(text, limit):
+    """What the firmware keeps of a theme's name: `limit` characters, outside 0x20..0x7E a '?'."""
+    return "".join(c if " " <= c <= "~" else "?" for c in text[:limit])
+
+
+def theme_parse(text):
+    """A theme file's text -> an own slot ({"c": 13 RGB565 values, "name": text}), or None when it is
+    no theme (fw/theme.c theme_parse: "format" "hds2202s-theme", "version" 1, all 13 colours "3".."15"
+    as "#RRGGBB"; other keys, blanks, a UTF-8 BOM and the order do not matter)."""
+    try:
+        data = json.loads(text.lstrip("﻿"))
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("format") != "hds2202s-theme" or type(data.get("version")) is not int \
+            or data.get("version") != 1 or not isinstance(data.get("colours"), dict):
+        return None
+    values = []
+    for n in range(3, 16):
+        colour = data["colours"].get(str(n))
+        if not (isinstance(colour, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", colour)):
+            return None
+        r, g, b = (int(colour[i:i + 2], 16) for i in (1, 3, 5))
+        values.append((r >> 3) << 11 | (g >> 2) << 5 | (b >> 3))
+    name = data.get("name")
+    return {"c": values, "name": _printable(name if isinstance(name, str) else "", 15)}
+
+
+def theme_json(slot):
+    """An own slot as the firmware writes it to 1:/THEMEn.TXT (fw/theme.c theme_json): the theme
+    editor's layout, each colour back from RGB565 with its top bits repeated."""
+    name = slot["name"].replace("\\", "\\\\").replace('"', '\\"')
+    lines = ["{", '  "format": "hds2202s-theme",', '  "version": 1,', f'  "name": "{name}",', '  "author": "",',
+             '  "colours": {']
+    for k, v in enumerate(slot["c"]):
+        r, g, b = v >> 11, v >> 5 & 63, v & 31
+        rgb = "#%02X%02X%02X" % (r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2)
+        lines.append(f'    "{k + 3}": "{rgb}"' + ("," if k < 12 else ""))
+    return "\n".join(lines + ["  }", "}"]) + "\n"
 
 
 @dataclass(frozen=True)
@@ -256,6 +312,10 @@ class SimScope:
         self.gen_changes = 0         # :DECode G... seen
         self.keys = []               # keys pressed through :DECode KEY (the firmware refuses 9 and what is no key)
         self.palette = {}            # colour index -> RGB565 written by :DECode COLour; gone after a restart
+        self.theme_files = {}        # own slot 1..8 -> the text of 1:/THEMEn.TXT on the drive ("" the empty file of
+        #                              DEL); kept through a restart (builds from THEME_BUILD on)
+        self.theme_slots = [None] * THEME_OWN   # the own slots in RAM, slot 1 first: None or {"c": [...], "name": ...}
+        self.sensor = dict(sensors.DEFAULTS)    # the meter's sensor settings (builds from sensors.SENSOR_BUILD on)
         self.decode_status = "ok"    # what :DECode RUN finds in a capture: ok, no-levels, no-baud, no-packet
         self.hunt_seconds = 1.0
         self.dmm_input = None        # callable(function 1..8, seconds) -> V, A, ohm or F on the meter's input
@@ -332,8 +392,18 @@ class SimScope:
         self.dec.update(status="none", hunt=False, tries=0, logged=0, logging=False, packets=0, warn=0,
                         mem_both=False)                          # the theme is kept: it is in the settings file
         self.palette.clear()
+        self.theme_load()                                        # the own slots: RAM, read again from the drive
         if self.on_restart is not None:
             self.on_restart(self, updating)
+
+    def theme_load(self):
+        """The own slots as the start leaves them: each read from its file on the drive, empty where
+        there is no file or one that is no theme; a theme without a name is "Own n"."""
+        for s in range(THEME_OWN):
+            slot = theme_parse(self.theme_files.get(s + 1, ""))
+            if slot is not None and not slot["name"]:
+                slot["name"] = f"Own {s + 1}"
+            self.theme_slots[s] = slot
 
     def disappear(self, back_after=None):
         """Leave the bus (switched off, cable pulled); back_after: seconds until it returns, if ever."""
@@ -1070,6 +1140,8 @@ class SimScope:
         elif first == "o":
             if w[:1].isdigit():
                 d["opt"] = int(w[0]) % 4
+        elif arg[:3].lower() == "sen" and self.build is not None and self.build >= sensors.SENSOR_BUILD:
+            sensors.apply(self.sensor, w)                        # (before STOP, as the firmware checks it)
         elif first == "s":                                       # stop_or_clear
             if d["hunt"]:
                 d["hunt"] = False
@@ -1092,12 +1164,10 @@ class SimScope:
         elif first == "d":
             d["src"] = 2
         elif first == "t":
-            if _word3(arg, "the"):                               # THEme <0..4>: one digit, nothing after it
-                n, rest = _arg_num(w, 1)
-                if 0 <= n < 5 and not rest:
-                    d["theme"] = n
-            else:
-                d["warn"] ^= 0x80
+            if _word3(arg, "the"):
+                self._theme_command(w)
+            elif self.build is not None and self.build < TEST_GONE_BUILD:
+                d["warn"] ^= 0x80                                # (TEST, the colour swatches, on builds before it went)
         elif first == "u":
             self._update(arg)
         elif first == "l":
@@ -1125,6 +1195,78 @@ class SimScope:
                     if w[:3].lower() == name[:3].lower():
                         d["filter"] = name
         return 0
+
+    # ---- colour themes (fw/decode_ui.c theme_command, theme_report) ----
+
+    def _has_themes(self):
+        return self.build is not None and self.build >= THEME_BUILD
+
+    def _theme_slot(self, s):
+        """Own slot s (0..7) for a PUT or NAME: an empty one starts as the stock colours, "Own s+1"."""
+        if self.theme_slots[s] is None:
+            self.theme_slots[s] = {"c": list(THEME_STOCK), "name": f"Own {s + 1}"}
+        return self.theme_slots[s]
+
+    def _theme_command(self, w):
+        """`:DECode THEme ...`, w = what follows THEme. Anything malformed changes nothing."""
+        if not self._has_themes():                               # THEme <0..4>: one digit, nothing after it
+            n, rest = _arg_num(w, 1)
+            if 0 <= n < 5 and not rest:
+                self.dec["theme"] = n
+            return
+        c = w[:1].lower()
+        if c.isdigit():                                          # <n>: up to two digits, 0..15, nothing after it
+            n, rest = _arg_num(w, 2)
+            if 0 <= n < 16 and not rest:
+                self.dec["theme"] = n
+            return
+        if not c or c not in "pnsd":
+            return
+        n, w = _arg_num(_word2(w), 1)
+        if n < 1 or n > THEME_OWN:
+            return
+        s = n - 1
+        if c in "sd":                                            # SAVE <s> / DEL <s>: nothing after the slot
+            if w:
+                return
+            if c == "d":
+                self.theme_slots[s] = None
+                self.theme_files[n] = ""
+            elif self.theme_slots[s] is not None:
+                self.theme_files[n] = theme_json(self.theme_slots[s])
+            return
+        if w[:1] != " ":
+            return
+        w = w.lstrip(" ")
+        if c == "n":                                             # NAME <s> <text>: the rest of the line, 15 kept
+            name = _printable(w, 15)
+            if name:
+                self._theme_slot(s)["name"] = name
+            return
+        e, w = _arg_num(w, 2)                                    # PUT <s> <e> <hhhh>{1,4}
+        if e < 3 or e > 15 or w[:1] != " ":
+            return
+        w = w.lstrip(" ")
+        values = []
+        while w and len(values) < 4:
+            if not re.fullmatch(r"[0-9A-Fa-f]{4}", w[:4]):
+                return
+            values.append(int(w[:4], 16))
+            w = w[4:]
+        if not values or w or e + len(values) - 1 > 15:
+            return
+        self._theme_slot(s)["c"][e - 3:e - 3 + len(values)] = values
+
+    def _theme_report(self):
+        lines = ["# themes cur=%d" % self.dec["theme"]]
+        for s, slot in enumerate(self.theme_slots, 1):
+            if slot is None:
+                lines.append("# own %d used=0" % s)
+            else:
+                lines.append("# own %d used=1 c=%s name=%s" % (s, ",".join("%04X" % v for v in slot["c"]), slot["name"]))
+        data = "".join(line + "\n" for line in (*lines, "# end")).encode("ascii")
+        for i in range(0, len(data), 63):
+            self._out(data[i:i + 63])
 
     # ---- the packet log (fw/decode_ui.c pkt_log, plog_report) ----
 
@@ -1174,6 +1316,10 @@ class SimScope:
             return self._meter_report()                          # only the first letter is looked at, in either case
         elif self._query_text[:1].lower() == "l" and self._has_plog():
             return self._plog_report()
+        elif self._query_text[:1].lower() == "t" and self._has_themes():
+            return self._theme_report()
+        elif self._query_text[:1].lower() == "s" and self.build is not None and self.build >= sensors.SENSOR_BUILD:
+            text = sensors.report(self.sensor)
         else:
             d = self.dec
             done = d["status"] == "ok"

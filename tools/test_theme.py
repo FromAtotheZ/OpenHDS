@@ -151,6 +151,26 @@ def test_stock_theme():
     check([shown(int(v, 16)) for v in STOCK_565] == STOCK, "stock colours survive RGB565")
 
 
+def test_firmware_palettes():
+    """fw/theme.c's built-in themes are these files, converted, in this order, under these names (the scope's
+    Theme row). The firmware has the values written out; a preset changed in a file must change there too."""
+    files = [("Stock", "stock.json"), ("Matrix", "matrix.json"), ("Synthwave", "synthwave.json"),
+             ("Vaporwave", "vaporwave.json"), ("Game Boy", "game-boy.json"), ("Amber", "amber-terminal.json"),
+             ("Ice", "ice.json"), ("High contrast", "high-contrast.json")]
+    src = read(os.path.join(ROOT, "fw", "theme.c"))
+    table = re.search(r"PALETTE\[THEME_BUILTIN\]\[13\] = \{(.*?)\n\};", src, re.S)
+    check(table is not None, "fw/theme.c: the PALETTE[THEME_BUILTIN][13] table")
+    if not table:
+        return
+    rows = [[int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{4})", row)] for row in re.findall(r"\{([^{}]*)\}", table.group(1))]
+    names = re.search(r"name\[THEME_BUILTIN\] = \{([^}]*)\}", src)
+    check(names is not None and re.findall(r'"([^"]*)"', names.group(1)) == [n for n, _ in files], "fw/theme.c: the names of the built-in themes")
+    check(len(rows) == len(files), f"fw/theme.c: {len(rows)} palettes, expected {len(files)}")
+    for (name, fname), row in zip(files, rows):
+        theme = ta.load_theme(os.path.join(THEMES, fname))
+        check(row == [ta.rgb565(theme["colours"][n]) for n in range(3, 16)], f"fw/theme.c: the palette of {name} is not {fname}")
+
+
 # --------------------------------------------------------------------------------- conversion
 
 def test_rgb565():

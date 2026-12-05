@@ -47,10 +47,10 @@ class TheForm(unittest.TestCase):
         self.assertIsNone(command.merge_key)
         self.assertEqual(command.needs, table.PATCH_OR_SAFE)            # as :DECode? (safe mode answers with its own line)
         self.assertEqual(command.requires, ())                          # it answers in every mode
-        self.assertEqual(TABLE[":DECode"].query_args, ("M", "L"))               # L: the packet log, test_packet_log.py
+        self.assertEqual(TABLE[":DECode"].query_args, ("M", "L", "T", "S"))     # L: the packet log, T: the themes, S: the sensors
         self.assertEqual(TABLE[":DECode"].reply, table.Reply.TEXT)      # read up to the line `# end`
         self.assertEqual(build_query(":DECode").data, b":DECode?")      # the report is asked for as before
-        self.assertEqual(table.query_arguments(TABLE[":DECode"]), [None, "M", "L"])
+        self.assertEqual(table.query_arguments(TABLE[":DECode"]), [None, "M", "L", "T", "S"])
         self.assertEqual(table.query_arguments(TABLE[":CH1:SCALe"]), [None])
         self.assertEqual(table.query_arguments(TABLE[":AUToseton"]), [])
 
@@ -165,6 +165,17 @@ class Parser(unittest.TestCase):
         self.assertEqual(parse_dmm_line("# dmm fn=DCV scr=stock n=0 min=- avg=- max=- su=-").screen, "stock")
         self.assertEqual(parse_dmm_line("# dmm fn=DIODE range=- val=0.6120 unit=V").range, None)
         self.assertEqual(parse_dmm_line("# dmm fn=DCV val=012.34 unit=mV").value, 0.01234)    # the stock screen's zeros
+
+    def test_a_sensors_statistics_are_not_numbers_of_the_reading(self):
+        # with a sensor on the scope (fw/meter.c) the statistics are in the sensor's unit, su=, while val= and unit=
+        # stay the meter's own reading: a clamp's amps on a millivolt reading, a temperature. They are not numbers
+        # of the reading's quantity, so the line has none
+        r = parse_dmm_line("# dmm fn=DCmV range=200mV val=124.7 unit=mV ol=0 n=3 min=12.470000 avg=12.470000 max=12.470000 su=A")
+        self.assertEqual((r.minimum, r.average, r.maximum, r.stat_unit), (None, None, None, "A"))
+        r = parse_dmm_line("# dmm fn=DCmV range=200mV val=4.136 unit=mV ol=0 n=3 min=125.300 avg=125.300 max=125.300 su=C")
+        self.assertEqual((r.minimum, r.average, r.maximum), (None, None, None))
+        r = parse_dmm_line("# dmm fn=DCmA range=200mA val=12.34 unit=mA n=2 min=0.012340 avg=0.012340 max=0.012340 su=A")
+        self.assertAlmostEqual(r.minimum, 0.01234)                      # the meter's own current keeps them
 
     def test_a_missing_word_is_none_and_an_unknown_one_is_kept(self):
         r = parse_dmm_line("# dmm fn=DCV val=1.2345 unit=V temp=23.5C future=1 odd")
@@ -552,7 +563,11 @@ class FirmwareSource(unittest.TestCase):
         text = self.source("meter.c")
         self.assertIn('{"fn=", "range=", "auto=", "hold=", "rel=", "val=", "unit=", "ol=", "seq=", "scr=",', text)
         self.assertIn('"n=", "min=", "avg=", "max=", "su=", "q="};', text)
-        self.assertIn('static const char *const su[4] = {"V", "A", "ohm", "nF"};', text)
+        # su=: V A ohm nF as before; with a sensor also C F K, dBm / dBV, % or Scale's own unit (the app leaves such
+        # statistics empty)
+        self.assertIn('static const char *const un[MM_T] = {"V", "A", "Ohm", "nF"};', text)
+        self.assertIn('return sen.ref == 5 ? "dBV" : "dBm";', text)
+        self.assertIn('s = b == MM_OHM ? "ohm" : mm_out_unit(b);', text)
         self.assertIn('p = mm_cpy(out, k ? "mode=" : "off");', text)
         for unit in parsers.DMM_STAT_UNITS:
             self.assertIn(f'"{unit}"', text)

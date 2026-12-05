@@ -49,4 +49,10 @@ int  menu_inner_width(const menu_state_t *st);    /* pixels for label + value in
  * strip when fb is a strip pointer (strip.h) */
 void menu_fill(uint8_t *fb, int x, int y, int w, int h, unsigned colour);
 
+/* Text with the degree sign: one '\1' in s is drawn as a small ring in the text's colour (the stock fonts have no
+ * degree sign), "25 \1C" = 25 degrees C; at most 15 characters in front of it. Fonts 0 to 4; the rest of s goes to
+ * the stock routine (a text without a ring whole, as before). text_draw returns the x behind the text. */
+unsigned text_w(const char *s, int font);
+int  text_draw(uint8_t *fb, int x, int y, const char *s, int font, int colour);
+
 #endif

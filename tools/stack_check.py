@@ -19,8 +19,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 else 520
 SU = tempfile.mkdtemp(prefix="stack_check_")
 os.chdir(ROOT)                                    # the .ci files then name sources as fw/x.c
-for name in ("decode_ui", "decoder", "packets", "proto", "menu", "reboot", "analyze", "theme", "scope_lists", "strips", "wave_csv", "meter"):
-    flags = bp.CFLAGS + bp.FPU_FLAGS if name in ("analyze", "wave_csv") else bp.CFLAGS
+for name in ("decode_ui", "decoder", "packets", "proto", "menu", "reboot", "analyze", "theme", "scope_lists", "strips", "wave_csv", "meter", "sensor"):
+    flags = bp.CFLAGS + bp.FPU_FLAGS if name in ("analyze", "wave_csv", "sensor") else bp.CFLAGS
     bp.run(bp.tool("gcc"), *flags, "-DBUILD_ID=1", "-fstack-usage", "-fcallgraph-info=su",
            "-c", f"fw/{name}.c", "-o", os.path.join(SU, name + ".o"))
 SLICE_INNER = sorted(set(re.findall(r"\.inner = (\w+);", open("fw/decode_ui.c", encoding="utf-8").read())))
@@ -113,7 +113,7 @@ def depth(name, path=()):
 
 
 # render_hook is assembly (fw/strip_pixel.S) and has no frame: its two C calls are roots of their own
-roots = ['decode_task', 'overlay_flush', 'strip_poll', 'strip_step', 'meter_render', 'csv_hook', 'key_hook', 'scpi_decode', 'scpi_memory', 'scpi_snap',
+roots = ['decode_task', 'overlay_flush', 'strip_poll', 'strip_step', 'meter_render', 'csv_hook', 'key_hook', 'dmm_key_hook', 'scpi_decode', 'scpi_memory', 'scpi_snap',
          'decode_menu_enter', 'decode_menu_label', 'decode_menu_key',
          'save_menu_enter', 'save_menu_label', 'save_menu_key']
 missing = [r for r in roots if r not in size]

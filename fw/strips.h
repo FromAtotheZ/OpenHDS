@@ -14,9 +14,8 @@ uint8_t *strip_step(uint8_t *ptr);
 /* The flush hook asks: 1 = the buffer is not a picture (strips have sent what there was to send):
  * nothing to draw into it, nothing to flush. */
 int      strip_owns(void);
-/* `:DECode X n`: 0 = strips off, 1 = on (kept by the firmware's settings: FW_SET_MENUS == 2),
- * 6 / 7 = the timing experiment: about 300 frames in 8 strips of 30 rows / 4 strips of 60 rows,
- * every frame drawn and sent, then as before. */
+/* `:DECode X n`: 0 = strips off, 1 = on (kept by the firmware's settings: FW_SET_MENUS == 2). (6 / 7 were
+ * the timing runs, taken out 2026-12-04 to make room: the report's sf= / sp= stay 0/0.) */
 void     strip_command(int n);
 /* strip_t = {last frame, largest frame, last pass | largest << 8, check}: figure i of " sf=a/b sp=c/d".
  * Figures 4..8 are " st=a/b/c/d/e": 1 while strips draw the screen / the generation of the freed
@@ -29,6 +28,10 @@ unsigned strip_figure(const uint16_t *strip_t, unsigned i);
  * or 0; it also looks at the key matrix (the end of the pass). */
 int      strip_key(int n);
 int      strip_key_next(void);
+/* a held arrow's steps (scope_lists.c arrow_step): strip_stepped notes one; strip_unseen = 1 while strips draw and
+ * the last one is not on the screen yet (no frame sent since, and something new to send) */
+void     strip_stepped(void);
+int      strip_unseen(void);
 /* 1 = strips draw the screen right now: the framebuffer behind its first 9600 bytes is not the
  * stock firmware's (wave_csv.c asks before a wave file is written) */
 int      strip_on(void);

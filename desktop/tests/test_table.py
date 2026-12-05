@@ -278,13 +278,14 @@ class Timebase(unittest.TestCase):
 
 class DecodeWords(unittest.TestCase):
     """The patch acts on the first letter of the argument: only the documented words may pass."""
-    GOOD = ["RUN", "HUNT", "STOP", "CH1", "CH2", "DIFF", "TEST", "LEARN", "UPDATE", "UPDATE 10", "UPDATE 45",
+    GOOD = ["RUN", "HUNT", "STOP", "CH1", "CH2", "DIFF", "LEARN", "UPDATE", "UPDATE 10", "UPDATE 45",
             "UPDATE 240", "REBOOT", "LOG ON", "LOG OFF", "FILTER Any", "FILTER RDM", "FILTER Resp", "FILTER NACK",
             "FILTER Error", "FILTER PID", "FILTER UID", "FILTER DMX", "FILTER Disc", "PROTO DMX", "PROTO UART",
             "PROTO LIN", "PROTO I2C", "PROTO SPI", "PROTO CAN", "PROTO WS2812", "PROTO IR", "PROTO Meas",
             "PROTO Math", "PROTO FFT", "PROTO Mask", "OPT 0", "OPT 3", "GEN DMX", "GEN RDM", "GEN INV", "GEN OFF",
             "BAUD AUTO", "BAUD 9600", "BAUD 250000", "BAUD 1000000", "FORMAT 8N1", "FORMAT 7O1", "FORMAT 8N2I",
-            "THEme 0", "THEme 1", "THEme 2", "THEme 3", "THEme 4", "COLour 3 0000", "COLour 5 F800", "COLour 9 07E0",
+            "THEme 0", "THEme 1", "THEme 2", "THEme 3", "THEme 4", "THEme 5", "THEme 9", "THEme 10", "THEme 15",
+            "THEme P 1 3 0000", "THEme N 8 Night", "THEme SAVE 2", "THEme DEL 3", "COLour 3 0000", "COLour 5 F800", "COLour 9 07E0",
             "COLour 10 1234", "COLour 15 B9F7", "COLour 16 FFFF", "KEY 1", "KEY 2", "KEY 3", "KEY 4", "KEY 5", "KEY 6",
             "KEY 7", "KEY 8", "KEY 10", "KEY 11", "KEY 12", "KEY 13", "KEY 14", "KEY 15", "KEY 16", "KEY 17", "KEY 18"]
     BAD = ["", " ", "run", "Run", "RUNN", "R", "RU", "RE", "REB", "REBOOT ", " REBOOT", "REBOOT NOW", "RESET", "RESTART",
@@ -297,7 +298,7 @@ class DecodeWords(unittest.TestCase):
            "OPT -1", "OPT 01", "OFF", "ON", "B", "BAUD", "BAUD 1200", "BAUD auto", "BAUD 9600 ", "1", "0", "?",
            "RUN;REBOOT", "RUN\nUPDATE", "RUN#", None, 1, True, b"RUN", ["RUN"],
            "GEN INVERT", "GEN inv", "GEN I", "INV",
-           "THEme", "THEme ", "THEme 5", "THEme 9", "THEme -1", "THEme 01", "THEme 10", "THEme  2", "THEme 2 ", "THEme 2 3",
+           "THEme", "THEme ", "THEme 16", "THEme 99", "THEme -1", "THEme 01", "THEme 010", "THEme  2", "THEme 2 ", "THEme 2 3",
            "THEme x", "THEme 2.0", "THEME 2", "THE 2", "theme 2", "Theme 2", "THEmes 2", "THE", "TH 2",
            "COLour", "COLour 3", "COLour 3 ", "COLour 2 F800", "COLour 0 F800", "COLour 17 F800", "COLour 03 F800",
            "COLour 3 f800", "COLour 3 F80", "COLour 3 F8000", "COLour 3 G800", "COLour 3 0xF8", "COLour 3  F800",
@@ -354,15 +355,18 @@ class DecodeWords(unittest.TestCase):
         with open(source, encoding="utf-8", errors="replace") as f:
             text = " ".join(f.read().split())
         with open(header, encoding="utf-8", errors="replace") as f:
-            themes = int(re.search(r"#define\s+THEME_COUNT\s+(\d+)", f.read()).group(1))
-        self.assertEqual(themes, 5)                                                # THEme 0..4
-        self.assertIn("int n = arg_num(&w, 1); if (n >= 0 && n < THEME_COUNT && !*w) set_theme((unsigned)n);", text)
+            header_text = " ".join(f.read().split())
+        for line in ("#define THEME_BUILTIN 8", "#define THEME_OWN 8", "#define THEME_COUNT (THEME_BUILTIN + THEME_OWN)"):
+            self.assertIn(line, header_text)                                        # THEme 0..15
+        self.assertIn("n = arg_num(&w, 2); if (n >= 0 && n < THEME_COUNT && !*w) set_theme((unsigned)n); return;", text)
+        # the own slots (THEme P / N / SAVE / DEL, `:DECode? T`): tests/test_theme_commands.py FirmwareSource
         self.assertIn("int n = arg_num(&w, 3); if (*w || n < 1 || n > 18 || n == 9) return;", text)          # KEY
         self.assertIn("if (n < 3 || n > 16 || *w != ' ') return;", text)           # COLour <3..16>
         self.assertIn("for (int i = 0; i < 4; i++) { /* exactly four hex digits, then the end */", text)
         self.assertIn("gen_signal(c == 'd' ? GEN_DMX : c == 'r' ? GEN_RDM : c == 'i' ? GEN_INV : GEN_OFF);", text)
         self.assertIn("if (c == 'b') { /* BOTH: for :MEMory? only, S.ch stays */ S.mem_both = 1;", text)
-        self.assertIn("case 's': /* STOP */ stop_or_clear(); break;", text)
+        # STOP is still STOP; SENsor (three letters) comes first (the multimeter's sensors, no word of the app's yet)
+        self.assertIn("if (word3(arg, \"sen\")) { sen_command(word2(arg)); break; } stop_or_clear(); break;", text)
         for line in (":DECode COLour <n> <hhhh>", ":DECode THEme <n>", ":DECode KEY <n>", ":DECode GEN DMX|RDM|INV|OFF",
                      ":DECode RUN|HUNT|STOP", ":MEMory BOTH", ":MEMory? W <start> <count>"):
             self.assertIn(" * " + line + " ", text)
@@ -500,7 +504,7 @@ class Caution(unittest.TestCase):
         self.assertEqual(build_set(":DECode", "PROTO UART").merge_key, build_set(":DECode", "PROTO LIN").merge_key)
         self.assertNotEqual(build_set(":DECode", "PROTO UART").merge_key, build_set(":DECode", "FILTER NACK").merge_key)
         for path, arg in ((":PRACTISE:KEYSET", 18), (":DECode", "RUN"), (":DECode", "HUNT"), (":DECode", "STOP"),
-                          (":DECode", "TEST"), (":DECode", "REBOOT"), (":DECode", "KEY 11"), (":DECode", "KEY 18"),
+                          (":DECode", "LEARN"), (":DECode", "REBOOT"), (":DECode", "KEY 11"), (":DECode", "KEY 18"),
                           (":MEMory", "CH2"), (":MEMory", "BOTH")):
             self.assertIsNone(build_set(path, arg).merge_key, (path, arg))
         self.assertIsNone(build_query(":CH1:OFFSet").merge_key)

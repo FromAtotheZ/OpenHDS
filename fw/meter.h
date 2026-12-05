@@ -32,6 +32,19 @@ void meter_away(void);
 /* A key that came over USB (`:DECode KEY n`): the arrows, Back and Save, as meter_tick takes them
  * from the panel. Does nothing unless meter_on(). */
 void meter_key(int key);
+/* The key task's multimeter handler is about to get key: 1 = it is the meter screen's (the arrows; Back while its
+ * list is open) and is not handed to OWON's handler (which clears its popup on every key and redraws for Back) */
+int  meter_key_ours(int key);
+/* The key matrix, sampled while the screen is painted and sent (a long part of a pass): an arrow that comes and goes
+ * before meter_tick looks is kept for it */
+void meter_keys_poll(void);
+/* The old "Thermocouple K" switch (an options bit) -> Sensor = thermocouple K; decode_ui.c, at the first start
+ * without the sensors' settings file */
+void meter_sensor_migrate(void);
+/* " fits=1 val=125.3 vunit=C": the sensor's live words for `:DECode? S`; returns the end */
+char *meter_sensor_words(char *p);
+/* decode_ui.c: a System list of ours stands over the meter screen (scope_lists.c sm_dmm_list) */
+int  ui_dmm_list(void);
 
 /* Main loop, every pass, before meter_tick: in multimeter mode, whichever screen is on, counts the
  * readings of the multimeter chip (the number `:DECode? M` reports as seq=). */

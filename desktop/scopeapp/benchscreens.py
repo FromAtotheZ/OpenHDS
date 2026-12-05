@@ -34,6 +34,7 @@ class OtherScreens:
 
     def _page_shown(self, name):
         self._panel_shown(name)                     # the Multimeter and the Generator page (benchpanels)
+        self._themes_shown(name)                    # the Themes page (benchthemes)
         if name == "remote":
             r = self.remote
             if r.picture is None and not r.reading and not r.why_no_picture():

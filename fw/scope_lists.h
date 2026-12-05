@@ -40,6 +40,16 @@ int  sm_list_key(menu_state_t *st, int key);
  * calls sm_tick straight after the stock handler: an arrow or a chord with no list open, whose
  * value popup then goes to the bottom line before the display task can draw it. */
 int  sm_menu_key(menu_state_t *st, int key);
+/* A key in multimeter mode (decode_ui.c dmm_key_hook, in place of the stock multimeter handler). The
+ * System key opens the System list over the meter screen; while a System list is open its keys are
+ * as in scope mode, and System, Back on the first list and Mode close it. 1 = used; 0 = the stock
+ * handler's. Only with Menus = List and the meter screen of meter.c on the display (meter_on): the
+ * stock multimeter renderer shows the stock bar again on every pass it draws. */
+int  sm_dmm_key(menu_state_t *st, int key);
+/* 1 = a System list of ours is open in multimeter mode (menu 5 current), or its Menu Time has just
+ * run out and decode_task has yet to bring the multimeter's menu back: the meter screen keeps the
+ * passes. */
+int  sm_dmm_list(const menu_state_t *st);
 void sm_draw(const menu_state_t *st, uint8_t *fb);
 /* menu_draw in the layout of the Menu style setting (for the Decode list) */
 void sm_draw_menu(const menu_state_t *st, const menu_def_t *def, uint8_t *fb);

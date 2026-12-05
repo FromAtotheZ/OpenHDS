@@ -50,8 +50,10 @@ not the real scope's menus, and its firmware update writes to a temporary folder
 measures made-up values that move (a 12 V battery under a load that switches, a current that goes
 over range for a few seconds every two minutes, a 120 Ω terminator with the leads coming off now
 and then), and its generator takes and refuses values as the write-up of the real one's firmware
-says it does. The scope of `--sim` reports patch build 28899978, so its multimeter is read with the
-combined reply; in multimeter mode it takes 0.2 s to answer a question, as the real one was measured.
+says it does. The scope of `--sim` reports patch build 29185394, so its multimeter is read with the
+combined reply and it has the own colour themes; in multimeter mode it takes 0.2 s to answer a
+question, as the real one was measured. Its own themes are kept in memory: a theme saved to it is
+there after a simulated restart, not after the app is closed.
 
 To be certain that a run cannot reach a real scope, set the environment variable
 `SCOPEAPP_FORBID_REAL=1` first. The app then refuses to open USB at all, with or without `--sim`.
@@ -204,6 +206,29 @@ simulated scope keeps that pace: there the stock questions give 1.7 readings a s
 combined one 4.7 (the meter chip itself has about 7). While the combined reply is read, the app
 also stops asking the scope for its mode: the reply names it.
 
+With a sensor set on the scope (a thermocouple, a current clamp or Scale, METER list or `:DECode SENsor ...`,
+docs/USING.md "Sensors"; patched firmware from the build after 29186088, Scale from the build after 29196346), `val=`
+and `unit=` stay the meter's own reading, but `min= avg= max=` are in the sensor's unit and `su=` says which: `C`,
+`F`, `K` (a thermocouple or an RTD), `A`, `dBm` / `dBV`, `%` (4-20 mA), or Scale's own unit (empty when it has none). Such statistics are not numbers of the reading's
+quantity (a temperature, a clamp's amps on a volts reading, a pressure), so the app leaves them out
+(scopelink.parsers.parse_dmm_line) and its statistics stay empty while a sensor is on. (Not yet handled: a Scale
+whose own unit is `V`, `A`, `ohm` or `nF` - its statistics would be taken as the reading's.) `:DECode? S` answers
+with the sensor's settings, the limit alarm's (`alarm= hi= lo=`), the value and whether the alarm is tripped
+(`trip=`) in one line.
+
+- **Sensor and Limit alarm** (in the side column, for a scope from build 29202363 on: scopeapp.sensors,
+  scopeapp/views/sensorsview.py, the words in scopelink.sensors). The scope's sensor, its settings and the limit
+  alarm as the scope has them, read with `:DECode? S` when the page comes on show and every 2 s while it is on
+  show, with a line saying what the scope shows ("on the scope: Scale · 2.468 bar · ALARM: above the high limit",
+  "the meter is not in Ohm", "METER.TXT: pending"). The fields are where the values are typed: the thermocouple's
+  type, cold junction and unit, the clamp's factor, the RTD's type, dB's reference, the 4-20 mA points, Scale's m,
+  b and unit, the alarm and its two limits; the rows follow the chosen sensor and alarm. **Send to the scope**
+  sends one `:DECode SENsor ...` per setting that differs from the scope's (the sensor last), each through the
+  table and the gate, and reads the settings again; a value the firmware would not take is not sent at all (the
+  note says which). **Read again** drops what was not sent. A Scale unit can be letters, digits and `. + -`
+  from here (the gate); `%`, `/` and the like go into METER.TXT on the scope's drive. Nothing is sent to an older
+  build (it reads `:DECode SEN...` as STOP), nor while the capture loop or an update has the link.
+
 - **The mode strip** at the top says which mode the scope is in. In any other mode the multimeter
   does not answer, so nothing is read or set and the page says so; "Switch to multimeter mode"
   asks first and then switches. "Switch to oscilloscope mode" is there, on this page and on the
@@ -281,6 +306,42 @@ whatever the mode strip says; generator mode only puts the scope's own generator
   the DMX frame with its levels swapped, played in place of the waveform until "Normal waveform".
   Each asks first. The scope has no reply that says what it plays, so the page only knows what it
   sent.
+
+### Themes
+
+The colours of the scope's own screen: make and edit a theme, see it on real scope screens, send it
+to the scope and save it there. The scope draws its bars, labels and menus from 16 colours; three are
+fixed (transparent, white, black), a theme is the other thirteen and a name. Sending and saving need
+the patched firmware from build 29184522 on; with any other firmware the page says so and sends
+nothing, and theme files still open and save.
+
+- **Left: the themes to start from.** The scope's eight own slots, as the scope reports them (read
+  when the page comes on show, and on Read again), its eight built-in themes, and the preset files
+  of `themes/` in the project folder. A green dot marks the theme the scope shows. Click one, then
+  **Edit** (into the middle), **Use on scope** (the scope shows it), or **Delete** (an own slot; asks
+  first, and empties the slot and its file on the scope).
+- **Middle: the theme being edited.** Its name (15 characters: what the scope keeps) and the
+  thirteen colours, each with what it paints. Click a swatch for the colour dialog, or type
+  `#RRGGBB`. Beside each colour: the value the scope takes (RGB565), and the readability warnings
+  of the theme editor page (white text on colours 3 and 4, black text on 5 to 7, the traces on
+  black, the two channels too alike in lightness). They are warnings only. "Back to it" undoes every
+  change since the theme was loaded.
+- **Right: the preview.** Four real scope screens (the scope screen, the Decode list beside the plot
+  and at full width, the colour test), drawn pixel for pixel in the colours the scope shows after
+  its rounding to RGB565.
+- **Preview on scope** puts the theme into the chosen own slot in the scope's memory and makes the
+  scope show it; from then on every colour change goes out at once (a change made while one is on
+  its way goes out with the next), and the name when its field is left. The slot's file is not
+  touched. **Stop preview** puts the slot back as it was and the theme that was on show before. A
+  slot that was empty keeps the previewed colours in the scope's memory until it restarts.
+- **Save to scope** writes the name and the colours into the chosen own slot and saves it as
+  `THEMEn.TXT` on the scope's drive, then reads the slot back: "Saved ... the scope read it back
+  the same", or "Not confirmed" with what differs. Saving over another theme asks first. The
+  scope's own Theme row (System list, Decode list) then has it, also after power-off.
+- **Open theme file / Save as**: the theme editor's JSON (`tools/theme_editor.html`, `themes/*.json`),
+  which is also the scope's own file format. A name the scope cannot take (more than 15
+  characters, or characters the link does not carry: only letters, digits, `. + -` and single
+  blanks go) is fine in a file; Save to scope says what to change.
 
 ### Device (the button at the bottom of the left rail)
 
@@ -433,6 +494,10 @@ What changes it, each only after a click:
 - **A value, the load, the output or a waveform on the Generator page.** A waveform choice also
   sends the output off again when it was off before. **A bus test signal** replaces the waveform
   until "Normal waveform".
+- **Use on scope, Preview on scope, Stop preview, Save to scope, Delete** on the Themes page: the
+  theme the scope shows, an own theme slot in its memory, and (Save, Delete) its file on the
+  scope's drive. Delete asks first, and so does Save over another theme. Editing, the preview on
+  the PC, theme files and Read again change nothing on the scope.
 - **A typed command** that sets something, and **Restart scope**, after the question where there
   is one.
 - **The firmware update**, after the tick and Install.
@@ -455,6 +520,9 @@ For the longer windows the simulator plays, at 1 ms/div and slower: two made-up 
 signal really sampled at 500 kSa/s and 250 kSa/s, and, where they are present, real bus recordings
 thinned 2:1 or 4:1, which then fill the middle of the window with a flat line either side. The recorder was
 run for minutes, not hours.
+
+The Themes page has run on the simulated scope only: its commands and the reply of `:DECode? T`
+are read from the firmware source (fw/decode_ui.c), not from a scope.
 
 The Multimeter and the Generator page have run on the simulated scope only. For the multimeter
 that matters more than elsewhere: what the real meter sends while it changes range or function, and

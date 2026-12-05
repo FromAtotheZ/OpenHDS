@@ -20,7 +20,9 @@ half-way), *ODN and `end`; of the patch: `:DECode KEY 9` (the System key) and `:
 (experimental, a query with an argument).
 
 One query carries a text: `:DECode? M`, the multimeter in one line (fw/decode_ui.c scpi_decode,
-fw/meter.c meter_reply; builds from 28899978 on, an older build answers it with the :DECode? report).
+fw/meter.c meter_reply; builds from 28899978 on, an older build answers it with the :DECode? report),
+`:DECode? L`, the scope's packet log (builds from 28915367 on), and `:DECode? T`, the chosen theme
+and the eight own theme slots (theme_report; builds from 29184522 on).
 The firmware looks at the first letter behind `? ` in either case, so `:DECode? m` and
 `:DECode? M 1` would do the same; the table has the one spelling of the firmware's command list,
 and nothing else behind a `?` can be built (`query_args` of the entry, empty for every other node).
@@ -40,6 +42,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import FrozenSet, Optional, Tuple
 
+from . import sensors
 from .errors import BadArgument, NotAllowed, UnknownCommand
 
 SET, QUERY = "set", "query"
@@ -215,13 +218,31 @@ class DecodeArg:
     (fw/decode_ui.c), spelled exactly as there: one space between two words, no case folding, nothing
     extra, one spelling per value.
 
-    THEme <0..4>             0 stock colours, 1 Matrix, 2 Synthwave, 3 Vaporwave, 4 Game Boy
+    THEme <0..15>            choose a theme: 0 Stock, 1 Matrix, 2 Synthwave, 3 Vaporwave, 4 Game Boy, 5 Amber,
+                             6 Ice, 7 High contrast, 8..15 the own slots 1..8. 5..15 from build 29184522 on; an
+                             older build knows 0..4 and leaves the others alone
+    THEme P <s> <e> <hh..>   own slot s = 1..8: 1 to 3 colours from palette entry e = 3..15 on, each RGB565 as four
+                             hex digits (upper case here), no blank between them, all inside e..15. In the scope's
+                             RAM; if slot s is the chosen theme, on its screen at once. The firmware takes up to 4,
+                             but 4 do not fit the 35 characters behind `:DECode ` (`:DECode THEme P 8 13 ` is 21)
+    THEme N <s> <name>       the slot's name: 1 to 15 characters, letters, digits, `. + -` and one blank between two
+                             words: what the gate lets through. The firmware keeps 15 and makes '?' of what is not
+                             printable; the app refuses such names instead of sending them
+    THEme SAVE <s>           writes slot s to 1:/THEMEs.TXT on the scope's drive (from its main loop, a pass later)
+    THEme DEL <s>            empties slot s at once and writes an empty file: a caution word
+    The four slot words come with build 29184522; an older build leaves them alone (one from before
+    THEme at all reads every `T...` as TEST). The firmware reads only the first letter of the second
+    word (PUT = P, NAME = N); the table has the one-letter spelling, which leaves room for a name of
+    15 characters (`:DECode THEme N 8 ` is 18).
     COLour <3..16> <hhhh>    one palette entry, RGB565 as exactly four hex digits (upper case here)
     KEY <n>                  one press and release of a key: 1-4 soft keys, 5 Mode, 6 CH, 7 Hori, 8 Back,
                              10 Save, 11 up, 12 down, 13 left, 14 right, 15 Measure, 16 Auto, 17 Trigger,
-                             18 Run/Stop. Not 9, System: its menu holds the factory reset."""
+                             18 Run/Stop. Not 9, System: its menu holds the factory reset.
+    SENsor <word> [<value>]  one setting of the multimeter's sensors and limit alarm (builds from 29202363 on; an
+                             older build from 29186088 knows some, one from before reads it as STOP): the words of
+                             scopelink.sensors, spelled as there"""
 
-    SINGLE = ("RUN", "HUNT", "STOP", "CH1", "CH2", "DIFF", "TEST", "LEARN", "UPDATE", "REBOOT")
+    SINGLE = ("RUN", "HUNT", "STOP", "CH1", "CH2", "DIFF", "LEARN", "UPDATE", "REBOOT")   # (TEST went with build 29194953)
     SECOND = {
         "LOG": ("ON", "OFF", "CLEAR"),         # CLEAR empties the packet log (builds from 28915367 on; before: OFF)
         "FILTER": ("Any", "RDM", "Resp", "NACK", "Error", "PID", "UID", "DMX", "Disc"),
@@ -231,7 +252,7 @@ class DecodeArg:
         "GEN": ("DMX", "RDM", "INV", "OFF"),
         "BAUD": ("AUTO", "9600", "19200", "38400", "57600", "115200", "125000", "250000", "500000", "1000000"),
         "FORMAT": tuple(f + i for i in ("", "I") for f in ("8N1", "8N2", "8E1", "8O1", "7E1", "7O1")),
-        "THEme": ("0", "1", "2", "3", "4"),
+        "THEme": tuple(str(n) for n in range(16)),                 # the slot words: _theme_word
         "KEY": tuple(str(k) for k in range(1, 19) if k != 9),      # exactly what remote_key() accepts
         "X": ("0", "1"),               # Screen memory: 0 Full, 1 Strips (builds from 28892151 on). The firmware's other
         #                                numbers are bench runs (timing, experiments) and are not for an app
@@ -240,7 +261,25 @@ class DecodeArg:
     COLOUR_INDEX = (3, 16)         # 3..15 the framebuffer colours, 16 the last palette register (0xCD)
     _COLOUR = re.compile(r"(?:[3-9]|1[0-6]) [0-9A-F]{4}")
     _SYSTEM_KEY = re.compile(r"0*9")       # the firmware reads up to three digits: 9, 09, 009
+    OWN_SLOTS = 8                  # THEme P / N / SAVE / DEL <1..8>
+    PUT_MAX = 3                    # colours in one THEme P (the firmware takes 4; 35 characters leave room for 3)
+    NAME_MAX = 15                  # characters of a theme's name the scope keeps
+    NAME_CHARS = "letters, digits, . + - and one blank between two words"
+    _PUT = re.compile(r"P ([1-8]) ([3-9]|1[0-5]) ((?:[0-9A-F]{4}){1,3})")
+    _NAME = re.compile(r"N [1-8] ([A-Za-z0-9.+-]+(?: [A-Za-z0-9.+-]+)*)")
+    _SLOT = re.compile(r"(?:SAVE|DEL) [1-8]")
     choices = None
+
+    @classmethod
+    def _theme_word(cls, second):
+        """THEme P / N / SAVE / DEL with what follows them (second: the text behind `THEme `)."""
+        if cls._SLOT.fullmatch(second):
+            return True
+        put = cls._PUT.fullmatch(second)
+        if put:                                                    # all of them inside e..15
+            return int(put.group(2)) + len(put.group(3)) // 4 - 1 <= 15
+        name = cls._NAME.fullmatch(second)
+        return bool(name) and len(name.group(1)) <= cls.NAME_MAX
 
     def __call__(self, value):
         if isinstance(value, str):
@@ -254,6 +293,10 @@ class DecodeArg:
                 return value
             if first == "COLour" and self._COLOUR.fullmatch(second):
                 return value
+            if first == "THEme" and self._theme_word(second):
+                return value
+            if first == "SENsor" and sensors.command_ok(second):
+                return value
             if first == "KEY" and self._SYSTEM_KEY.fullmatch(second):
                 raise BadArgument("KEY 9 is the System key: its menu holds the factory reset (Default setting) and a "
                                   "long press of it arms a firmware update. The firmware refuses it; so does this table")
@@ -263,7 +306,12 @@ class DecodeArg:
         lo, hi = self.COLOUR_INDEX
         return (list(self.SINGLE) + [f"{a} {b}" for a, seconds in self.SECOND.items() for b in seconds]
                 + ["UPDATE 10", "UPDATE 45", "UPDATE 240"]
-                + [f"COLour {n} {v}" for n in range(lo, hi + 1) for v in ("0000", "FFFF")] + ["COLour 5 F800"])
+                + [f"COLour {n} {v}" for n in range(lo, hi + 1) for v in ("0000", "FFFF")] + ["COLour 5 F800"]
+                + ["THEme P 1 3 0000", "THEme P 8 3 FFFF0000F800", "THEme P 4 13 07E0001FFFFF", "THEme P 8 15 ABCD",
+                   "THEme P 2 14 12345678", "THEme N 1 A", "THEme N 8 Night shift 2.0", "THEme N 5 a+b-c.d"]
+                + [f"THEme {word} {s}" for word in ("SAVE", "DEL") for s in (1, self.OWN_SLOTS)]
+                + ["SENsor TC", "SENsor LOOP", "SENsor CJ 30", "SENsor MVA 66.7", "SENsor M -1.25", "SENsor SU bar",
+                   "SENsor SU -", "SENsor ALARM OUTSIDE", "SENsor HI 130", "SENsor REF V", "SENsor PT 1000", "SENsor MA100 20"])
 
 
 # ---- entries ----
@@ -293,7 +341,8 @@ class Entry:
     merge: str = "path"                          # queued sets collapse to the latest: per "path", per "word"
     #                                              (all words of the argument but the last: `PROTO`, `COLour 5`;
     #                                              a single word is never merged), or "never" (each one counts)
-    never_merge: FrozenSet[str] = frozenset()    # merge "word": first words that are events all the same (KEY)
+    never_merge: FrozenSet[str] = frozenset()    # merge "word": first words, or first two, that are events all the
+    #                                              same (KEY; THEme SAVE, whose place among the colours counts)
     requires: Tuple[Tuple[str, str, str], ...] = ()   # preconditions the link enforces: (kinds, fact, wanted)
     #                                              with kinds "set" / "query" / "both"; facts in FACT_QUERY
     note: str = ""                               # a precondition the GUI should respect (not enforced here)
@@ -342,7 +391,7 @@ class Command:
             return None
         if self.entry.merge == "word":
             words = self.arg.split(" ")
-            if len(words) < 2 or words[0] in self.entry.never_merge:
+            if len(words) < 2 or words[0] in self.entry.never_merge or " ".join(words[:2]) in self.entry.never_merge:
                 return None
             return (self.entry.path, *words[:-1])
         return self.entry.path
@@ -474,14 +523,19 @@ _set(":PRACTISE:KEYSET", Keywords(*(str(k) for k in (1, 2, 3, 4, 5, 6, 7, 8, 9, 
      note="9 opens the System menu (Default setting, Auto Calibration)")
 
 # the patch (fw/decode_ui.c)
-_both(":DECode", DecodeArg(), reply=Reply.TEXT, needs=PATCH, needs_query=PATCH_OR_SAFE, query_args=("M", "L"),
-      caution=frozenset({"UPDATE", "REBOOT", "GEN", "KEY 5", "KEY 16"}), safe_words=frozenset({"UPDATE", "REBOOT"}),
-      final_words=frozenset({"UPDATE", "REBOOT"}), merge="word", never_merge=frozenset({"KEY"}),
+# THEme P / N / SAVE / DEL are never merged while queued: a P of three colours and a later one of one colour from
+# the same entry are different settings, and a SAVE must stay behind the colours it is to write.
+_both(":DECode", DecodeArg(), reply=Reply.TEXT, needs=PATCH, needs_query=PATCH_OR_SAFE, query_args=("M", "L", "T", "S"),
+      caution=frozenset({"UPDATE", "REBOOT", "GEN", "KEY 5", "KEY 16"} | {f"THEme DEL {s}" for s in range(1, 9)}),
+      safe_words=frozenset({"UPDATE", "REBOOT"}), final_words=frozenset({"UPDATE", "REBOOT"}), merge="word",
+      never_merge=frozenset({"KEY", "THEme P", "THEme N", "THEme SAVE", "THEme DEL"}),
       note="the report ends with the line `# end`; on builds before it, 0.3 s of silence ends it. KEY 5 (Mode) and "
            "KEY 16 (Auto) change what the scope is doing; KEY 9 (System) cannot be sent. The query with the text M "
            "(`:DECode? M`, builds from 28899978 on) answers with the multimeter in one line and `# end`: "
            "parsers.parse_dmm_line; with the text L (builds from 28915367 on) with the scope's packet log: "
-           "parsers.parse_packet_log. An older build answers either with its report")
+           "parsers.parse_packet_log; with the text T (builds from 29184522 on) with the chosen theme and the own "
+           "theme slots: parsers.parse_theme_list. An older build answers each of them with its report. THEme DEL "
+           "deletes an own theme from the scope's drive")
 _both(":MEMory", Keywords("CH1", "CH2", "DIFF", "BOTH", exact=True), reply=Reply.FRAMED,
       lengths=(0, 4000, 8000, 16000), timeout=framed_timeout(16000), needs=PATCH, readback=False, merge="never",
       requires=(("query", "run", "STOP"),),

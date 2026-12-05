@@ -38,7 +38,9 @@ CODE_REGIONS = [(0x0804A498, 0x0804D7A0), (0x0804E404, 0x08050B60),     # fw/lin
                 (0x080627D0, 0x08063FA8), (0x08064EF4, 0x0806EB34),
                 (0x08077888, 0x0807A8F8), (0x0807A8FC, 0x0807B390),     # FLASH5 .. FLASH8: the string pool
                 (0x0807B394, 0x0807B9D4), (0x0807BCC8, 0x0807C068),
-                (0x0807C7BC, BASE + APP_LEN)]                            # FLASH10: the end of the slot
+                (0x08064BAC, 0x08064C74),                                # FLASH9: behind the SCPI table
+                (0x0807C7BC, BASE + APP_LEN)] + [                        # FLASH10: the end of the slot
+                (0x08056044, 0x08059C60), (0x08059E44, 0x0805A3E4), (0x0805A7AC, 0x0805A988), (0x0805AB6C, 0x0805B2EC), (0x0805B4D0, 0x0805C3D8), (0x0805C5BC, 0x0805EB4C), (0x0805ED30, 0x0805EF0C), (0x0805F2D4, 0x0805F4B0), (0x0805F694, 0x0805FE14), (0x0805FFF8, 0x0806077C), (0x08060960, 0x080612C0)]   # FLASH11 .. FLASH21: font 5 glyphs no text draws
 STRING_AREAS = [(0x08077774, 0x08077884), (0x0807C14C, 0x0807C414), (0x0807B9D8, 0x0807BCC8)]     # the moved English strings
 SCPI_TABLE = (0x08063FE4, 0x08064BAC)             # the SCPI command tree (in the 14-px 2-byte glyphs 2..106; FLASH9 of step 5a)
 REGIONS = CODE_REGIONS + STRING_AREAS + [SCPI_TABLE,
@@ -47,6 +49,7 @@ REGIONS = CODE_REGIONS + STRING_AREAS + [SCPI_TABLE,
 # tools/build_patch.py writes them; a new site must be added here by hand, on purpose.
 SITES = [(0x0800F574, 8), (0x08031B28, 4), (0x08031B30, 4),           # Bessel table literals
          (0x08018638, 4), (0x0803D52A, 4), (0x08020476, 4),           # bl overlay_flush / decode_task / key_hook
+         (0x0802047E, 4),                                             # key task, multimeter handler: bl dmm_key_hook
          (0x08033774, 4), (0x08018604, 4),                            # set_pixel entry: b.w sp_entry; bl render_hook
          (0x08018628, 4),                                             # display task, multimeter renderer: bl dmm_hook
          (0x0801DF22, 8), (0x0801DF60, 8), (0x0801E01C, 8), (0x0801E028, 8),   # SCPI node names
@@ -64,6 +67,18 @@ SITES = [(0x0800F574, 8), (0x08031B28, 4), (0x08031B30, 4),           # Bessel t
 # ---- what step 5 must have left as it is, or changed in exactly this way ----
 CJK_LISTS = [(0x0807A8F8, 0x20000534), (0x0807B390, 0x20000530)]      # (list, the word of the initialised data that points at it)
 STOCK_KEPT = [(0x0804A1F0, 0x0804A496, "the Omega's glyphs of fonts 0, 1, 3, 4, 5"),
+              (0x08055E62, 0x08056044, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x08059C60, 0x08059E44, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0805A3E4, 0x0805A7AC, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0805A988, 0x0805AB6C, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0805B2EC, 0x0805B4D0, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0805C3D8, 0x0805C5BC, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0805EB4C, 0x0805ED30, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0805EF0C, 0x0805F2D4, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0805F4B0, 0x0805F694, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0805FE14, 0x0805FFF8, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x0806077C, 0x08060960, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
+              (0x080612C0, 0x080612C2, "font 5: glyphs that are drawn (and the unaligned ends of freed ones)"),
               (0x08063FA9, 0x08063FE3, "entries 0 and 1 of the 14-px table of 2-byte glyphs (Omega and its twin)"),
               (0x08062762, 0x080627D0, "entries 0 and 1 of the font-3 table of 2-byte glyphs"),
               (0x0807C068, 0x0807C14C, "the list of the 2-byte characters (entry 0: Omega)"),
@@ -244,7 +259,10 @@ def main():
     print(f"      {inside} changed bytes inside the code regions, string tables and string areas; {len(runs)} runs outside:")
     for lo, hi in runs:
         print(f"        {lo:08X}..{hi - 1:08X} ({hi - lo} B)")
-    stray = [(lo, hi) for lo, hi in runs if not any(s <= lo and hi <= s + n for s, n in SITES)]
+    # every changed byte of a run at a known site (a run may join two neighbouring sites: key_hook and
+    # dmm_key_hook are 8 bytes apart; the unchanged bytes between them are not changes)
+    stray = [(lo, hi) for lo, hi in runs
+             if any(image[a - BASE] != blank[a - BASE] and not any(s <= a < s + n for s, n in SITES) for a in range(lo, hi))]
     check("every change outside the regions is at a known patch site", not stray,
           " ".join(f"{lo:08X}..{hi - 1:08X}" for lo, hi in stray))
     all_regions = sorted(REGIONS)

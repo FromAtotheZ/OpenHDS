@@ -11,7 +11,7 @@ import numpy as np
 
 import helpers
 from scopelink import parsers, table
-from scopelink.sim import SimScope, SimTransport
+from scopelink.sim import TEST_GONE_BUILD, SimScope, SimTransport
 from scopelink.table import TABLE, Reply, build_query, build_set
 
 
@@ -589,6 +589,14 @@ class Patch(unittest.TestCase):
             self.assertNotIn(b"theme=", raw)
             r = parsers.parse_decode_report(raw)
             self.assertEqual((r.ended, r.theme, r.build), (False, None, 28771234))
+
+    def test_no_colour_test_on_the_builds_without_it(self):
+        sim = SimScope(build=TEST_GONE_BUILD)                    # (:DECode TEST was taken out of the firmware: nothing)
+        sim.feed(b":DECode TEST")
+        self.assertEqual(parsers.parse_decode_report(ask(sim, b":DECode?")).fields["warn"], "0")
+        old = SimScope(build=TEST_GONE_BUILD - 1)
+        old.feed(b":DECode TEST")
+        self.assertEqual(parsers.parse_decode_report(ask(old, b":DECode?")).fields["warn"], "128")
 
     def test_theme(self):
         sim = SimScope()

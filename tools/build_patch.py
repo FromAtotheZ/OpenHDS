@@ -21,7 +21,8 @@ Patches (addresses in analysis/NOTES.md):
   4. display task: `bl flush` at 0x08018638 -> `bl overlay_flush`
   5. main loop: `bl FUN_08016048` at 0x0803D52A -> `bl decode_task` (packet hunt)
   5b. key task: `bl scope_key_handler` at 0x08020476 -> `bl key_hook` (the keys of the list menus:
-      the Decode settings list, and the stock Trigger / Channel / Hori menus as lists, fw/scope_lists.c)
+      the Decode settings list, and the stock Trigger / Channel / Hori menus as lists, fw/scope_lists.c);
+      `bl FUN_08035B7C` at 0x0802047E -> `bl dmm_key_hook` (the System lists in multimeter mode)
   5c. set_pixel (FUN_08033774): its first two instructions -> `b.w sp_entry` (fw/strip_pixel.S: a row
       window for strip drawing; every call the stock firmware makes runs a copy of the stock code)
   5d. display task: `bl scope_renderer` at 0x08018604 -> `bl render_hook` (fw/strip_pixel.S, fw/strips.c:
@@ -89,8 +90,22 @@ REGIONS = [
     ("FLASH6", ".text6", 0x0807A8FC, 0x0807B390),    # ... and the CJK code-point list of font 3 behind its first 4 bytes
     ("FLASH7", ".text7", 0x0807B394, 0x0807B9D4),    # ... and the other CJK code-point list
     ("FLASH8", ".text8", 0x0807BCC8, 0x0807C068),    # ... and what the moved English strings leave of their last piece
+    ("FLASH9", ".text9", 0x08064BAC, 0x08064C74),    # the 14-px 2-byte glyphs behind the SCPI table (SCPI_TABLE: 2026-12-04)
     ("FLASH10", ".text10", 0x0807C7BC, SLOT_END),    # the end of the slot, behind the stock image
-]                                                    # (FLASH9 of step 5a holds the SCPI tree now: SCPI_TABLE)
+    # (2026-12-04) the glyphs of font 5 (60 px) that no text can draw: it draws only the stock multimeter's unit,
+    # one of 14 constant strings (analysis/glyphs_deepdive.md); kept: space A E F H M V k m n p u z
+    ("FLASH11", ".text11", 0x08056044, 0x08059C60),  # font 5 glyphs '!'..'@'
+    ("FLASH12", ".text12", 0x08059E44, 0x0805A3E4),  # font 5 glyphs 'B'..'D'
+    ("FLASH13", ".text13", 0x0805A7AC, 0x0805A988),  # font 5 glyphs 'G'
+    ("FLASH14", ".text14", 0x0805AB6C, 0x0805B2EC),  # font 5 glyphs 'I'..'L'
+    ("FLASH15", ".text15", 0x0805B4D0, 0x0805C3D8),  # font 5 glyphs 'N'..'U'
+    ("FLASH16", ".text16", 0x0805C5BC, 0x0805EB4C),  # font 5 glyphs 'W'..'j'
+    ("FLASH17", ".text17", 0x0805ED30, 0x0805EF0C),  # font 5 glyphs 'l'
+    ("FLASH18", ".text18", 0x0805F2D4, 0x0805F4B0),  # font 5 glyphs 'o'
+    ("FLASH19", ".text19", 0x0805F694, 0x0805FE14),  # font 5 glyphs 'q'..'t'
+    ("FLASH20", ".text20", 0x0805FFF8, 0x0806077C),  # font 5 glyphs 'v'..'y'
+    ("FLASH21", ".text21", 0x08060960, 0x080612C0),  # font 5 glyphs '{'..0x7F
+]
 TAIL = "FLASH10"                                      # filled last (new with step 5: nothing the scope needs to start)
 TAIL_FILL = 0xDE                                     # what is not code there: `udf`, and not the 0xFF of erased flash
 RAM = ("RAM", ".bss", 0x2000FDE8, 0x20010000)        # above the stock stack: not zeroed, kept over a warm restart
@@ -161,6 +176,7 @@ SCPI_LITERALS = [0x08019FFC, 0x08012F7C]
 BL_SITE = 0x08018638
 MAIN_SITE, SETTLE_FN = 0x0803D52A, 0x08016048
 KEY_SITE, KEY_FN = 0x08020476, 0x0803E4C4            # key_task: bl scope_key_handler
+DMM_KEY_SITE, DMM_KEY_FN = 0x0802047E, 0x08035B7C    # key_task: bl FUN_08035B7C (the multimeter's key handler)
 # set_pixel(y, x, colour, buffer), the only stock routine that writes pixels. The whole function as it
 # must be: push {r4,r5,lr}; mov r4,r0 (the 4 bytes the patch replaces), then the body, which sp_entry
 # runs too. The body is not in this project's sources: the build cuts it out of the stock image into
@@ -257,7 +273,7 @@ HELPER_PATCHES = [
     (0x08015644, bytes.fromhex("30b54104"), "trace_w48"),   # push {r4,r5,lr}; lsls r1,r0,#17
     (0x0801566C, bytes.fromhex("42044ff0"), "trace_w16"),   # lsls r2,r0,#17; mov.w r3,#0x60000000
 ]
-# analyze.c uses the FPU (the firmware enables and uses it); softfp keeps the integer calling
+# analyze.c, wave_csv.c and sensor.c use the FPU (the firmware enables and uses it); softfp keeps the integer calling
 # convention, so it links with the soft-float objects
 FPU_FLAGS = ["-mfpu=fpv4-sp-d16", "-mfloat-abi=softfp", "-fsingle-precision-constant",
              "-Wdouble-promotion", "-fdata-sections"]
@@ -504,7 +520,7 @@ def main():
                os.path.join(FW, "proto.c"), os.path.join(FW, "analyze.c"), os.path.join(FW, "menu.c"),
                os.path.join(FW, "reboot.c"), os.path.join(FW, "theme.c"), os.path.join(FW, "scope_lists.c"),
                os.path.join(FW, "strips.c"), os.path.join(FW, "strip_pixel.S"), os.path.join(FW, "wave_csv.c"),
-               os.path.join(FW, "meter.c"),
+               os.path.join(FW, "meter.c"), os.path.join(FW, "sensor.c"),
                os.path.join(FW, "keepset.c")]             # (last: the placement of everything before it stays what it was)
     # the report's build= field: tells tools/usb_update.py which build answers
     build_id = int(time.time()) - 1767225600      # seconds since 2026-01-01 00:00 UTC
@@ -527,7 +543,7 @@ def main():
     objs = []                                     # separate objects: place() gives every section of each a region
     for src in sources:
         objs.append(os.path.join(BUILD, os.path.basename(src)[:-2] + ".o"))
-        flags = CFLAGS + FPU_FLAGS if src.endswith(("analyze.c", "wave_csv.c")) else CFLAGS
+        flags = CFLAGS + FPU_FLAGS if src.endswith(("analyze.c", "wave_csv.c", "sensor.c")) else CFLAGS
         run(tool("gcc"), *flags, f"-DBUILD_ID={build_id}", "-I", BUILD, "-c", src, "-o", objs[-1])
     place(objs)
     users = ram2_users(objs)
@@ -540,7 +556,7 @@ def main():
         sys.exit(".data is not empty - nothing would initialise it on the scope")
     for name, section, lo, hi in REGIONS + [RAM, RAM2]:
         n, addr = sizes.pop(section, (0, lo))
-        if addr != lo or n > hi - lo:
+        if addr < lo or addr > lo + 7 or addr + n > hi:   # (a start up to 7 bytes in: the alignment of 64-bit fields, as in RAM2)
             sys.exit(f"{section}: {n} bytes at {addr:#x} do not fit {name} ({hi - lo} bytes at {lo:#x})")
         sizes[name] = (n, addr)
     if set(sizes) != {name for name, _, _, _ in REGIONS + [RAM, RAM2]}:
@@ -628,6 +644,10 @@ def main():
     if bytes(img[KEY_SITE - BASE:KEY_SITE - BASE + 4]) != bl(KEY_SITE, KEY_FN):
         sys.exit("key handler call not found - wrong firmware?")
     put(KEY_SITE, bl(KEY_SITE, syms["key_hook"]))
+    # ... and in multimeter mode FUN_08035B7C(key) -> dmm_key_hook(key), which calls it for every key it does not use
+    if bytes(img[DMM_KEY_SITE - BASE:DMM_KEY_SITE - BASE + 4]) != bl(DMM_KEY_SITE, DMM_KEY_FN):
+        sys.exit("multimeter key handler call not found - wrong firmware?")
+    put(DMM_KEY_SITE, bl(DMM_KEY_SITE, syms["dmm_key_hook"]))
     # 5c. set_pixel: entry -> sp_entry, which runs the two replaced instructions and, for every pointer
     # that is not a strip tag, the stock code that follows them, which it has as a copy: the same 56 bytes
     at = PIXEL_SITE - BASE
@@ -701,11 +721,13 @@ def main():
     # 8. the SCPI tree as a table in flash: last, so that the table is the tree of this very image.
     # Its place: inside entries 2..112 of the 14-px glyph table (which the glyph literals alone
     # reach), no code region, and still the stock bytes.
+    # The rest of those entries, up to SCPI_TABLE_SPARE, is code region FLASH9 (exactly that, nothing more).
     base14, entries, stride = GLYPH14
     lo, hi = SCPI_TABLE
     if (not base14 + 2 * stride <= lo < hi <= SCPI_TABLE_SPARE <= base14 + entries * stride or lo % 4 or
-            any(a < SCPI_TABLE_SPARE and lo < b for _, _, a, b in REGIONS) or
-            img[lo - BASE:SCPI_TABLE_SPARE - BASE] != orig[lo - BASE:SCPI_TABLE_SPARE - BASE]):
+            any(a < hi and lo < b for _, _, a, b in REGIONS) or
+            {r: (a, b) for r, _, a, b in REGIONS}.get("FLASH9") != (hi, SCPI_TABLE_SPARE) or
+            img[lo - BASE:hi - BASE] != orig[lo - BASE:hi - BASE]):
         sys.exit("the place of the SCPI table is not free")
     open(os.path.join(BUILD, "mcu_app_pre_scpi.bin"), "wb").write(img)
     planned += scpi_rework(img, [(a, b) for _, _, a, b in REGIONS])

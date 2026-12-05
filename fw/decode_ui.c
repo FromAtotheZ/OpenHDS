@@ -13,6 +13,8 @@
  *                               actions the Save and Service lists leave for the main loop, and in
  *                               multimeter mode the statistics and keys of fw/meter.c)
  *   key_hook                    replaces the key task's `bl scope_key_handler` (the keys of the lists)
+ *   dmm_key_hook                replaces the key task's `bl FUN_08035B7C` (the System lists in
+ *                               multimeter mode)
  * The stock popups: with the lists on and none open, a one-line stock popup is shown as a line on
  * the bottom edge of the plot instead (fw/scope_lists.c: sm_tick takes it over, sm_frame draws it
  * at the end of overlay_flush, on the line above whatever the result block has there).
@@ -58,6 +60,7 @@
 #include "strip.h"
 #include "strips.h"
 #include "scope_lists.h"
+#include "sensor.h"
 #include "theme.h"
 
 #define MAGIC    0xDEC0DE09u       /* bump when S changes layout: S survives warm resets */
@@ -104,7 +107,7 @@ enum { HUNT_OFF, HUNT_ARM, HUNT_WAIT,
        HUNT_REBOOT };              /* restart through the bootloader at S.log_sync */
 enum { SRC_CH1, SRC_CH2, SRC_DIFF, SRC_COUNT };           /* S.ch: what a single-line decode reads */
 enum { W_CLIP = 1, W_AC = 2, W_OFF = 4,                   /* S.warn: warnings of the last run */
-       W_TEST = 0x80 };                                   /* and the colour test (:DECode TEST) */
+       };                                   /* (0x80 was the colour test, :DECode TEST: taken out 2026-12-04) */
 #define SNAP_BLOCK_MS 50           /* :SNAP? wait per block: in DMM mode the ready flag alone is not enough */
 enum { PLACE_BOTTOM, PLACE_TOP, PLACE_OFF, PLACE_COUNT };
 enum { LOG_DECODE = 1, LOG_DMM };
@@ -130,7 +133,7 @@ static struct {
         uint32_t sum[3];           /* hash of the samples each pass read (tools/device_decode_test.py) */
         struct {
             uint32_t dmm_last;     /* sum[0]: DMM_LAST */
-            uint16_t strip_t[4];   /* sum[1..2]: timing of `:DECode X 6 / 7` (strips.c), until a decode run overwrites it */
+            uint16_t strip_t[4];   /* sum[1..2]: (the timing of `:DECode X 6 / 7`, taken out: the report's sf= / sp= read 0) */
         };
     };
     uint8_t  view;                 /* VIEW_* (packets.h) */
@@ -209,6 +212,15 @@ void *memset(void *d, int c, unsigned n)
     return d;
 }
 
+void *memcpy(void *d, const void *s, unsigned n)  /* (GCC calls it for a copy of a large struct: the meter's settings) */
+{
+    uint8_t *p = d;
+    const uint8_t *q = s;
+    while (n--)
+        *p++ = *q++;
+    return d;
+}
+
 static int safe_mode(void)
 {
     return S.magic == MAGIC_SAFE || S.magic == MAGIC_SAFE_UPDATE || S.magic == MAGIC_SAFE_REBOOT;
@@ -242,7 +254,7 @@ static unsigned theme(void)
     return theme_cur();                           /* (theme.c: the byte also holds the grid level) */
 }
 
-static void set_theme(unsigned n)                 /* 1..4: decode_task writes it from its next pass on */
+static void set_theme(unsigned n)                 /* 1..15: decode_task writes it from its next pass on */
 {
     theme_set(n);
     if (!n)
@@ -365,10 +377,9 @@ static void feed_dec(void *c, int8_t s) { dec_feed(c, s); }
  * the mode is written can be the readout before's. In a hunt that end was a false find, in a
  * decode a wrong last byte and positions 312 samples off, in `:MEMory?` a capture the PC took for
  * good. What is left: about one read in seventy is one sample early or late as a whole (no wait
- * changes that; the record is whole). `:DECode X 301` leaves the wait out for the bench (as it was
- * before step 16), `X 300` puts it back; one byte in RAM2, so it is there after every start. */
+ * changes that; the record is whole). (`:DECode X 301` / `X 300`, a switch to leave the wait out for
+ * the bench, were taken out 2026-12-04 to make room.) */
 #define READ_SETTLE_MS 2
-static RAM2 uint8_t rd_open_skip;
 
 /* A bench instrument (step 20): the capture memory read while the scope RUNS, to find out whether
  * samples can be had as a stream. The stock screen query reads its decimated window through the
@@ -393,8 +404,7 @@ static void readout_open(int32_t start, uint32_t n)
 {
     if (!(stream_x & STREAM_NO_MODE)) {
         fw_fpga_write(0x39, 1);                   /* enter memory-readout mode */
-        if (!rd_open_skip)
-            fw_delay_ms(READ_SETTLE_MS);          /* (the SysTick countdown: one ms less at the worst) */
+        fw_delay_ms(READ_SETTLE_MS);              /* (the SysTick countdown: one ms less at the worst) */
         fw_fpga_wait(0x4E);
     }
     fw_fpga_window((uint32_t)start, n);           /* first sample (two's complement), step 1, n samples */
@@ -412,6 +422,8 @@ static void readout_close(void)
         fw_fpga_write(0x39, 0);                   /* leave readout mode */
     fw_fpga_write(0x4D, 1);
 }
+
+void key_sample(void);                            /* (the list keys while a long read runs: below, at key_turn) */
 
 /* The first n samples of the record for a one-sample consumer. ch 0 / 1 = CH1 / CH2. ch 2 = the
  * pair CH1 - CH2 (RS-485 Data+ on CH1, Data- on CH2): the consumer gets decoder.h diff_sample().
@@ -434,6 +446,8 @@ uint32_t fifo_read(int ch, uint32_t n, feed_fn feed, void *ctx)
         }
         h = h * 31u + (uint8_t)s;
         feed(ctx, (int8_t)s);
+        if (!(i & 1023u))
+            key_sample();                         /* (a decode makes the pass long: the list keys meanwhile) */
     }
     readout_close();
     if (clip > n / 512)
@@ -482,6 +496,8 @@ uint32_t fifo_read2(uint32_t n, feed2_fn feed, void *ctx)
         int8_t a = (int8_t)fw_fpga_read(FW_FIFO_REG[0]), b = (int8_t)fw_fpga_read(FW_FIFO_REG[1]);
         h = h * 31u + (uint8_t)a;
         feed(ctx, a, b);
+        if (!(i & 1023u))
+            key_sample();
     }
     readout_close();
     return h;
@@ -599,7 +615,7 @@ static int run_decode(void)
     S.page = S.pkt = S.sub = 0;
     dec_clear();
     S.sum[0] = S.sum[1] = S.sum[2] = 0;
-    S.warn &= W_TEST;
+    S.warn = 0;
 
     int pr = S.proto < P_COUNT ? S.proto : P_DMX;
     int two = S.proto < P_COUNT && proto_channels(pr) == 2, ch = two ? 0 : S.ch < SRC_COUNT ? S.ch : 0;
@@ -1162,6 +1178,15 @@ static void key_turn(void);                       /* the keys that wait while st
  * Its frame is kept small (the logger and the hunt are hunt_tick, a function of their own): an
  * action of the Save list runs the stock save routines from here (sm_run_pending), with less of
  * our stack under them than the stock key path has of its own (tools/stack_check.py prints it). */
+static int theme_tick(void);
+static void sen_file_tick(void);
+static void sen_file_now(void)                    /* METER.TXT now if a change waits for it (before an update or a restart) */
+{
+    if (sen_dirty) {
+        sen_dirty = 2;
+        sen_file_tick();
+    }
+}
 void decode_task(int arg)
 {
     fw_settle_tick(arg);
@@ -1169,8 +1194,9 @@ void decode_task(int arg)
         S.magic = MAGIC_SAFE;                     /* Back is held while switching on */
         /* ... and strip drawing (strips.c) is switched off for good, not only for this start: the
          * firmware saves the byte at power-off, so a scope that strips have upset does not come
-         * back with them. Menus = List stays (0); Menus = Stock (1) is left alone. */
-        if (FW_SET_MENUS == 2)
+         * back with them. Menus = Stock (1) goes back to List too (the user, 2026-12-04: the way
+         * back as a last resort); List (0) stays, and so does a byte that is neither. */
+        if (FW_SET_MENUS == 1 || FW_SET_MENUS == 2)
             FW_SET_MENUS = 0;
     }
     if (S.magic == MAGIC_SAFE_UPDATE) {           /* :DECode UPDATE in safe mode: arm, then restart */
@@ -1198,11 +1224,16 @@ void decode_task(int arg)
     if (S.magic != MAGIC)
         return;
     /* The Decode list goes with its bar (Menu Time, another menu or mode); a list of a stock menu
-     * when its time is over or the stock menu state has moved on (sm_shown). */
+     * when its time is over or the stock menu state has moved on (sm_shown). A System list in
+     * multimeter mode whose time is over: the multimeter's own menu again, the way the stock Back
+     * brings it back (left current, menu 5 would have the stock renderer draw its bar). */
     if ((S.menu.flags & MENU_OPEN) && !(SM_LIST(&S.menu) ? sm_shown(&S.menu) : bar_shown())) {
+        int dmm = sm_dmm_list(&S.menu);
         S.menu.flags &= (uint8_t)~(MENU_OPEN | SM_BITS);
         S.menu.sel = S.menu.top = 0;              /* (with no list open the two bytes mean something else: scope_lists.h) */
         fw_redraw_wave();
+        if (dmm)
+            fw_dmm_key(KEY_BACK);
     }
     if (FW_MS < S.seen_ms) {                      /* restarted (S survives core resets): no hunt, */
         sm_reset();                               /* (first, so that nothing is kept in a register across it: the frame stays small) */
@@ -1220,17 +1251,22 @@ void decode_task(int arg)
         S.hunt = HUNT_REBOOT;
         S.log_sync = FW_MS + S.tries * 1000u;     /* time for the PC to copy Scope.upp */
         S.logging = 0;
+        sen_file_now();                           /* (a change of the meter's settings not yet in METER.TXT) */
         log_close();                              /* the drive goes to the PC */
-        fw_update_arm();
+        fw_settings_save();                       /* the settings as they are now, as the power key saves them: the */
+        fw_update_arm();                          /* install brings them back (keepset), not those of the last power-off */
         return;
     }
     if (S.hunt == HUNT_REBOOT) {                  /* nothing else runs while it waits */
+        sen_file_now();                           /* (:DECode REBOOT: still the command device - an update's wait is a drive) */
         restart_when_due();
         return;
     }
     if (sm_run_pending(&S.menu))                  /* an action row of the Save list on this pass: its stock routine, nothing else */
         return;
     sm_tick(&S.menu);                             /* no stock popup under a list */
+    if (!theme_tick())                            /* the own themes' files: one read or write per pass; */
+        sen_file_tick();                          /* ... and when they have nothing to do, the sensors' settings file (one action) */
     meter_count();                                /* the multimeter, either screen: one more reading of the chip? (`:DECode? M`) */
     if (meter_on())                               /* the meter screen: statistics, its keys, the rows of the log; called from here, */
         meter_tick();                             /* with 8 bytes of ours under it (not under hunt_tick's frame) */
@@ -1239,10 +1275,47 @@ void decode_task(int arg)
     hunt_tick();
 }
 
+/* ---- the list keys during a long pass in scope mode ----------------------------------------------------------
+ * The key task looks at the matrix once per pass. A decode or the hunt makes a pass about 0.2 s, and a list key tapped
+ * inside one was never seen (the user 2026-12-05, in the multimeter: a missed step, the Menu Time running on from the
+ * last key seen). key_sample() looks while the long work runs (the sample reads, the frame's push, each pass); Back or
+ * an arrow seen down and up again before the key task saw it is kept and handed over as a remote key (key_turn). Strips
+ * have their own (strips.c kb_poll); the meter screen its own (meter.c meter_keys_poll). */
+static RAM2 uint8_t ks_kb, ks_tap, ks_on;        /* the key the last sample saw (0x80: the key task has not), the one kept,
+                                                    sampling on (scope mode, no strips: set by key_turn once a pass) */
+
+void key_sample(void)                             /* (a leaf: it runs at the bottom of the decode's deepest stack) */
+{
+    uint32_t raw = FW_KEY_RAW;
+    unsigned k = FW_KEY_CODE(KEY_BACK) == raw ? (unsigned)KEY_BACK : 0u, old = ks_kb & 31u;
+    if (!ks_on)
+        return;
+    for (unsigned c = KEY_UP; c <= KEY_RIGHT; c++)
+        if (FW_KEY_CODE(c) == raw)
+            k = c;
+    if (k == old) {
+        if ((ks_kb & 0x80u) && FW_KEY_LATCH == k && (k == KEY_BACK || FW_KEY_FIRST))
+            ks_kb = (uint8_t)k;                   /* the key task has it now: its release is no tap */
+        return;
+    }
+    if ((ks_kb & 0x80u) && !k && !ks_tap)
+        ks_tap = (uint8_t)old;                    /* down and up again before the key task looked */
+    ks_kb = (uint8_t)(k && !(FW_KEY_LATCH == k && (k == KEY_BACK || FW_KEY_FIRST)) ? k | 0x80u : k);
+}
+
 static void remote_deliver(int n);
 static __attribute__((noinline)) void key_turn(void)
 {
     int k = strip_key_next();
+    ks_on = (uint8_t)(S.magic == MAGIC && FW_MODE == 0 && !strip_on());
+    if (ks_on)
+        key_sample();
+    else
+        ks_kb = ks_tap = 0;                       /* (the multimeter and strips sample their own keys) */
+    if (!k && ks_tap && !FW_KEY_REMOTE) {         /* a list key tapped inside the last long pass */
+        k = ks_tap;
+        ks_tap = 0;
+    }
     if (k)
         remote_deliver(k);
 }
@@ -1402,7 +1475,7 @@ static int block_y(int lines)
  * at the top the bottom edge is free, unless the warning is there. */
 static int over_y(int y0)
 {
-    return S.place != PLACE_TOP ? y0 - DY : S.warn & ~W_TEST ? Y_LAST - DY : Y_LAST;
+    return S.place != PLACE_TOP ? y0 - DY : S.warn ? Y_LAST - DY : Y_LAST;
 }
 
 /* Not inlined into overlay_flush (nor is draw_dmm_log): their text buffers must not sit in its frame
@@ -1415,7 +1488,7 @@ static __attribute__((noinline)) int draw_overlay(void *fb)
     };
     /* a line more while a hunt logs, or runs an analysis: its status, below the result */
     int extra = S.hunt != HUNT_OFF && (S.logging || S.proto >= P_COUNT), lines, y0;
-    if (S.warn & ~W_TEST) {                       /* at the other edge */
+    if (S.warn) {                                 /* at the other edge */
         int yw = S.place == PLACE_TOP ? Y_LAST : Y_TOP;
         panel(fb, yw, 1);
         fw_draw_text(X0, yw, S.warn & W_OFF ? "A channel this needs is off: turn it on"
@@ -1663,20 +1736,6 @@ static __attribute__((noinline)) int draw_lane(void *fb)
     if (k >= 0 && pkt_line(&S.dec, (unsigned)k, 0, VIEW_AUTO, 0, t))
         fw_draw_text(x, y0 + 2 * DY, t, FONT, COLOUR0, 0, fb);
     return over_y(y0);
-}
-
-/* :DECode TEST: the 16 colour indices as numbered squares, so one screenshot gives the palette */
-static void draw_colour_test(void *fb)
-{
-    char t[4];
-    menu_fill(fb, 10, 98, 306, 37, 2);
-    for (unsigned i = 0; i < 16; i++) {
-        int x = 12 + 19 * (int)i;
-        menu_fill(fb, x, 100, 16, 16, 8);
-        menu_fill(fb, x + 1, 101, 14, 14, i);
-        *put_uint(t, i) = 0;
-        fw_draw_text(x, 120, t, FONT, COLOUR0, 0, fb);
-    }
 }
 
 static __attribute__((noinline)) void draw_dmm_log(void *fb)      /* below the DMM header */
@@ -1976,7 +2035,12 @@ FAR static int draw_ours(void *fb)
     /* (res_open is not touched here: it is in RAM2, which nothing of ours may read or write while the
      * scope idles - tools/scpi_proof.py counts on that. The two keys that open a list put it right.) */
     /* S survives warm resets; never trust it further than the bounds draw_overlay relies on */
-    if (sm_shown(&S.menu)) {                      /* the list of a stock menu (its rows read the firmware's own settings) */
+    if (FW_MODE == MODE_DMM) {                    /* the meter screen over the stock one, else the logger's line on the stock screen; */
+        if (!meter_draw(fb) && S.logging)         /* over it a System list of ours (scope_lists.c sm_dmm_key) */
+            draw_dmm_log(fb);
+        if (sm_shown(&S.menu))
+            sm_draw(&S.menu, fb);
+    } else if (sm_shown(&S.menu)) {               /* the list of a stock menu (its rows read the firmware's own settings) */
         sm_draw(&S.menu, fb);
     } else if (bar_shown() && list_open() && S.proto < M_END && S.ch < SRC_COUNT) {
         if (L.open)
@@ -1990,12 +2054,7 @@ FAR static int draw_ours(void *fb)
                (lane_view() || (unsigned)S.page * PER_PAGE < ev_room(&S.dec))) {
         /* (result_check first: it may turn the status into "decode again") */
         y = lane_view() && S.status == ST_OK ? draw_lane(fb) : draw_overlay(fb);
-    } else if (FW_MODE == MODE_DMM) {             /* the meter screen over the stock one; else the logger's line on the stock screen */
-        if (!meter_draw(fb) && S.logging)
-            draw_dmm_log(fb);
     }
-    if ((S.warn & W_TEST) && FW_MODE == 0)
-        draw_colour_test(fb);
     return y;
 }
 
@@ -2010,14 +2069,23 @@ void overlay_flush(void *fb)
         return;
     if (meter_quiet())                            /* the meter screen is on the display and nothing of it has changed: no frame */
         return;
-    if (!sm_frame(&S.menu, fb, draw_ours(fb)))    /* (1: a frame the stock renderer drew a popup into that is ours now) */
+    key_sample();
+    if (!sm_frame(&S.menu, fb, draw_ours(fb))) {  /* (1: a frame the stock renderer drew a popup into that is ours now) */
         fw_flush(fb);
+        meter_keys_poll();                        /* (sending the frame is long too: meter.c, and here) */
+        key_sample();
+    }
 }
 
 /* ---- what strip mode (strips.c) needs of this file ----------------------------------------- */
 FAR int ui_magic(void)
 {
     return S.magic == MAGIC;
+}
+
+FAR int ui_dmm_list(void)                         /* (meter.h) */
+{
+    return S.magic == MAGIC && sm_dmm_list(&S.menu);
 }
 
 FAR int ui_ready(void)                            /* ... and decode_task has passed in the last 2 s of this session */
@@ -2273,7 +2341,7 @@ static void row_change(unsigned row, int dir)
         FW_SET_STYLE = !style_full();
         break;
     case ROW_THEME:
-        set_theme((theme() + (dir > 0 ? 1u : THEME_COUNT - 1u)) % THEME_COUNT);
+        set_theme(theme_step(theme(), dir));     /* the built-in ones, then the own slots that hold a theme */
         break;
     case ROW_PLOG:
         if (dir > 0)
@@ -2405,6 +2473,19 @@ void key_hook(int key)
     fw_scope_key(key);
 }
 
+/* Replaces `bl FUN_08035B7C` in the key task (0x0802047E), multimeter mode only; r0 = key code. With
+ * a state block that is set up the System lists may take the key (scope_lists.c sm_dmm_key: Menus =
+ * List and the meter screen on the display); every other key, and every key without that block
+ * (cold start, another build's block, safe mode), is the stock multimeter handler's, as before. */
+void dmm_key_hook(int key)
+{
+    if (S.magic == MAGIC && sm_dmm_key(&S.menu, key))
+        return;
+    if (S.magic == MAGIC && meter_key_ours(key))  /* (the meter screen's keys go to it alone: meter.c) */
+        return;
+    fw_dmm_key(key);
+}
+
 /* ---- Save menu, page 1: soft key 4 opens the Decode menu --------------------------------- */
 
 void save_menu_enter(int arg)
@@ -2485,7 +2566,6 @@ void save_menu_key(int key)
  *                             with no hunt running takes the result or status text off the screen
  *   :DECode CH1|CH2|DIFF      what to decode: a channel, or the pair CH1 - CH2 (RS-485: Data+ on
  *                             CH1, Data- on CH2, both DC); :MEMory CH1|CH2|DIFF sets the same
- *   :DECode TEST              show / hide the 16 colour indices as numbered squares
  *   :DECode COLour <n> <hhhh> palette test: framebuffer colour index n = 3..15 becomes the RGB565
  *                             value hhhh (exactly four hex digits) = FPGA register 0xC0 + n - 3;
  *                             n = 16 is register 0xCD. Nothing is kept: the firmware reloads its
@@ -2496,12 +2576,16 @@ void save_menu_key(int key)
  *                             settings file, so it is there again after a clean power-off
  *   :DECode GRId <n>          brightness of the plot's grid: 0 Normal, 1 Dim, 2 Off, 3 Bright (the Grid
  *                             row of the System list; kept with the theme in the settings)
+ *   :DECode SENsor <w>        the multimeter's sensor (fw/sensor.c sen_command; the METER list's
+ *                             Sensor rows): OFF | TC | CLAMP | TYPE <K|J|T|E|N> | CJ <0..50> |
+ *                             UNIT <C|F|K> | MVA <0.1 .. 10000, 3 decimals>; kept in 1:/METER.TXT,
+ *                             written on the next pass. `:DECode? S` answers "# sensor kind= type=
+ *                             cj= tunit= mva= fits= val= vunit= file=" and "# end" (sensor_report)
  *   :DECode X <n>             strip drawing (strips.c): 1 = the scope screen is drawn in strips and
  *                             only when it has changed, 0 = as the stock firmware draws it (kept
- *                             with the settings; not with Menus = Stock); 6 / 7 = a timing run of
- *                             about 300 frames in 8 strips / 4 strips, every frame drawn and sent:
- *                             the report's sf= / sp= are then the frame and one render pass in ms,
- *                             last / largest. Scope mode, not in the first 10 s after the start.
+ *                             with the settings; not with Menus = Stock). Scope mode, not in the first
+ *                             10 s after the start. (6 / 7, timing runs, were taken out 2026-12-04: the
+ *                             report's sf= / sp= stay 0/0.)
  *                             The same switch is the System list's row "Screen memory" (Strips =
  *                             value 2 of the Menus byte); Back held while switching on (safe mode)
  *                             sets it back to Full for good. The report's st= says what strips do:
@@ -2515,7 +2599,7 @@ void save_menu_key(int key)
  *   :DECode UPDATE [s]        arm a firmware update (USB becomes the drive), restart after s seconds
  *                             (default 45, 10..240) so that the bootloader installs 1:/Scope.upp
  *   :DECode REBOOT            restart through the bootloader now; also ends safe mode
- *                             (UPDATE, REBOOT, COLour, KEY and THEme need their first three
+ *                             (UPDATE, REBOOT, COLour, KEY, THEme and SENsor need their first three
  *                             letters; all other words one)
  *   :DECode LOG ON|OFF        logger (hunt forever, append to 1:/DECODE.TXT)
  *   :DECode FILTER <name>     Any RDM Resp NACK Error PID UID DMX Disc (first 3 letters)
@@ -2890,6 +2974,276 @@ static void set_colour(const char *w)
     fw_fpga_write(0xC0 + n - 3, (int)v);
 }
 
+/* ---- own themes: the files 1:/THEME1.TXT .. THEME8.TXT (theme.c; analysis/theme_design.md) ----------
+ * In RAM2, new at every start (an exception to its rule, link.ld: what is read from a file): the slots
+ * read this session (a bit each), the slots to write and to empty (`:DECode THEme SAVE / DEL`), and the
+ * text of one file. One file action per main-loop pass, from decode_task and never from a key or SCPI
+ * handler, and only while the scope is the command device: as a USB drive the PC has the drive, and
+ * afterwards the files are read again. The log shares the firmware's one FIL: closed first (it opens
+ * again with its next row). */
+static RAM2 uint8_t theme_loaded, theme_save, theme_del;
+static RAM2 char theme_text[512];
+
+static void theme_path(char *p, unsigned s)       /* "1:/THEMEn.TXT", n = s + 1 */
+{
+    static const char base[] = "1:/THEME1.TXT";
+    for (unsigned i = 0; i < sizeof base; i++)
+        p[i] = base[i];
+    p[8] = (char)('1' + s);
+}
+
+static __attribute__((noinline)) unsigned theme_read(unsigned s)   /* the file's text into theme_text: its length, 0 = none */
+{
+    char path[16];
+    unsigned n = 0;
+    theme_path(path, s);
+    memset(theme_text, 0, sizeof theme_text);
+    if (fw_file_read(path, theme_text, sizeof theme_text - 1))
+        return 0;
+    while (n < sizeof theme_text - 1 && theme_text[n])
+        n++;
+    return n;
+}
+
+static __attribute__((noinline)) void theme_file_write(unsigned s, unsigned len)   /* the file anew: len bytes of theme_text */
+{
+    char path[16];
+    unsigned bw;
+    theme_path(path, s);
+    if (fw_f_open(FW_FIL, path, FA_CREATE_ALWAYS | FA_WRITE))
+        return;
+    if (len)
+        fw_f_write(FW_FIL, theme_text, len, &bw);
+    fw_f_close(FW_FIL);
+}
+
+static unsigned low_bit(unsigned m)              /* the lowest of bits 0..7 that is set (7 if none) */
+{
+    unsigned s = 0;
+    while (s < 7 && !(m >> s & 1u))
+        s++;
+    return s;
+}
+
+static int theme_tick(void)                       /* 1 if it read or wrote a file on this pass */
+{
+    unsigned s, n;
+    if (FW_USB_HID != 1) {                        /* the PC has the drive: everything is read again afterwards */
+        theme_loaded = 0;
+        return 0;
+    }
+    if (theme_del || theme_save) {                /* a slot to empty (an empty file), else one to write */
+        int del = theme_del != 0;
+        s = low_bit(del ? theme_del : theme_save);
+        if (del)
+            theme_del &= (uint8_t)~(1u << s);
+        else
+            theme_save &= (uint8_t)~(1u << s);
+        n = del || !theme_slot[s].used ? 0 : theme_json(&theme_slot[s], theme_text, sizeof theme_text);
+        if (!del && !n)
+            return 0;
+        log_close();
+        theme_file_write(s, n);
+        return 1;
+    }
+    if (theme_loaded == 0xFF)
+        return 0;
+    s = low_bit(~theme_loaded & 0xFFu);
+    theme_loaded |= (uint8_t)(1u << s);
+    log_close();
+    n = theme_read(s);
+    if (n && theme_parse(theme_text, n, &theme_slot[s]))  /* (a file that is no theme leaves the slot untouched: emptied here) */
+        theme_slot_named(s);
+    else
+        theme_slot[s].used = 0;
+    return 1;
+}
+
+/* ---- the sensors' settings: the file 1:/METER.TXT (fw/sensor.c; analysis/meter_sensors_design.md) ------------
+ * The same rules as the theme files, and the same text buffer: from the main loop, one action a pass (only when
+ * the themes had none), only while the scope is the command device, the log closed first. A change waiting to be
+ * written (sen_dirty: on the scope SEN_WRITE_MS after its last change, by a command on the next pass) goes first;
+ * then, once after the start and after each time the scope was a USB drive, the file is read. No file: the
+ * defaults (and the old Thermocouple K switch becomes the sensor, meter.c). */
+static __attribute__((noinline)) void sen_file_tick(void)
+{
+    static const char path[] = "1:/METER.TXT";
+    struct sen_set s;
+    unsigned n = 0, bw;
+    if (FW_USB_HID != 1) {
+        sen_loaded = 0;
+        return;
+    }
+    sen_ready();
+    if (sen_dirty && (sen_dirty == 2 || FW_MS - sen_dirty_ms >= SEN_WRITE_MS)) {
+        n = sen_text(&sen, theme_text, sizeof theme_text);
+        sen_dirty = 0;
+        sen_loaded = 1;
+        log_close();
+        if (fw_f_open(FW_FIL, path, FA_CREATE_ALWAYS | FA_WRITE))
+            return;
+        fw_f_write(FW_FIL, theme_text, n, &bw);
+        fw_f_close(FW_FIL);
+        sen_file = 1;
+        return;
+    }
+    if (sen_loaded)
+        return;
+    sen_loaded = 1;
+    log_close();
+    memset(theme_text, 0, sizeof theme_text);
+    if (!fw_file_read(path, theme_text, sizeof theme_text - 1))
+        while (n < sizeof theme_text - 1 && theme_text[n])
+            n++;
+    if (n) {
+        sen_file = (uint8_t)(sen_parse(theme_text, n, &s) ? 1 : 2);
+    } else {                                      /* (none, or an empty one: the defaults) */
+        sen_file = 0;
+        sen_defaults(&s);
+    }
+    sen_set(&s, 0);                               /* (a new quantity: the meter's numbers start again) */
+    if (!n)
+        meter_sensor_migrate();
+}
+
+static int hex_digit(int c)                       /* 0..15, or -1 */
+{
+    return c >= '0' && c <= '9' ? c - '0' : (c | 0x20) >= 'a' && (c | 0x20) <= 'f' ? (c | 0x20) - 'a' + 10 : -1;
+}
+
+/* `:DECode THEme ...`, w = what follows THEme:
+ *   <n>                      choose theme n = 0..15 (8..15: own slots 1..8)
+ *   PUT <s> <e> <hhhh...>    own slot s = 1..8: colours from palette entry e = 3..15 on, 1 to 4 of four hex
+ *                            digits with no blank between them, all inside e..15 (a command is at most 35
+ *                            characters); an empty slot starts as the stock colours, "Own s"
+ *   NAME <s> <text>          its name: the rest of the line, 15 characters kept, outside ASCII '?'
+ *   SAVE <s> / DEL <s>       write the slot to 1:/THEMEs.TXT / empty it (an empty file): from the main loop
+ * Anything malformed changes nothing. PUT and NAME mark the slot read, so that a file read still to
+ * come does not undo them. */
+static void theme_command(const char *w)
+{
+    int c = w[0] | 0x20, n;
+    unsigned s, e, k = 0;
+    uint16_t v[4];
+    if (c >= '0' && c <= '9') {
+        n = arg_num(&w, 2);
+        if (n >= 0 && n < THEME_COUNT && !*w)
+            set_theme((unsigned)n);
+        return;
+    }
+    if (c != 'p' && c != 'n' && c != 's' && c != 'd')
+        return;
+    w = word2(w);
+    n = arg_num(&w, 1);
+    if (n < 1 || n > THEME_OWN)
+        return;
+    s = (unsigned)n - 1u;
+    if (c == 's' || c == 'd') {
+        if (*w)
+            return;
+        if (c == 'd') {
+            theme_slot[s].used = 0;
+            theme_save &= (uint8_t)~(1u << s);
+            theme_del |= (uint8_t)(1u << s);
+        } else if (theme_slot[s].used) {
+            theme_save |= (uint8_t)(1u << s);
+        }
+        return;
+    }
+    if (*w != ' ')
+        return;
+    while (*w == ' ')
+        w++;
+    if (c == 'n') {
+        char name[16];
+        for (; w[k] && k < sizeof name - 1; k++)
+            name[k] = w[k] >= 0x20 && w[k] <= 0x7E ? w[k] : '?';
+        if (!k)
+            return;
+        if (!theme_slot[s].used)
+            theme_slot_new(s);
+        for (unsigned i = 0; i < sizeof name; i++)
+            theme_slot[s].name[i] = i < k ? name[i] : 0;
+    } else {                                      /* PUT */
+        n = arg_num(&w, 2);
+        if (n < 3 || n > 15 || *w != ' ')
+            return;
+        e = (unsigned)n;
+        while (*w == ' ')
+            w++;
+        for (; w[0] && k < 4; k++, w += 4) {
+            int d0 = hex_digit(w[0]), d1 = d0 < 0 ? -1 : hex_digit(w[1]), d2 = d1 < 0 ? -1 : hex_digit(w[2]), d3 = d2 < 0 ? -1 : hex_digit(w[3]);
+            if (d3 < 0)
+                return;
+            v[k] = (uint16_t)(d0 << 12 | d1 << 8 | d2 << 4 | d3);
+        }
+        if (!k || *w || e + k - 1u > 15u)
+            return;
+        if (!theme_slot[s].used)
+            theme_slot_new(s);
+        for (unsigned i = 0; i < k; i++)
+            theme_slot[s].c[e - 3u + i] = v[i];
+    }
+    theme_loaded |= (uint8_t)(1u << s);
+}
+
+/* `:DECode? T`: "# themes cur=<0..15>", then for each own slot "# own <s> used=0", or
+ * "# own <s> used=1 c=<13 x hhhh, comma-separated> name=<name>" (the name last: it may hold blanks),
+ * then "# end". */
+static __attribute__((noinline)) void theme_report(void)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    struct reply r;
+    char t[12];
+    reply_begin(&r);
+    reply_str("# themes cur=");
+    *put_uint(t, theme_cur()) = 0;
+    reply_str(t);
+    for (unsigned s = 0; s < THEME_OWN; s++) {
+        reply_str("\n# own ");
+        *put_uint(t, s + 1u) = 0;
+        reply_str(t);
+        if (!theme_slot[s].used) {
+            reply_str(" used=0");
+            continue;
+        }
+        reply_str(" used=1 c=");
+        for (unsigned k = 0; k < 13; k++) {
+            unsigned v = theme_slot[s].c[k];
+            for (int i = 0; i < 4; i++)
+                t[i] = digits[v >> (12 - 4 * i) & 15u];
+            t[4] = k < 12 ? ',' : 0;
+            t[5] = 0;
+            reply_str(t);
+        }
+        reply_str(" name=");
+        for (unsigned i = 0; i < sizeof theme_slot[s].name - 1 && theme_slot[s].name[i]; i++)
+            reply_putc(theme_slot[s].name[i]);
+    }
+    reply_str("\n# end\n");
+    reply_flush();
+}
+
+/* `:DECode? S`: "# sensor kind=<off|tc|clamp> type=<K|J|T|E|N> cj=<0..50> tunit=<C|F|K> mva=<mV per A, 3 decimals>
+ * fits=<1 if the multimeter is in the function the sensor needs> val=<the sensor's value as the screen shows it,
+ * OL, or - > vunit=<C F K A mA, or - > file=<none|ok|bad|pending>", then "# end". */
+static __attribute__((noinline)) void sensor_report(void)
+{
+    static const char *const file[3] = {"none", "ok", "bad"};
+    struct reply r;
+    char *t = theme_text;                         /* (scratch: the files use it only within one call; the words are ~170 bytes) */
+    reply_begin(&r);
+    reply_str("# sensor ");
+    sen_words(t);
+    reply_str(t);
+    meter_sensor_words(t);
+    reply_str(t);
+    reply_str(" file=");
+    reply_str(sen_dirty ? "pending" : file[sen_file < 3 ? sen_file : 0]);
+    reply_str("\n# end\n");
+    reply_flush();
+}
+
 int scpi_decode(const char *arg)
 {
     if (!ensure_init()) {                         /* safe mode: say so; only UPDATE and REBOOT are accepted */
@@ -2910,6 +3264,10 @@ int scpi_decode(const char *arg)
             meter_report();
         else if ((FW_SCPI_ARG[0] | 0x20) == 'l')
             plog_report();
+        else if ((FW_SCPI_ARG[0] | 0x20) == 't')
+            theme_report();
+        else if ((FW_SCPI_ARG[0] | 0x20) == 's')
+            sensor_report();
         else
             decode_report();
         return 0;
@@ -2952,7 +3310,11 @@ int scpi_decode(const char *arg)
             S.aopt = (uint8_t)((*w - '0') % ana_opts(S.proto));
         break;
     }
-    case 's':                                     /* STOP */
+    case 's':                                     /* SENsor ... (fw/sensor.c sen_command), else STOP */
+        if (word3(arg, "sen")) {
+            sen_command(word2(arg));
+            break;
+        }
         stop_or_clear();
         break;
     case 'c':                                     /* COLour <n> <hhhh>, else CH1 / CH2 */
@@ -2966,12 +3328,10 @@ int scpi_decode(const char *arg)
         if (word3(arg, "key"))
             remote_key(word2(arg));
         break;
-    case 'x': {                                   /* X <n>: strip drawing (strips.c strip_command); 300 / 301: the readout's settle on / off; 400 .. 411: the bench instrument of step 20 */
+    case 'x': {                                   /* X <n>: strip drawing (strips.c strip_command); 400 .. 411: the bench instrument of step 20 */
         const char *w = word2(arg);
         int n = arg_num(&w, 3);
-        if ((n == 300 || n == 301) && !*w)
-            rd_open_skip = (uint8_t)(n - 300);    /* (readout_open) */
-        else if (n >= 400 && n < 408 && !*w)
+        if (n >= 400 && n < 408 && !*w)
             stream_x = (uint8_t)(n - 400);        /* (the bench instrument at readout_open) */
         else if ((n == 410 || n == 411) && !*w)
             fw_fpga_write(0x26, n - 410);         /* the FPGA's roll flag */
@@ -2987,15 +3347,9 @@ int scpi_decode(const char *arg)
     case 'd':                                     /* DIFF: CH1 - CH2 */
         S.ch = SRC_DIFF;
         break;
-    case 't':                                     /* THEme <0..4>, else TEST: colour swatches on / off */
-        if (word3(arg, "the")) {
-            const char *w = word2(arg);
-            int n = arg_num(&w, 1);
-            if (n >= 0 && n < THEME_COUNT && !*w)
-                set_theme((unsigned)n);
-            break;
-        }
-        S.warn ^= W_TEST;
+    case 't':                                     /* THEme <0..15> | PUT | NAME | SAVE | DEL (TEST, the colour swatches, was taken out) */
+        if (word3(arg, "the"))
+            theme_command(word2(arg));
         break;
     case 'u':                                     /* UPDATE [s] */
         if (!word3(arg, "upd") || S.hunt >= HUNT_UPDATE)   /* on its way already: the PC may be copying */

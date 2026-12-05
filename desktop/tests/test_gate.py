@@ -125,7 +125,7 @@ class TableRecheck(unittest.TestCase):
         for word in (b"U", b"UP", b"UPDATE 5", b"UPDATE 999", b"UPGRADE", b"update", b"RE", b"RESET", b"reboot",
                      b"REBOOT NOW", b"G", b"GEN ON", b"GENERATE", b"R", b"run", b"H", b"S", b"LOG", b"LOG  ON",
                      b"FILTER nack", b"PROTO RS485", b"BAUD 1200", b"OPT 9", b"X",
-                     b"GEN INVERT", b"GEN inv", b"THEme 5", b"THEme 01", b"THEME 2", b"THE 2", b"theme 2", b"THEme 2 3",
+                     b"GEN INVERT", b"GEN inv", b"THEme 16", b"THEme 01", b"THEME 2", b"THE 2", b"theme 2", b"THEme 2 3",
                      b"COLour 2 F800", b"COLour 17 F800", b"COLour 3 f800", b"COLour 3 F80", b"COLour 3 F8000",
                      b"COLour 03 F800", b"COLOUR 3 F800", b"COL 3 F800", b"COLour 3", b"COLour 3 F800 1",
                      b"KEY 0", b"KEY 19", b"KEY 01", b"KEY 1 2", b"key 1", b"KEYS 1", b"KEY", b"KEY 1.0"):

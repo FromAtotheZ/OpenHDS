@@ -108,6 +108,14 @@ read-only check to run on the scope after a change.
 simulator's meter screen statistics, are read from fw/meter.c. This package has not sent it to the
 scope itself yet. An older build answers it with its :DECode? report (`parse_dmm_line` then raises
 ParseError): whoever asks decides by the build number (scopeapp.meterread.has_combined).
+
+Colour themes (build 29184522 on, fw/decode_ui.c theme_command / theme_report): `:DECode THEme 0..15`
+(8..15 the own slots 1..8), `THEme P <s> <e> <hhhh..>` (1 to 3 colours; 35 characters leave no room
+for the 4 the firmware takes), `THEme N <s> <name>`, `THEme SAVE <s>`, `THEme DEL <s>` (a caution
+word), and `:DECode? T` -> parsers.parse_theme_list. The four slot words are never merged in the
+queue. An older build takes THEme 0..4 only and answers `:DECode? T` with its report, and one from
+before THEme reads every T word as TEST: scopeapp.scopethemes.has_themes decides by the build. All of
+it has run against the simulator only.
 """
 from . import errors, gate, models, parsers, table
 from .link import Event, Firmware, Identity, Link, LinkState, Poll

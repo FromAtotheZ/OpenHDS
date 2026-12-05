@@ -315,7 +315,7 @@ class PatchSettings(helpers.LinkCase):
         link.set(":DECode", "GEN INV", confirmed=True).result(WAIT)
         self.assertEqual(sim.dec["gen"], "INV")
         self.assertEqual(parsers.parse_decode_report(link.set(":DECode", "STOP").result(WAIT)).status, "none")
-        for bad in ("THEme 5", "COLour 2 F800", "COLour 5 f800", "GEN INVERT", "KEY 19"):
+        for bad in ("THEme 16", "COLour 2 F800", "COLour 5 f800", "GEN INVERT", "KEY 19"):
             with self.assertRaises(BadArgument, msg=bad):
                 link.set(":DECode", bad, confirmed=True)
 
@@ -580,12 +580,12 @@ class Coalescing(helpers.LinkCase):
         link, sim = self.make(connect=False)
         last = [link.set(":PRACTISE:KEYSET", 18), link.set(":PRACTISE:KEYSET", 18),
                 link.set(":DECode", "PROTO UART"), link.set(":DECode", "HUNT"), link.set(":DECode", "PROTO LIN"),
-                link.set(":DECode", "STOP"), link.set(":DECode", "TEST"), link.set(":DECode", "TEST")][-1]
+                link.set(":DECode", "STOP"), link.set(":DECode", "LEARN"), link.set(":DECode", "LEARN")][-1]
         link.connect()
         last.result(WAIT)
         sent = [p for p in sim.received[GATE:] if not p.endswith(b"?")]
         self.assertEqual(sent, [b":PRACTISE:KEYSET 18", b":PRACTISE:KEYSET 18", b":DECode PROTO LIN", b":DECode HUNT",
-                                b":DECode STOP", b":DECode TEST", b":DECode TEST"])
+                                b":DECode STOP", b":DECode LEARN", b":DECode LEARN"])
 
     def test_an_unconfirmed_caution_value_cannot_ride_on_a_confirmed_one(self):
         link, sim = self.make(connect=False)

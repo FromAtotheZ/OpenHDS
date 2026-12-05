@@ -15,11 +15,14 @@ controllers; the mode is switched only by `instrument.switch`, which asks first.
 import os
 import time
 
+from PySide6 import QtCore
+
 from . import instmode, theme
 from .benchscreens import alive
 from .generator import Generator
 from .instmode import ModeWatch
 from .meter import Meter
+from .sensors import POLL, Sensors
 
 PANELS = ("meter", "generator")
 
@@ -32,6 +35,10 @@ class InstrumentPanels:
                            hold=lambda: self.hold_live("multimeter"), release=lambda: self.release_live("multimeter"),
                            parent=self)
         self.generator = Generator(self.client, ask, blocked=self._generator_blocked, parent=self)
+        self.sensors = Sensors(self.client, blocked=self._mode_blocked, parent=self)
+        self._sensor_poll = QtCore.QTimer(self)     # the sensor's line while the Multimeter page is on show
+        self._sensor_poll.setInterval(int(POLL * 1000))
+        self._sensor_poll.timeout.connect(self.sensors.refresh)
         self._panel_note = ("", 0.0)
         mv, gv = self.window.meter, self.window.generator
         m, g = self.meter, self.generator
@@ -50,6 +57,9 @@ class InstrumentPanels:
         mv.logStopAsked.connect(m.stop_log)
         mv.openAsked.connect(self.meter_open_clicked)
         mv.closeLogAsked.connect(m.close_log)
+        mv.sensor_box.sendAsked.connect(self.sensors.send)
+        mv.sensor_box.readAsked.connect(self.sensors.refresh)
+        self.sensors.changed.connect(self._show_sensors)
         gv.waveAsked.connect(g.set_wave)
         gv.paramEntered.connect(g.request_text)
         gv.loadAsked.connect(g.set_load)
@@ -90,6 +100,11 @@ class InstrumentPanels:
     def _panel_shown(self, name):
         """A page came on show (any page): the two instrument pages read while they are looked at."""
         self.meter.set_active(name == "meter")
+        if name == "meter":
+            self.sensors.refresh()
+            self._sensor_poll.start()
+        else:
+            self._sensor_poll.stop()
         self.generator.watch(name == "generator")
         self.instrument.watch(name in PANELS or self.meter.log.running)
         if name not in PANELS:
@@ -153,6 +168,12 @@ class InstrumentPanels:
     def _show_meter(self):
         if self.window.page == "meter":
             self.window.meter.show_state(self.meter, self.instrument, *self._panel_texts())
+            self._show_sensors()
+
+    @alive
+    def _show_sensors(self):
+        if self.window.page == "meter":
+            self.window.meter.sensor_box.show_sensors(self.sensors)
 
     @alive
     def _show_meter_reading(self):

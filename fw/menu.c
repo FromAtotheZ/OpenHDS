@@ -59,9 +59,95 @@ int menu_inner_width(const menu_state_t *st)
     return X1 - left_edge(st) + 1 - 2 * PAD;
 }
 
+/* ---- the degree sign: '\1' in a text is a ring, d pixels across, `in2` the square of its hole's diameter (both in
+ * half pixels' terms below), at `dy` under the text's top, with a pixel's gap before it; `adv` = what it takes */
+static const uint8_t RING_D[5] = {4, 4, 4, 5, 8}, RING_IN2[5] = {4, 4, 4, 9, 16}, RING_DY[5] = {2, 2, 2, 3, 4}, RING_ADV[5] = {6, 6, 6, 7, 11};
+
+static int ring_at(const char *s)                 /* where the ring is in s, or -1 */
+{
+    for (int i = 0; s[i]; i++)
+        if (s[i] == '\1')
+            return i;
+    return -1;
+}
+
+static void ring_head(char *t, const char *s, int n)   /* the text in front of the ring, 15 characters at most */
+{
+    int i = 0;
+    for (; i < n && i < 15; i++)
+        t[i] = s[i];
+    t[i] = 0;
+}
+
+unsigned text_w(const char *s, int font)
+{
+    char t[16];
+    int at = ring_at(s);
+    unsigned f = (unsigned)font < 5 ? (unsigned)font : 0u, w = RING_ADV[f];
+    if (at < 0)                                   /* (a text without one: the stock routine's own, whatever its length) */
+        return fw_text_width(s, font);
+    ring_head(t, s, at);
+    if (at)
+        w += fw_text_width(t, font);
+    if (s[at + 1])
+        w += fw_text_width(s + at + 1, font);
+    return w;
+}
+
+/* The text in front of the ring; returns its width. Not inlined: its buffer is off the stack while the ring is
+ * drawn (text_draw is called deep in the display task's stack - tools/stack_check.py). */
+static __attribute__((noinline)) int ring_head_draw(uint8_t *fb, int x, int y, const char *s, int at, int font, int colour)
+{
+    char t[16];
+    ring_head(t, s, at);
+    fw_draw_text(x, y, t, font, colour, 0, fb);
+    return (int)fw_text_width(t, font);
+}
+
+/* The ring's pixels, written as menu_fill writes them (clipped to the strip fb stands for, hashed for it), but
+ * without its call: this is the deepest point of the display task's stack (tools/stack_check.py). */
+static __attribute__((noinline)) void ring_draw(uint8_t *fb, int x, int y, unsigned f, int colour)
+{
+    int d = RING_D[f], y0, y1;
+    strip_mix(fb, (uint32_t)x << 16 ^ (uint32_t)y ^ 0x52494E47u, (uint32_t)d << 8 ^ (uint32_t)colour);
+    fb = strip_view(fb, &y0, &y1);
+    x++;
+    y += RING_DY[f];
+    for (int j = 0; j < d; j++) {
+        uint8_t *row = fb + (y + j - y0) * 160;
+        if (y + j < y0 || y + j >= y1)
+            continue;
+        for (int i = 0; i < d; i++) {             /* a pixel is on when its centre lies in the ring (in half pixels) */
+            int px = 2 * i + 1 - d, py = 2 * j + 1 - d, r2 = px * px + py * py, xx = x + i;
+            if (r2 <= d * d && r2 >= RING_IN2[f] && xx >= 0 && xx < 320)
+                row[xx >> 1] = xx & 1 ? (uint8_t)((row[xx >> 1] & 0xF0) | colour) : (uint8_t)((row[xx >> 1] & 0x0F) | colour << 4);
+        }
+    }
+}
+
+/* (one ring at most, with at most 15 characters in front of it) */
+int text_draw(uint8_t *fb, int x, int y, const char *s, int font, int colour)
+{
+    int at = ring_at(s);
+    unsigned f = (unsigned)font < 5 ? (unsigned)font : 0u;
+    if (at < 0) {
+        fw_draw_text(x, y, s, font, colour, 0, fb);
+        return x + (int)fw_text_width(s, font);
+    }
+    if (at)
+        x += ring_head_draw(fb, x, y, s, at, font, colour);
+    ring_draw(fb, x, y, f, colour);
+    x += RING_ADV[f];
+    if (s[at + 1]) {
+        fw_draw_text(x, y, s + at + 1, font, colour, 0, fb);
+        x += (int)fw_text_width(s + at + 1, font);
+    }
+    return x;
+}
+
 static void text_right(uint8_t *fb, int y, const char *s, int colour)
 {
-    fw_draw_text(X1 - PAD - (int)fw_text_width(s, FONT), y, s, FONT, colour, 0, fb);
+    text_draw(fb, X1 - PAD - (int)text_w(s, FONT), y, s, FONT, colour);
 }
 
 static char *put_num(char *p, unsigned v)

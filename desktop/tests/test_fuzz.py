@@ -19,7 +19,17 @@ DECODE_ARG = re.compile(
     r"|FILTER (Any|RDM|Resp|NACK|Error|PID|UID|DMX|Disc)|PROTO (DMX|UART|LIN|I2C|SPI|CAN|WS2812|IR|Meas|Math|FFT|Mask|Pulse)"
     r"|OPT [0-3]|GEN (DMX|RDM|INV|OFF)|BAUD (AUTO|9600|19200|38400|57600|115200|125000|250000|500000|1000000)"
     r"|FORMAT (8N1|8N2|8E1|8O1|7E1|7O1)I?"
-    r"|THEme [0-4]|COLour ([3-9]|1[0-6]) [0-9A-F]{4}|KEY ([1-8]|1[0-8])|X [01]")       # no KEY 9: the System key
+    r"|THEme ([0-9]|1[0-5])|THEme (SAVE|DEL) [1-8]"
+    r"|COLour ([3-9]|1[0-6]) [0-9A-F]{4}|KEY ([1-8]|1[0-8])|X [01]")       # no KEY 9: the System key
+THEME_PUT = re.compile(r"THEme P [1-8] ([3-9]|1[0-5]) ((?:[0-9A-F]{4}){1,3})")     # 1 to 3 colours, all inside e..15
+THEME_NAME = re.compile(r"THEme N [1-8] ([A-Za-z0-9.+-]+(?: [A-Za-z0-9.+-]+)*)")   # 1 to 15 characters
+
+
+# the sensors' words (docs/USING.md "Sensors"), written out here on their own, not taken from scopelink.sensors:
+# a superset (the ranges of MVA and the 4-20 mA points are the firmware's to check), every value in one spelling
+SENSOR_ARG = re.compile(r"SENsor (?:OFF|TC|CLAMP|SCALE|RTD|DB|LOOP|TYPE [KJTEN]|CJ (?:[0-9]|[1-4][0-9]|50)|UNIT [CFK]|PT 1000?"
+                        r"|REF (?:600|50|75|8|4|V)|ALARM (?:OFF|ABOVE|BELOW|OUTSIDE)|SU [A-Za-z0-9.+-]{1,4}"
+                        r"|(?:M|B|HI|LO) -?\d{1,9}(?:\.\d{1,6})?|MVA \d{1,5}(?:\.\d{1,3})?|MA(?:0|100) \d{1,2}(?:\.\d{1,3})?)")
 
 
 def listed(packet):
@@ -28,7 +38,7 @@ def listed(packet):
         text = packet.decode("ascii")
     except UnicodeDecodeError:
         return False
-    if text in (":DECode? M", ":DECode? L"):                       # the two queries with a text: these spellings only
+    if text in (":DECode? M", ":DECode? L", ":DECode? T", ":DECode? S"):   # the queries with a text: these spellings only
         return True
     if " " in text:
         path, _, arg = text.partition(" ")
@@ -58,6 +68,13 @@ def listed(packet):
     if isinstance(v, table.Load):
         return arg == "INF" or (bool(re.fullmatch(r"[1-9]\d*", arg)) and 1 <= int(arg) <= 10000)
     if isinstance(v, table.DecodeArg):
+        put, name = THEME_PUT.fullmatch(arg), THEME_NAME.fullmatch(arg)
+        if put:
+            return int(put.group(1)) + len(put.group(2)) // 4 <= 16
+        if name:
+            return len(name.group(1)) <= 15
+        if SENSOR_ARG.fullmatch(arg):
+            return len(arg.split(" ")[-1]) <= 13
         return bool(DECODE_ARG.fullmatch(arg))
     return False
 
@@ -84,10 +101,13 @@ NEAR_MISSES = [
     "OPT 4", "OPT 9", "OPT -1", "OPT 01", "OFF", "ON", "B", "BAUD", "BAUD 1200", "BAUD auto", "BAUD 9600 ", "BAUD 0",
     "1", "0", "?", "RUN;REBOOT", "RUN\nUPDATE", "RUN#", "RUN UPDATE", "STOP REBOOT", "HUNT;UPDATE 10",
     "KEY 9", "KEY 09", "KEY 009", "KEY 0", "KEY 19", "KEY 90", "KEY 01", "KEY", "KEY ", "KEY 1 ", "KEY  1", "key 9",
-    "key 18", "Key 1", "KEYS 1", "KEYSET 9", "KEY 9;KEY 1", "KEY 1.0", "KEY -9", "K", "KE", "THEme", "THEme 5", "THEme 01",
+    "key 18", "Key 1", "KEYS 1", "KEYSET 9", "KEY 9;KEY 1", "KEY 1.0", "KEY -9", "K", "KE", "THEme", "THEme 16", "THEme 01",
     "THEME 1", "THE 1", "theme 1", "THEme 1 ", "THEme  1", "COLour", "COLour 5", "COLour 2 F800", "COLour 17 F800",
     "COLour 5 f800", "COLour 5 F80", "COLour 5 F8000", "COLour 05 F800", "COLOUR 5 F800", "COL 5 F800", "COLour 5  F800",
     "GEN INVERT", "GEN inv", "INV", "both", "BOTH ", "BOT", "W", "W 0 100",
+    "THEme P 1 3 f800", "THEme P 1 3 0000111122223333", "THEme P 1 14 000011112222", "THEme PUT 1 3 F800",
+    "THEme N 1 Bob's", "THEme N 1 1234567890123456", "THEme NAME 1 x", "THEme N 9 x", "THEme SAVE 9", "THEme DEL 0",
+    "THEme DEL 1 ", "THEme S 1",
 ]
 JUNK = [None, True, False, 0, -1, 1, 7, 11, 13, 19, 55, 10 ** 9, -10 ** 9, 0.005, 1e-9, 1e9, float("nan"), float("inf"),
         float("-inf"), "", " ", "#", ";", "\n", "\r\n", "\0", "ON;:SECurity ON", "1#", "ON\n:SERial x", "1e", "0x10",

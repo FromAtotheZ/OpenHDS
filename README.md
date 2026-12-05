@@ -55,9 +55,18 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
 - **Analysis modes**: measurements over the whole record, math, FFT, a mask test, and a pulse test that finds
   pulses that are too short, too long, or runts.
 - **List menus** in place of the bar along the bottom, for the trigger, channel, time base and system menus.
+  In multimeter mode the System key opens the system list over the new meter screen. A list's keys go to it
+  alone, a quick tap while the scope is busy still counts, and with Screen memory = Strips a held arrow moves
+  one row per picture.
 - **Colour themes**, and a browser tool to make your own.
 - **A reworked multimeter screen**: a large reading, minimum / average / maximum, a log.
+- **Multimeter sensors**: a thermocouple (K, J, T, E, N; °C, °F or K), an RTD (PT100 / PT1000), a current clamp /
+  shunt (mV per A), dB (dBm against 600 / 50 / 75 / 8 / 4 Ohm, or dBV), a 4-20 mA loop in %, or Scale (m × reading
+  + b in your own unit), shown in its own unit on the meter screen, its statistics, trend and log.
+- **A limit alarm** on the multimeter: above, below or outside two limits, the reading in red, a badge, a beep.
 - **Safe mode**: hold Back while switching on and the patch stays off until the next power-off.
+
+How to use all of this on the scope: [docs/USING.md](docs/USING.md).
 
 **Over USB**
 
@@ -67,7 +76,8 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
 **On the PC**
 
 - **A desktop app** ([desktop/](desktop/)): live view, recordings one after another with DMX / RDM timing and
-  voltage checks, the scope's screen and keys, multimeter and generator pages, firmware update. It decodes
+  voltage checks, the scope's screen and keys, multimeter and generator pages (with a Sensors panel that sets
+  the meter's sensor and limit alarm), firmware update. It decodes
   the same eight protocols as the scope (DMX / RDM, UART, LIN, I2C, SPI, CAN, WS2812, NEC infrared). Drag
   the waveform to move along a capture, and past its edge to step to the capture before or after. It has a
   simulated scope, so it can be tried with no hardware, and it can be built into a stand-alone Windows
@@ -157,7 +167,9 @@ that model.
 - A failed install can leave the scope dark. Recovery then needs a debug probe on the SWD pins inside the scope
   ([docs/RECOVERY.md](docs/RECOVERY.md)).
   **Use it at your own risk.** There is no warranty (see [LICENSE](LICENSE)).
-- The patch removes the seven languages other than English to make room.
+- The patch removes the seven languages other than English to make room. It also uses the letters of OWON's
+  large 60-pixel font that the firmware never draws (that font only writes the unit beside OWON's own multimeter
+  reading; the letters those units use stay).
 
 ## Installing the patch
 

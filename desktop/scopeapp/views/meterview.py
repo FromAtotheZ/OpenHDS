@@ -24,6 +24,7 @@ from ..widgets.section import Note, Section
 from ..widgets.table import Cell, Column, FlatTable
 from .chrome import StatusLine
 from .modebar import ModeBar
+from .sensorsview import SensorBox
 from .trendplot import TrendPlot
 
 WAITING = "sent, waiting for the read-back"
@@ -416,6 +417,8 @@ class MeterView(QtWidgets.QWidget):
         section.add(self.zero_note)
         controls.addWidget(section)
         layout.addWidget(self.controls)
+        self.sensor_box = SensorBox()               # the scope's sensor and limit alarm (scopeapp.sensors)
+        layout.addWidget(self.sensor_box)
 
         section = Section("Log to a file")
         self.interval = Segmented([(key, title.replace("every reading", "Every")) for key, title, _ in meterlog.INTERVALS],

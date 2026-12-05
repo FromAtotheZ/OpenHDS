@@ -1,6 +1,6 @@
 """The Bench controller: ties the link side (client, live poller, capture loop) and the data side
 (history, decode, hunt, session log, statistics, session file) to the views. It also owns the
-controllers of the other screens (Remote, Device, the firmware update) and settles who may use the
+controllers of the other screens (Remote, Device, the firmware update, Themes) and settles who may use the
 link when: the live view runs unless somebody holds it (`hold_live`), Remote and the update stay
 off while the capture loop runs, and the connection policy decides when the scope is looked for.
 
@@ -8,8 +8,8 @@ Rules it keeps:
   - it writes to the scope only from the handlers of user actions (the `*_clicked` / `*_chosen`
     methods): through ScopeState.request for a setting, through the capture loop for a run of
     captures, through Remote for a key, through Device for a typed command or a restart, through
-    the Updater for an update. Connecting, watching, browsing and opening sessions only ask or
-    send nothing;
+    the Updater for an update, through Themes for the colours of the scope's own screen. Connecting,
+    watching, browsing and opening sessions only ask or send nothing;
   - what the capture loop holds changed is on show while it runs (status line, under Sweep), and
     what a lost link left changed is said and logged, never repaired behind the user's back;
   - a window length is a setting like any other (WindowChoice: ScopeState.request, or the loop
@@ -33,6 +33,7 @@ from .analysis import analyse
 from .benchfiles import BenchFiles
 from .benchpanels import InstrumentPanels
 from .benchscreens import OtherScreens, alive
+from .benchthemes import ThemePage
 from .captureloop import READING, WAITING, CaptureLoop
 from .connection import MANUAL, ConnectionPolicy
 from .device import Device
@@ -56,7 +57,7 @@ LIVE_HINT = ("Live shows the scope's own screen trace, too coarse to decode. Byt
              "from {depth}-sample captures:")
 
 
-class Bench(OtherScreens, InstrumentPanels, BenchFiles, QtCore.QObject):
+class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObject):
     def __init__(self, client, window=None, sessions_dir=None, history_limit=2000, auto_look=True, parent=None):
         super().__init__(parent)
         self.client = client
@@ -122,6 +123,7 @@ class Bench(OtherScreens, InstrumentPanels, BenchFiles, QtCore.QObject):
         self._drives = None
         self._remote_note = ("", 0.0)
         self._panels_setup()                    # the Multimeter and the Generator page (benchpanels)
+        self._themes_setup()                    # the Themes page (benchthemes)
         self._connect()
         self._tick = QtCore.QTimer(self)
         self._tick.setInterval(200)
@@ -1004,6 +1006,7 @@ class Bench(OtherScreens, InstrumentPanels, BenchFiles, QtCore.QObject):
             return
         self._tick.stop()
         self._panels_shutdown()
+        self._themes_shutdown()
         self.live.stop()
         self.device.close()
         if self.update_dialog is not None and self.update_dialog.closable:

@@ -88,7 +88,9 @@
 #include <stdint.h>
 #include "fw_api.h"
 #include "menu.h"
+#include "meter.h"
 #include "scope_lists.h"
+#include "strips.h"
 #include "theme.h"
 
 #ifndef BUILD_ID
@@ -97,6 +99,7 @@
 #define SM_STR_(x) #x
 #define SM_STR(x)  SM_STR_(x)
 
+#define KEY_MODE    5                             /* (in multimeter mode: the next mode; an open System list goes first) */
 #define KEY_CH      6
 #define KEY_HORI    7
 #define KEY_SYSTEM  9                             /* (held 3.5 s: USB drive + upgrade flag, from the key scan, not from here) */
@@ -129,8 +132,8 @@ static void set_note(menu_state_t *st, unsigned n)
 /* The System lists have notices of their own (no stock message becomes one there): a row of the
  * Service list has had its first press (N_ARMING) and may now have its second (N_ARMED, from 0.3 s
  * after the first was let go; both read the same); a row that needs a key of the scope got one that
- * was injected (N_KEYPAD). */
-enum { N_ARMING = 1, N_ARMED, N_KEYPAD, N_STRIPS, N_NEEDLIST };
+ * was injected (N_KEYPAD); a row of the Service list in multimeter mode (N_SCOPE). */
+enum { N_ARMING = 1, N_ARMED, N_KEYPAD, N_STRIPS, N_NEEDLIST, N_SCOPE };
 
 static const char *note_text(unsigned id, unsigned note, unsigned row)
 {
@@ -140,7 +143,8 @@ static const char *note_text(unsigned id, unsigned note, unsigned row)
                                          "Press right again to calibrate", "Press right again to arm the upgrade"};
     if (id >= SM_SYSTEM)                          /* (N_STRIPS: what "Screen memory" = Strips gives and costs, said when it is chosen) */
         return note == N_KEYPAD ? "Front-panel keys only" : note == N_ARMING || note == N_ARMED ? again[row & 3u] :
-               note == N_STRIPS ? "Frees 28 KB; redraws 0.2 s" : note == N_NEEDLIST ? "Needs Menus = List" : "";
+               note == N_STRIPS ? "Frees 28 KB; redraws 0.2 s" : note == N_NEEDLIST ? "Needs Menus = List" :
+               note == N_SCOPE ? "Scope mode only" : "";
     if (id == SM_CHANNEL && note == N_CH1_OFF)    /* the list of a channel that is off: the way to the other one */
         return "CH1 off - CH key: CH2";
     if (id == SM_CHANNEL && note == N_CH2_OFF)
@@ -166,14 +170,41 @@ static int key_real(int key)
     return FW_KEY_LATCH == key && FW_KEY_RAW == FW_KEY_CODE(key);
 }
 
+/* The System lists in scope mode whatever Menus says: Menus = Stock gives the other menus back to the
+ * stock firmware, but the System list holds the Menus row, so it stays (the user, 2026-12-04: with
+ * the stock System menu there was no way back). Not in the factory states. */
+static int sm_sys(void)
+{
+    return FW_MODE == 0 && !FW_FACTORY_KEYS && !FW_FACTORY_MENU;
+}
+
+/* The System lists in multimeter mode: not the factory key mode, not the factory menu. With either meter
+ * screen: over OWON's (Meter screen = Stock) the list is drawn as over the stock scope screen, and its
+ * Meter screen row is the way back to the new one (the user, 2026-12-04: there was none in this mode).
+ * F1..F4 are swallowed while it is open (sm_list_key), whatever the stock bar under it shows. Menus =
+ * Stock does not matter, as in scope mode. */
+static int sm_dmm(void)
+{
+    return !FW_FACTORY_KEYS && FW_MODE == 2 && !FW_FACTORY_MENU;
+}
+
 int sm_shown(const menu_state_t *st)
 {
     unsigned id = SM_LIST(st);
-    if (!(st->flags & MENU_OPEN) || !id || !sm_on())
+    if (!(st->flags & MENU_OPEN) || !id)
+        return 0;
+    if (FW_MODE == 2)                             /* multimeter mode: a System list, menu 5 current. The meter screen is drawn */
+        return id >= SM_SYSTEM && sm_dmm() && FW_MENU_CUR == 5 && FW_MENU_TIMER ? (int)id : 0;   /* under it, over whatever bar */
+    if (!(id >= SM_SYSTEM ? sm_sys() : sm_on()))
         return 0;
     if (FW_MENU_VISIBLE || FW_MENU_CUR != LIST_MENU[id] || !FW_MENU_TIMER)
         return 0;
     return (int)id;
+}
+
+int sm_dmm_list(const menu_state_t *st)
+{
+    return (st->flags & MENU_OPEN) && SM_LIST(st) >= SM_SYSTEM && sm_dmm() && FW_MENU_CUR == 5;
 }
 
 /* An arrow event while a list is open. A held arrow arrives on every main-loop pass. The stock
@@ -185,19 +216,26 @@ int sm_shown(const menu_state_t *st)
  * in the paced branch too. */
 int arrow_step(int key)
 {
+    uint32_t slot;
     if (FW_KEY_LATCH != key)
         return 1;
     if (!FW_KEY_FIRST) {
         FW_KEY_FIRST = 1;
         FW_KEY_HOLD_MS = 1;
         FW_KEY_SLOT = 0;
+        strip_stepped();
         return 1;
     }
-    uint32_t slot = FW_KEY_HOLD_MS / 100;
+    if (strip_unseen())                           /* strips: the last step is not on the screen yet (a frame is 0.25 .. 0.37 s); */
+        return 0;                                 /* the first repeat counts from when the first step was seen (strips.c) */
+    slot = FW_KEY_HOLD_MS / 100;
     if (slot == FW_KEY_SLOT)
         return 0;
     FW_KEY_SLOT = slot;
-    return slot > 5 ? 2 : 0;
+    if (slot <= 5)
+        return 0;
+    strip_stepped();
+    return 2;
 }
 
 /* ---- row texts --------------------------------------------------------------------------- */
@@ -955,7 +993,7 @@ static void sys_change(unsigned row, int dir)
         FW_SET_STYLE = FW_SET_STYLE != 1;
         break;
     case SY_THEME:
-        v = (sys_theme() + (dir > 0 ? 1u : THEME_COUNT - 1u)) % THEME_COUNT;
+        v = theme_step(sys_theme(), dir);         /* the built-in ones, then the own slots that hold a theme */
         theme_set(v);
         if (!v)
             theme_write(0);                       /* back to the stock colours: written once, here */
@@ -1033,7 +1071,10 @@ static const char *svc_label(unsigned row)
 
 static int svc_value(unsigned row, char *out)
 {
-    return sm_text(out, row < V_ROWS ? ">" : "");
+    /* In multimeter mode none of the four: the three stock confirmations are reached through the
+     * scope's key handler (act_confirm), and the stock bar would have to stay hidden for Upgrade while
+     * the meter screen hands the passes back. Holding System still arms an update there. */
+    return sm_text(out, row < V_ROWS ? ">" : "") | (FW_MODE != 0 && row < V_ROWS ? WHY(N_SCOPE) : 0);
 }
 
 static void no_change(unsigned row, int dir)      /* About: nothing to change. Service: never through here */
@@ -1317,7 +1358,7 @@ int sm_run_pending(menu_state_t *st)
     if ((st->flags & MENU_OPEN) || !(act & SM_ACT))
         return 0;
     st->sel = 0;                                  /* once, whatever becomes of it */
-    if (st->top != SM_HELD || !sm_on())           /* not left by an action row, or the lists are off by now */
+    if (st->top != SM_HELD || !((act & 0x7Fu) >= A_DEFAULTS ? sm_sys() : sm_on()))   /* not left by an action row, or the lists are off by now */
         return 0;
     switch (act & 0x7Fu) {
     case A_FILE:
@@ -1435,7 +1476,7 @@ static void sm_goto(menu_state_t *st, unsigned list, unsigned row)    /* another
 static void sm_popups(menu_state_t *st)
 {
     unsigned id, n;
-    if (FW_POPUP_ON != 1 || !sm_shown(st))
+    if (FW_POPUP_ON != 1 || !sm_shown(st) || FW_MODE != 0)   /* (multimeter mode: its popups are the meter screen's banners) */
         return;
     id = FW_POPUP_ID;
     n = SM_LIST(st) >= SM_SYSTEM ? N_NONE :       /* (the System lists have notices of their own) */
@@ -1475,7 +1516,7 @@ void sm_tick(menu_state_t *st)
     if (!(st->flags & MENU_OPEN) && st->top == SM_HELD && !(FW_KEY_LATCH == KEY_RIGHT && FW_KEY_FIRST))
         st->top = 0;
     sm_popups(st);
-    if (sm_on()) {
+    if (sm_sys()) {                               /* (the System list exists whatever Menus says) */
         /* With the lists on the stock System bar is on screen for one thing only: a confirmation
          * that the Service list has started (act_confirm). A confirmation whose bar has gone (Menu
          * Time) is cancelled the way Back cancels it (key task 0x08020430): the stock firmware
@@ -1577,7 +1618,7 @@ int sm_list_key(menu_state_t *st, int key)
                 return 1;
             st->top = 0;
         }
-        if (!sm_on())
+        if (!sm_on() && !sm_sys())
             return 0;
         /* any key but an arrow or a chord: the message on the bottom line has been read (the
          * stock handlers of these keys start by taking the stock popup off, FUN_0802FCFC) */
@@ -1588,8 +1629,8 @@ int sm_list_key(menu_state_t *st, int key)
          * pressed while it is down (FUN_0802E830); a key that came over USB never is. */
         if (soft && (FW_CONFIRM & 1) && FW_KEY_HILITE(key - 1) != 1)
             return 1;
-        /* no list: F1..F4 must not wake the stock bar of a menu that has one */
-        return soft && !FW_MENU_VISIBLE && FW_MENU_CUR <= 5;
+        /* no list: F1..F4 must not wake the stock bar of a menu that has one (with Menus = Stock: System only) */
+        return soft && !FW_MENU_VISIBLE && (sm_on() ? FW_MENU_CUR <= 5 : FW_MENU_CUR == 5);
     }
     if (soft) {                                   /* no function while a list is open; an armed row is armed no longer */
         if (id == SM_SERVICE && SM_NOTE(st)) {
@@ -1650,10 +1691,36 @@ int sm_list_key(menu_state_t *st, int key)
     return 1;
 }
 
+int sm_dmm_key(menu_state_t *st, int key)
+{
+    unsigned id;
+    if (!sm_dmm())
+        return 0;
+    id = (unsigned)sm_shown(st);
+    if (!id) {
+        if (key != KEY_SYSTEM)
+            return 0;
+        fw_dmm_key(key);                          /* the stock System key: the popup off, menu 5 current, its bar showing */
+        if (FW_MENU_CUR == 5) {
+            fw_menu_showhide(0);                  /* (the meter screen covers it; hidden, the stock F1..F4 do nothing) */
+            sm_goto(st, SM_SYSTEM, 0);
+        }
+        return 1;
+    }
+    if (key == KEY_SYSTEM || key == KEY_MODE || (key == KEY_BACK && id == SM_SYSTEM)) {
+        sm_close(st);
+        if (key != KEY_SYSTEM)
+            return 0;                             /* Back: the stock one brings the multimeter's menu back; Mode: the next mode */
+        fw_dmm_key(KEY_BACK);                     /* System: as Back (the stock System key would leave menu 5 current) */
+        return 1;
+    }
+    return sm_list_key(st, key);                  /* the arrows, F1..F4, Back in About / Service; any other key is the stock handler's */
+}
+
 int sm_menu_key(menu_state_t *st, int key)
 {
     unsigned id = (unsigned)sm_shown(st), target = key_list(key);
-    if (!target || !sm_on()) {
+    if (!target || !(target == SM_SYSTEM ? sm_sys() : sm_on())) {
         /* Not a menu key of ours, or the lists are off: the caller runs the stock handler, with
          * nothing of ours on the stack. Run/Stop does not touch the stock menu; every other key
          * here opens another menu, changes the mode or hides the menu (Auto): an open list goes

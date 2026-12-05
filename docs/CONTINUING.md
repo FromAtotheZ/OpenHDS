@@ -18,11 +18,12 @@ The patch is not a new firmware. It is new code placed inside the stock image, a
 where the stock code is made to call it.
 
 - **Room.** The patch needs English only, so it takes the flash that held the fonts and texts of the other
-  languages, tables only the generator's rarely used waveforms need, and the unused end of the slot. These are
-  the regions `FLASH` to `FLASH10` in [fw/link.ld](../fw/link.ld). The build script decides which function goes
-  into which region.
+  languages, tables only the generator's rarely used waveforms need, the letters of the large 60-pixel font that
+  the firmware never draws, and the unused end of the slot. These are the regions `FLASH` to `FLASH21` in
+  [fw/link.ld](../fw/link.ld). The build script decides which function goes into which region.
 - **Hooks.** Each is one changed call or table entry, listed at the top of
-  [tools/build_patch.py](../tools/build_patch.py): the main loop (the decoder's task), the key task (list menus),
+  [tools/build_patch.py](../tools/build_patch.py): the main loop (the decoder's task), the key task (list menus:
+  its calls of the scope's and of the multimeter's key handler),
   the display task (overlays and strip drawing), the pixel routine, menu tables, four SCPI command nodes, and
   one place in the start-up code (keep the settings across an install).
 - **The stock firmware as a library.** [fw/fw_api.h](../fw/fw_api.h) names the stock routines and variables the
