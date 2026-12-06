@@ -195,7 +195,7 @@ class MeterLog:
             self._writer = csv.writer(self._file, lineterminator="\n")
             for line in head:
                 self._writer.writerow(line)
-        except OSError as e:
+        except (OSError, ValueError) as e:              # (ValueError: a path with a NUL in it, on Linux and macOS)
             self._abandon(f"The log file could not be made: {e}")
             return False
         self.running, self.path, self.interval, self.band, self.duration = True, path, interval, band, duration

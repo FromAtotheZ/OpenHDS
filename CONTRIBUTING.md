@@ -64,7 +64,7 @@ Without a scope and without OWON's files:
     python -B tools/test_ram2.py                      needs the Arm GNU toolchain
     python -B tools/test_usb_update.py                Windows: the update tool against a simulated scope
     python -B tools/test_usb_backup.py                the flash backup's checks against a stand-in for the scope
-    python -B -m unittest tools/emu/tests/test_build_id.py
+    python -B tools/emu/tests/test_build_id.py          the emulator's build-number reader (no unicorn needed)
     python tools/publish_guard.py                     what must never be published
 
 The host tests also run under the sanitizers:

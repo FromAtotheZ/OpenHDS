@@ -113,7 +113,7 @@ jobs:
         working-directory: tools
         run: python -B test_usb_backup.py
       - name: the emulator's build-number reader
-        run: python -B -m unittest tools/emu/tests/test_build_id.py
+        run: python -B tools/emu/tests/test_build_id.py
 
   tools-windows:
     name: Tool tests (Windows)
