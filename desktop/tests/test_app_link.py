@@ -386,6 +386,36 @@ class Live(ah.AppCase):
         self.assertIsNone(frames[-1].ch2)
         self.assertLessEqual(sent(sim).count(":DATa:WAVe:SCReen:CH2?"), 1)       # only before the first header
 
+    def test_no_trace_is_asked_while_the_scope_is_a_multimeter(self):
+        """The real scope leaves a trace query unanswered in multimeter mode (a time-out every 2.5 s, and the user's
+        garbled pictures after them, 2026-12-06): the poller asks the mode first and asks it again until it is the
+        oscilloscope."""
+        client, sim = self.make_client()
+        sim.s["mode"] = "DMM"
+        live = LivePoller(client)
+        frames, problems = [], []
+        live.frame.connect(frames.append)
+        live.problem.connect(problems.append)
+        live.start()
+        ah.pump_for(1.0)
+        self.assertEqual([c for c in sent(sim) if "SCReen" in c], [])
+        self.assertEqual((frames, problems), ([], []))           # (the Bench's hint says why: the mode watch's)
+        self.assertIn(":MODe?", sent(sim))
+        sim.s["mode"] = "OSC"
+        ah.pump(lambda: len(frames) >= 1, "a frame back in oscilloscope mode", seconds=5)
+        live.stop()
+
+    def test_the_mode_is_asked_again_now_and_then(self):
+        client, sim = self.make_client()
+        live = LivePoller(client)
+        frames = []
+        live.frame.connect(frames.append)
+        live.start()
+        ah.pump_for(3.6)
+        live.stop()
+        self.assertGreaterEqual(sent(sim).count(":MODe?"), 2)
+        self.assertGreater(len(frames), 5)
+
     def test_it_slows_down_while_the_scope_is_stopped(self):
         client, sim = self.make_client()
         sim.s["stopped"] = True

@@ -23,6 +23,11 @@ extern const uint16_t SEN_TC_TOP[TC_TYPES];
 enum { SEN_OFF, SEN_TC, SEN_CLAMP, SEN_SCALE, SEN_RTD, SEN_DB, SEN_LOOP, SEN_KINDS };   /* what is connected */
 enum { AL_OFF, AL_ABOVE, AL_BELOW, AL_OUTSIDE, AL_MODES };   /* the limit alarm */
 #define SEN_NUM_MAX 13                            /* characters of m, b, a limit: "-1000.123456" */
+/* The settings by name: the keys of the file in their order (sensor.c), and what keypad.c edits */
+enum { SK_SENSOR, SK_TC, SK_CJ, SK_UNIT, SK_MVA, SK_RTD, SK_REF, SK_MA0, SK_MA100, SK_M, SK_B, SK_SUNIT, SK_ALARM, SK_HI, SK_LO, SK_SCOPE, SK_KEYS };
+/* ... and the 4-20 mA range's two ends, for the pad (no keys of the file): the loop shows m x % + b in Scale's unit
+ * (Scale's m, b and unit: one sensor at a time; 1, 0 and none = the %), so its low end is b, its high end 100 m + b */
+enum { SK_LOOP_LO = SK_KEYS, SK_LOOP_HI, SK_ALL };
 
 struct sen_set {
     uint8_t  kind;                                /* SEN_* */
@@ -75,8 +80,8 @@ float sen_num(const char *t);                     /* a decimal text as checked b
 int  sen_rtd_temp(unsigned type, int64_t mohm, int32_t *mc);
 /* dB of an AC voltage in nV (ref: sen_set.ref): 1 and *mdb in m dB, or 0 for 0 V and below */
 int  sen_db(int64_t nv, unsigned ref, int32_t *mdb);
-/* 4-20 mA: a current in nA as % between sen.ma0 and sen.ma100, as sen_scaled (res: the reading's last digit,
- * 10^res A); 0 = the two points are the same, or 10^9 % and more */
+/* 4-20 mA: a current in nA as m x % + b (the % between sen.ma0 and sen.ma100; Scale's m and b: the sensor's range), as
+ * sen_scaled (res: the reading's last digit, 10^res A); 0 = the two points are the same, or 10^9 and more */
 int  sen_loop(int64_t na, int res, int64_t *micro, uint8_t *dec);
 /* v x 10^e (a reading in its base unit) as m x + b: micro-units of the scale's unit with dec decimals (four significant
  * digits, none finer than |m| x 10^res, the reading's last digit); 0 = 10^9 and more (OL) */
@@ -86,5 +91,10 @@ int  sen_alarm(int64_t v, int e);                 /* v x 10^e (-9 <= e <= 0) aga
  * trend's units (10^e x unit of the base unit each) */
 int  sen_limit_trend(int hi, int e, unsigned unit, int32_t *t);
 int  sen_set_limit(int hi, const char *text);    /* "Set ... = this reading": 1 if text is a limit (it is set) */
+/* The keypad (keypad.c): a setting's value as the pad starts with it (mV/A and mA with no trailing zeros, "" for no
+ * unit); returns the end. And a text typed on the scope, checked as the file and the commands check it: 1 = set
+ * (written to the file as any change on the scope), 0 = no value for it (nothing changes). */
+char *sen_key_text(unsigned k, char *p);
+int  sen_key_set(unsigned k, const char *text);
 
 #endif

@@ -64,6 +64,9 @@ To be certain that a run cannot reach a real scope, set the environment variable
 
 - **Live view.** The scope's own screen trace for both channels, with volts and time scales, the
   trigger level and position, and voltage readings. About seven pictures a second on a real scope.
+  The traces exist only while the scope is an oscilloscope: in multimeter or generator mode the live
+  view asks for none (the hint above the plot says why), looks at the mode every 2 s, and starts again
+  on its own when the scope is back in oscilloscope mode.
 - **Settings.** Channel on/off, volts per division, position, coupling, probe; time per division,
   horizontal position, memory depth; trigger source, edge, level and sweep; Run / Stop, Single,
   Autoset (asks first). After every change the app asks the scope what it is now set to and shows

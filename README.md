@@ -63,8 +63,9 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
 - **A reworked multimeter screen**: a large reading, minimum / average / maximum, a bar, a trend, a log to a
   file, and its own list (METER) for the settings below.
 - **Multimeter sensors**: a thermocouple (K, J, T, E, N; °C, °F or K), an RTD (PT100 / PT1000), a current clamp /
-  shunt (mV per A), dB (dBm against 600 / 50 / 75 / 8 / 4 Ohm, or dBV), a 4-20 mA loop in %, or Scale (m × reading
-  + b in your own unit), shown in its own unit on the meter screen, its statistics, trend and log.
+  shunt (mV per A), dB (dBm against 600 / 50 / 75 / 8 / 4 Ohm, or dBV), a 4-20 mA loop in the sensor's own range
+  and unit (with a NAMUR loop warning), or Scale (m × reading + b in your own unit), shown in its own unit on the
+  meter screen, its statistics, trend and log. Numbers and units are typed on the scope with an on-screen keypad.
 - **A limit alarm** on the multimeter: above, below or outside two limits, the reading in red, a badge, a beep.
 - **The multimeter on the scope screen**: its reading, MIN and MAX as one line at the bottom of the plot while you
   use the scope, with a MULTIMETER list (Measure key, first row) for its function, input, range, hold and REL.

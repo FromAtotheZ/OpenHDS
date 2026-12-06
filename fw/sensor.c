@@ -83,8 +83,7 @@ RAM2 uint32_t sen_dirty_ms;
 
 void *memset(void *d, int c, unsigned n);         /* decode_ui.c */
 
-/* The keys of the file in their order; what kind of value each has, and where it is */
-enum { SK_SENSOR, SK_TC, SK_CJ, SK_UNIT, SK_MVA, SK_RTD, SK_REF, SK_MA0, SK_MA100, SK_M, SK_B, SK_SUNIT, SK_ALARM, SK_HI, SK_LO, SK_SCOPE, SK_KEYS };
+/* The keys of the file (sensor.h SK_*): what kind of value each has, and where it is */
 enum { V_KIND, V_ALARM, V_TC, V_UNIT, V_RTD, V_REF, V_SCOPE, V_CJ, V_MVA, V_MA, V_NUM, V_SU };   /* (the first seven: a word of SEN_W) */
 static const char *const SEN_KEY[SK_KEYS] = {"sensor", "tc", "cj", "unit", "mva", "rtd", "ref", "ma0", "ma100", "m", "b", "sunit", "alarm", "hi", "lo", "scope"};
 static const uint8_t SEN_V[SK_KEYS] = {V_KIND, V_TC, V_CJ, V_UNIT, V_MVA, V_RTD, V_REF, V_MA, V_MA, V_NUM, V_NUM, V_SU, V_ALARM, V_NUM, V_NUM, V_SCOPE};
@@ -454,11 +453,11 @@ int sen_scaled(int64_t v, int e, int res, int64_t *micro, uint8_t *dec)
 
 int sen_loop(int64_t na, int res, int64_t *micro, uint8_t *dec)
 {
-    float m1;
+    float m1, m = sen_num(sen.m);
     if (sen.ma100 == sen.ma0)
         return 0;
     m1 = 100.0f / ((float)((int32_t)sen.ma100 - (int32_t)sen.ma0) * 1e-6f);     /* % per A */
-    return sen_digits((sen_f(na, -9) - (float)sen.ma0 * 1e-6f) * m1, m1, res, micro, dec);
+    return sen_digits((sen_f(na, -9) - (float)sen.ma0 * 1e-6f) * m1 * m + sen_num(sen.b), m1 * m, res, micro, dec);
 }
 
 int sen_rtd_temp(unsigned type, int64_t mohm, int32_t *mc)
@@ -545,6 +544,115 @@ int sen_limit_trend(int hi, int e, unsigned unit, int32_t *t)
     if (!sen_limit_on(hi) || !(x < 2e9f && x > -2e9f))
         return 0;
     *t = (int32_t)x;
+    return 1;
+}
+
+static unsigned sen_len(const char *t)
+{
+    unsigned n = 0;
+    while (t[n])
+        n++;
+    return n;
+}
+
+/* n / d and n % d (*rem) by shifts: the patch has no routine of the compiler's library for a 64-bit division */
+static uint64_t sen_udiv(uint64_t n, uint32_t d, uint32_t *rem)
+{
+    uint64_t q = 0, r = 0;
+    for (int i = 63; i >= 0; i--) {
+        r = r << 1 | (n >> i & 1u);
+        if (r >= d) {
+            r -= d;
+            q |= (uint64_t)1 << i;
+        }
+    }
+    *rem = (uint32_t)r;
+    return q;
+}
+
+/* micro-units as a decimal with no trailing zeros ("-2.5", "625"), at most max characters: decimals dropped to fit,
+ * "OL" when the whole part does not */
+static char *sen_put_micro(char *p, int64_t v, unsigned max)
+{
+    char w[24];
+    uint32_t f, r;
+    uint64_t i = sen_udiv(v < 0 ? 0 - (uint64_t)v : (uint64_t)v, 1000000u, &f);
+    unsigned n = 0, dec = 6;
+    do {
+        i = sen_udiv(i, 10u, &r);
+        w[n++] = (char)('0' + r);
+    } while (i);
+    while (dec && f % 10u == 0) {                  /* (trailing zeros) */
+        f /= 10u;
+        dec--;
+    }
+    if (n + (v < 0) > max)
+        return sen_put(p, "OL");
+    while (dec && n + (v < 0) + 1 + dec > max) {
+        f /= 10u;
+        dec--;
+    }
+    if (v < 0 && (n > 1 || w[0] != '0' || dec))
+        *p++ = '-';
+    while (n)
+        *p++ = w[--n];
+    if (dec) {
+        *p++ = '.';
+        for (unsigned k = dec; k--;) {
+            p[k] = (char)('0' + f % 10u);
+            f /= 10u;
+        }
+        p += dec;
+    }
+    *p = 0;
+    return p;
+}
+
+char *sen_key_text(unsigned k, char *p)
+{
+    const uint8_t *f;
+    sen_ready();
+    if (k == SK_LOOP_LO || k == SK_LOOP_HI)       /* the range's ends: b, 100 m + b */
+        return sen_put_micro(p, sen_micro(sen.b) + (k == SK_LOOP_HI ? 100 * sen_micro(sen.m) : 0), SEN_NUM_MAX);
+    f = (const uint8_t *)&sen + SEN_AT[k < SK_KEYS ? k : SK_M];
+    unsigned t = SEN_V[k < SK_KEYS ? k : SK_M];
+    if (t == V_MVA || t == V_MA)
+        return sen_put_mva(p, *(const uint32_t *)(const void *)f, 1);
+    if (t == V_CJ)
+        return sen_put_uint(p, *f);
+    return sen_put(p, t >= V_NUM ? (const char *)f : "");
+}
+
+int sen_key_set(unsigned k, const char *text)
+{
+    struct sen_set s;
+    unsigned n = 0;
+    uint32_t x;
+    if (k >= SK_ALL)
+        return 0;
+    sen_ready();
+    s = sen;
+    while (text[n])
+        n++;
+    if (k == SK_LOOP_LO || k == SK_LOOP_HI) {     /* an end of the range: m = (high - low) / 100, b = low, to the micro-unit */
+        int64_t lo, hi, d;
+        char mt[24], bt[24];
+        if (n > SEN_NUM_MAX || !sen_fixed(text, n, 6, 1, &x))
+            return 0;
+        lo = k == SK_LOOP_LO ? sen_micro(text) : sen_micro(sen.b);
+        hi = k == SK_LOOP_HI ? sen_micro(text) : sen_micro(sen.b) + 100 * sen_micro(sen.m);
+        d = hi - lo;
+        d = d < 0 ? -(int64_t)sen_udiv((uint64_t)(50 - d), 100u, &x) : (int64_t)sen_udiv((uint64_t)(d + 50), 100u, &x);
+        sen_put_micro(mt, d, SEN_NUM_MAX);
+        sen_put_micro(bt, lo, SEN_NUM_MAX);
+        if (mt[0] == 'O' || bt[0] == 'O' || !sen_set_key(&s, SK_M, mt, sen_len(mt)) || !sen_set_key(&s, SK_B, bt, sen_len(bt)))
+            return 0;
+        sen_set(&s, 1);
+        return 1;
+    }
+    if (!sen_set_key(&s, k, text, n))
+        return 0;
+    sen_set(&s, 1);
     return 1;
 }
 

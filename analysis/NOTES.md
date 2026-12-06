@@ -430,6 +430,22 @@ the tree: `:HORizontal:XY`, `:HORizontal:REFResh HIGH|LOW`, `:DISPlay:BRIGhtness
 Mode key (KEYSET 5) cycles scope -> DMM -> generator -> scope. Selecting a generator waveform over
 SCPI switches the generator output on.
 
+## The UI layer holds about 8192 colour runs a frame (2026-12-06, steps 41-43)
+The FPGA does not keep the pushed 4-bit picture as it is but as runs of one colour, row after row and on from one row
+into the next, with room for about 8192 runs. A frame with more: the runs beyond are lost, and from that point A to the
+screen's end the display shows the frame again from its pixel 0 (the top bar in the last rows, sideways by A's column;
+A anywhere, not on a 4-pixel word). The FPGA read-back (`:SNAP?` with `:DECode X 601` in multimeter mode) shows the same.
+Found with the letter keyboard over the meter screen (52 keys, each with a 1-pixel frame): in every read-back the
+picture up to A had 8155 runs (RGB565 runs: indices with one colour count once), whatever A was; without the labels
+7552 runs and right. Timing is not it: a frame sent twice, 2 or 20 ms before register 2 = 0, 20 ms after register 2 = 1
+all gave the same A. Counts in the emulator (tools/emu_screen.py --scale 1 --no-grid --no-margin, runs of the PNG):
+meter screen 4802, with its list 5943, the old letter keyboard 8163, the keyboard without key frames (step 43) 5875.
+On the device step 43 (29300615) reads back right: 6306 runs (RGB565) with the keyboard open, the FPGA's picture
+identical to the framebuffer in all three read-backs.
+So: every screen of ours stays well below 8192 runs - few thin frames and lines, flat fills; a 1-pixel vertical line
+costs two runs in each row it crosses. The stock scope screens are designed within it (the plot is transparent, one
+long run a row). Ledger: analysis/ui_menu_ledger.md, steps 41-43.
+
 ## Full screenshots over SWD (2026-10-30)
 `tools/screen_grab.py out.png` - halts the CPU (watchdog frozen), runs the FPGA screen readback
 (0xA5/0xA1/0xA0/0xA4/0xA3, as Save -> Image does), resumes; ~2 s, nothing written to the drive.

@@ -520,7 +520,7 @@ def main():
                os.path.join(FW, "proto.c"), os.path.join(FW, "analyze.c"), os.path.join(FW, "menu.c"),
                os.path.join(FW, "reboot.c"), os.path.join(FW, "theme.c"), os.path.join(FW, "scope_lists.c"),
                os.path.join(FW, "strips.c"), os.path.join(FW, "strip_pixel.S"), os.path.join(FW, "wave_csv.c"),
-               os.path.join(FW, "meter.c"), os.path.join(FW, "sensor.c"),
+               os.path.join(FW, "meter.c"), os.path.join(FW, "sensor.c"), os.path.join(FW, "keypad.c"),
                os.path.join(FW, "keepset.c")]             # (last: the placement of everything before it stays what it was)
     # the report's build= field: tells tools/usb_update.py which build answers
     build_id = int(time.time()) - 1767225600      # seconds since 2026-01-01 00:00 UTC

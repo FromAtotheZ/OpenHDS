@@ -81,6 +81,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "fw_api.h"
+#include "keypad.h"
 #include "menu.h"
 #include "meter.h"
 #include "ram2.h"
@@ -686,7 +687,7 @@ static void mm_clear(void)                        /* MIN / AVG / MAX / n, the ch
  * after Sensor, the limits' after Limit alarm (mm_row_id) */
 enum { MR_RESET, MR_SENSOR, MR_ALARM, MR_LOG, MR_IV, MR_SPAN, MR_SCREEN, MR_K_RANGE, MR_K_AUTO, MR_K_REL, MR_K_HOLD, MR_K_LOG, MR_ROWS,
        MR_TC_TYPE = MR_ROWS, MR_TC_CJ, MR_TC_UNIT, MR_CL_FACTOR, MR_SC_M, MR_SC_B, MR_SC_UNIT, MR_HI, MR_SET_HI, MR_LO, MR_SET_LO,
-       MR_RTD_TYPE, MR_DB_REF, MR_LOOP_0, MR_LOOP_100, MR_IDS };
+       MR_RTD_TYPE, MR_DB_REF, MR_LOOP_0, MR_LOOP_100, MR_LOOP_LO, MR_LOOP_HI, MR_IDS };
 static const menu_def_t *mm_menu(void);
 static unsigned mm_rows(int alarm);
 static char *mm_unit_text(char *p, int pfx, unsigned base);
@@ -757,7 +758,16 @@ static const char *mm_out_unit(unsigned b)        /* the unit of those values: V
     static const char *const tu[3] = {"C", "F", "K"};
     if (b == MM_DB)
         return sen.ref == 5 ? "dBV" : "dBm";
-    return b == MM_U ? sen.kind == SEN_LOOP ? "%" : sen.su : b == MM_T ? tu[sen.tunit <= TU_K ? sen.tunit : 0] : un[b < MM_T ? b : 0];
+    return b == MM_U ? sen.kind == SEN_LOOP && !sen.su[0] ? "%" : sen.su : b == MM_T ? tu[sen.tunit <= TU_K ? sen.tunit : 0] : un[b < MM_T ? b : 0];
+}
+
+/* A 4-20 mA loop with the currents 4 and 20 mA: 1 below 3.6 mA (a broken wire, a fault), 2 above 21 mA (NAMUR NE43),
+ * from the meter's own last valid current in DC A (nA); 0 otherwise */
+static int mm_loop_fault(void)
+{
+    if (sen.kind != SEN_LOOP || sen.ma0 != 4000u || sen.ma100 != 20000u || FW_DMM_FUNC != 7 || !MM.n || !(MM.flags & MM_F_LASTOK))
+        return 0;
+    return MM.raw_last < 3600000 ? 1 : MM.raw_last > 21000000 ? 2 : 0;
 }
 
 /* Each sensor's name in a note, its tag (the thermocouple's, RTD's and dB's are made), and the function it needs */
@@ -1020,9 +1030,10 @@ static void mm_alarm(uint32_t now)
 /* Which row a place of the list is: Reset statistics, Sensor, the sensor's rows (a thermocouple's three, a clamp's
  * one, Scale's three), Limit alarm, the limits' rows (Above: the high limit's two, Below: the low's, Outside: both),
  * then the rest. mm_rows: how many rows the sensor (0) or the alarm (1) adds. */
-static const uint8_t MM_SROWS[SEN_KINDS][4] = {    /* each sensor's rows: their count, then their ids (an RTD's Unit is the thermocouple's) */
+static const uint8_t MM_SROWS[SEN_KINDS][6] = {    /* each sensor's rows: their count, then their ids (an RTD's Unit is the thermocouple's; */
+                                                  /* 4-20 mA's Unit is Scale's: its range is m x % + b in Scale's m, b and unit) */
     {0}, {3, MR_TC_TYPE, MR_TC_CJ, MR_TC_UNIT}, {1, MR_CL_FACTOR}, {3, MR_SC_M, MR_SC_B, MR_SC_UNIT}, {2, MR_RTD_TYPE, MR_TC_UNIT},
-    {1, MR_DB_REF}, {2, MR_LOOP_0, MR_LOOP_100}};
+    {1, MR_DB_REF}, {5, MR_LOOP_LO, MR_LOOP_HI, MR_SC_UNIT, MR_LOOP_0, MR_LOOP_100}};
 
 static unsigned mm_rows(int alarm)
 {
@@ -1048,7 +1059,7 @@ static const char *mm_row_label(unsigned row)
     static const char *const n[MR_IDS] = {"Reset statistics", "Sensor", "Limit alarm", "Log to file", "Log interval", "Trend span", "Meter screen",
                                           "Range", "Auto range", "Relative", "Hold", "Log on / off", "  Type", "  Cold junction", "  Unit", "  Factor",
                                           "  m", "  b", "  Unit", "  High", "  High = reading", "  Low", "  Low = reading", "  Type", "  Reference",
-                                          "  0 %", "  100 %"};
+                                          "  Low current", "  High current", "  Range low", "  Range high"};
     unsigned id = mm_row_id(row);
     return id < MR_IDS ? n[id] : "";
 }
@@ -1059,6 +1070,29 @@ static char *mm_limit_text(char *p, int hi)
     unsigned b = mm_qbase();
     p = mm_cpy(mm_cpy(p, hi ? sen.hi : sen.lo), " ");
     return b == MM_T ? mm_unit_text(p, 0, MM_T) : mm_cpy(p, mm_out_unit(b));
+}
+
+/* The setting a row's pad edits (sensor.h SK_*), or -1: right opens it on the rows that only showed their value; Save
+ * on all of these (Factor and Cold junction keep their steps on left / right) */
+static int mm_row_key(unsigned id)
+{
+    static const uint8_t ids[11] = {MR_SC_M, MR_SC_B, MR_SC_UNIT, MR_HI, MR_LO, MR_LOOP_0, MR_LOOP_100, MR_CL_FACTOR, MR_TC_CJ, MR_LOOP_LO,
+                                    MR_LOOP_HI};
+    static const uint8_t keys[11] = {SK_M, SK_B, SK_SUNIT, SK_HI, SK_LO, SK_MA0, SK_MA100, SK_MVA, SK_CJ, SK_LOOP_LO, SK_LOOP_HI};
+    for (unsigned i = 0; i < 11; i++)
+        if (ids[i] == id)
+            return keys[i];
+    return -1;
+}
+
+static int mm_more(char *out)                     /* " >" behind a value that right opens the pad for (when it fits) */
+{
+    char *e = out;
+    while (*e)
+        e++;
+    if (e - out <= MENU_VALUE_MAX - 3)
+        mm_cpy(e, " >");
+    return MV_TEXT;
 }
 
 static int mm_row_value(unsigned row, char *out)
@@ -1081,28 +1115,32 @@ static int mm_row_value(unsigned row, char *out)
         s = al[sen.alarm];
         break;
     case MR_SC_M:
-        s = sen.m;
-        break;
+        mm_cpy(out, sen.m);
+        return mm_more(out);
     case MR_SC_B:
-        s = sen.b;
-        break;
-    case MR_SC_UNIT:
-        s = sen.su[0] ? sen.su : "-";
-        break;
+        mm_cpy(out, sen.b);
+        return mm_more(out);
+    case MR_SC_UNIT:                              /* (4-20 mA with no unit: its %) */
+        mm_cpy(out, sen.su[0] ? sen.su : sen.kind == SEN_LOOP ? "%" : "-");
+        return mm_more(out);
+    case MR_LOOP_LO:                              /* the range's ends: b, 100 m + b (fw/sensor.c) */
+    case MR_LOOP_HI:
+        sen_key_text(id == MR_LOOP_LO ? SK_LOOP_LO : SK_LOOP_HI, out);
+        return mm_more(out);
     case MR_RTD_TYPE:
         s = sen.rtd ? "PT1000" : "PT100";
         break;
     case MR_DB_REF:
         s = mm_db_text();
         break;
-    case MR_LOOP_0:                               /* "4 mA": shown, set by the app or the file */
+    case MR_LOOP_0:                               /* "4 mA >": the pad (keypad.c) */
     case MR_LOOP_100:
         mm_cpy(sen_factor_text(out, id == MR_LOOP_0 ? sen.ma0 : sen.ma100), " mA");
-        return MV_TEXT;
+        return mm_more(out);
     case MR_HI:                                   /* the limit in the unit of what is shown */
     case MR_LO:
         mm_limit_text(out, id == MR_HI);
-        return MV_TEXT;
+        return mm_more(out);
     case MR_SENSOR:
         s = kind[sen.kind];
         break;
@@ -1126,9 +1164,9 @@ static int mm_row_value(unsigned row, char *out)
     case MR_TC_UNIT:
         s = tu[sen.tunit];
         break;
-    case MR_CL_FACTOR:
+    case MR_CL_FACTOR:                            /* right: the pad; left: the steps */
         mm_cpy(sen_factor_text(out, sen.uva), " mV/A");
-        return MV_TEXT;
+        return mm_more(out);
     default:
         if (id >= MR_K_RANGE && id < MR_ROWS)
             s = key[id - MR_K_RANGE];
@@ -1137,8 +1175,9 @@ static int mm_row_value(unsigned row, char *out)
     return MV_TEXT;
 }
 
-/* The clamp's factor on the scope: 0.1, 1, 10, then 100 .. 500 in steps of 100, then 1000 mV/A (in uV/A); right =
- * the next above the factor (which the app may have set to anything), left = the next below; none = the factor */
+/* The clamp's factor on the scope: 0.1, 1, 10, then 100 .. 500 in steps of 100, then 1000 mV/A (in uV/A); left = the
+ * next below the factor (which the pad or the app may have set to anything), round from the lowest to 1000 (right opens
+ * the pad: the user, 2026-12-06); dir > 0 = the next above, none = the factor */
 static uint32_t mm_factor_step(uint32_t uva, int dir)
 {
     static const uint32_t st[] = {100u, 1000u, 10000u, 100000u, 200000u, 300000u, 400000u, 500000u, 1000000u};
@@ -1152,7 +1191,7 @@ static uint32_t mm_factor_step(uint32_t uva, int dir)
     for (i = sizeof st / sizeof st[0]; i--;)
         if (st[i] < uva)
             return st[i];
-    return uva;
+    return st[sizeof st / sizeof st[0] - 1];
 }
 
 /* "= reading": the last valid reading as a limit, in the base unit of what is shown (nF for a capacitance) with the
@@ -1175,9 +1214,14 @@ static int mm_set_limit(int hi)
 
 static void mm_row_change(unsigned row, int dir)
 {
-    unsigned o = mm_opts(), v;
+    unsigned o = mm_opts(), v, id = mm_row_id(row);
     struct sen_set s = sen;
-    switch (mm_row_id(row)) {
+    if (mm_row_key(id) >= 0 && id != MR_TC_CJ && (dir > 0 || id != MR_CL_FACTOR)) {   /* the pad: the meter screen's or scope mode's list */
+        if (dir > 0)
+            kp_open((unsigned)mm_row_key(id), FW_MODE == 2 ? KP_METER : KP_SCOPE);
+        return;
+    }
+    switch (id) {
     case MR_RESET:
         if (dir > 0)
             mm_clear();
@@ -1230,19 +1274,22 @@ static void mm_row_change(unsigned row, int dir)
         if (dir > 0)
             mm_set_limit(mm_row_id(row) == MR_SET_HI);   /* (a change of its own: fw/sensor.c sen_set_limit) */
         return;
-    }                                             /* (m, b and the scale's unit: shown, set by the app or the file) */
+    }                                             /* (m, b, the unit, the limits, the 4-20 mA points, the factor's right: the pad, above) */
     sen_set(&s, 1);                               /* (written to the file a few seconds after the last change: decode_ui.c) */
 }
 
-static const menu_def_t MM_MENU = {"METER", MR_ROWS, mm_row_label, mm_row_value, mm_row_change};
-static RAM2 menu_def_t mm_def;                    /* ... with the rows of the sensor and the alarm: made anew at every use */
+/* The METER list with the rows of the sensor (0 to 3) and the alarm (0, 2, 4): one table per count, in flash (keypad.c has
+ * the RAM2 that a copy made anew at every use took). MM_MENU: the list with neither. */
+#define MM_DEF(n) {"METER", MR_ROWS + (n), mm_row_label, mm_row_value, mm_row_change}
+static const menu_def_t MM_DEFS[10] = {MM_DEF(0), MM_DEF(1), MM_DEF(2), MM_DEF(3), MM_DEF(4), MM_DEF(5), MM_DEF(6), MM_DEF(7), MM_DEF(8),
+                                         MM_DEF(9)};
+#define MM_MENU (MM_DEFS[0])
 
 static const menu_def_t *mm_menu(void)            /* the list as the sensor and the alarm make it */
 {
     sen_ready();
-    mm_def = MM_MENU;
-    mm_def.nrows = (uint8_t)(MR_ROWS + mm_rows(0) + mm_rows(1));
-    return &mm_def;
+    unsigned n = mm_rows(0) + mm_rows(1);         /* (the sensor's 0 .. 5, the alarm's 0, 2, 4) */
+    return &MM_DEFS[n < 10u ? n : 0u];
 }
 
 /* ---- keys ------------------------------------------------------------------------------------------ */
@@ -1259,8 +1306,19 @@ static void mm_key(int key)                       /* an arrow, Back or Save */
     if ((FW_CONFIRM & 1) || FW_MENU_CUR != 7)     /* a stock confirmation waits (its key and Back are the stock firmware's), */
         return;                                   /* or the stock System menu is up, on the stock screen: no key is ours */
     MM.key_ms = FW_MS;
-    if (key == MM_KEY_SAVE) {
-        dmm_log_switch();
+    if (kp_where() != KP_CLOSED) {                /* the pad: the arrows, Back and Save are its keys */
+        if (kp_where() == KP_METER && (MM.menu.flags & MENU_OPEN)) {
+            kp_key(key);
+            return;
+        }
+        kp_close();
+    }
+    if (key == MM_KEY_SAVE) {                     /* the log switch; on a row with a pad, the pad */
+        int k = (MM.menu.flags & MENU_OPEN) ? mm_row_key(mm_row_id(MM.menu.sel)) : -1;
+        if (k >= 0)
+            kp_open((unsigned)k, KP_METER);
+        else
+            dmm_log_switch();
     } else if (!(MM.menu.flags & MENU_OPEN)) {
         if (key >= KEY_UP && key <= KEY_RIGHT) {
             MM.menu.flags = MENU_OPEN;
@@ -1303,7 +1361,7 @@ static void mm_keys(uint32_t now)                 /* the keys of the panel, from
                 MM.flags |= MM_F_OPENER;
             }
         } else if (step && !(MM.flags & MM_F_OPENER)) {
-            if (step == 1 || k <= KEY_DOWN)       /* held: up / down run on, right / left are one change */
+            if (step == 1 || k <= KEY_DOWN || kp_where() == KP_METER)   /* held: up / down run on, right / left are one change (in the pad: all four) */
                 mm_key((int)k);
             else
                 MM.key_ms = now;
@@ -1639,14 +1697,24 @@ static void ms_change(unsigned row, int dir)
     }
 }
 
-static const menu_def_t MS_MENU = {"MULTIMETER", MS_ROWS, ms_label, ms_value, ms_change};
+#define MS_DEF(n) {"MULTIMETER", MS_ROWS + 3 + (n), ms_label, ms_value, ms_change}
+static const menu_def_t MS_DEFS[10] = {MS_DEF(0), MS_DEF(1), MS_DEF(2), MS_DEF(3), MS_DEF(4), MS_DEF(5), MS_DEF(6), MS_DEF(7), MS_DEF(8),
+                                         MS_DEF(9)};
 
-const menu_def_t *meter_scope_menu(void)          /* the list as the sensor and the alarm make it (in mm_def: one list at a time) */
+const menu_def_t *meter_scope_menu(void)          /* the list as the sensor and the alarm make it */
 {
     sen_ready();
-    mm_def = MS_MENU;
-    mm_def.nrows = (uint8_t)(MS_ROWS + 3u + mm_rows(0) + mm_rows(1));
-    return &mm_def;
+    unsigned n = mm_rows(0) + mm_rows(1);
+    return &MS_DEFS[n < 10u ? n : 0u];
+}
+
+int meter_scope_edit(unsigned row)                /* Save on a row of the MULTIMETER list: 1 = the pad opened for it */
+{
+    int k = row >= MS_ROWS ? mm_row_key(mm_row_id(ms_meter_row(row))) : -1;
+    if (k < 0)
+        return 0;
+    kp_open((unsigned)k, KP_SCOPE);
+    return 1;
 }
 
 /* ---- the multimeter in one line, for the PC (`:DECode? M`) ----------------------------------------- */
@@ -2015,6 +2083,15 @@ static __attribute__((noinline)) void mm_header(uint8_t *fb, unsigned f, const c
         x -= w + 8;
         menu_fill(fb, x, 3, w + 8, 16, MM_C_WARN);
         mm_text(fb, x + 4, 4, "HOLD", 1, MM_C_BG);
+    }
+    if (mm_loop_fault()) {                         /* a current loop's fault (NAMUR NE43), filled as the alarm */
+        const char *s = mm_loop_fault() == 1 ? "LOOP LOW" : "LOOP HIGH";
+        w = (int)text_w(s, 0) + 8;
+        if (x - w - 4 >= xl) {
+            x -= w + 4;
+            menu_fill(fb, x, 3, w, 16, MM_C_ALERT);
+            mm_dtext(fb, x + 4, 4, s, 0, MM_C_BG);
+        }
     }
     if (MM.alarm) {                               /* the alarm: "ALARM >130 C", filled (in the log's line: free while drawing) */
         mm_limit_text(mm_cpy(MM.line, MM.alarm == 1 ? "ALARM >" : "ALARM <"), MM.alarm == 1);
@@ -2480,6 +2557,7 @@ static uint32_t mm_sig(const uint8_t *fb, uint32_t now)
     h = mm_mix(h, FW_KEY_HILITE(0) | (uint32_t)FW_KEY_HILITE(1) << 8 | (uint32_t)FW_KEY_HILITE(2) << 16 | (uint32_t)FW_KEY_HILITE(3) << 24);
     h = mm_mix(h, FW_SET_THEME | (uint32_t)FW_SET_STYLE << 8 | (uint32_t)(FW_CONFIRM & 1) << 16 | log << 24);
     h = mm_mix(h, (uint32_t)ui_dmm_list());                         /* a System list of ours over the screen: the frame after it is painted */
+    h = mm_mix(h, kp_where() == KP_METER ? kp_sig() : 0u);          /* the pad (keypad.c) */
     h = mm_mix(h, sen_gen | (uint32_t)sen.kind << 8 | (uint32_t)MM.alarm << 16);   /* the sensor's settings (its tag and lines), the alarm */
     h = mm_mix_bytes(h, (const uint8_t *)&sen.alarm, 1 + 2 * (SEN_NUM_MAX + 1));   /* ... its mode and limits (the list, the badge) */
     if (FW_DMM_REL == 1)
@@ -2625,6 +2703,8 @@ void meter_keys_poll(void)
 
 void meter_away(void)
 {
+    if (kp_where() == KP_METER)                   /* (its list closes too) */
+        kp_close();
     if (mm_ok())
         MM.left = 1;                              /* (meter_tick, on the multimeter's next pass: its list closes, its keys start afresh) */
     if (FW_USB_HID == 1 && !FW_FACTORY_MENU && mm_ok())       /* (as a USB drive and in the factory state the block is left alone: MM_FRAME_MS) */
@@ -2660,8 +2740,12 @@ int meter_draw(uint8_t *fb)
     meter_keys_poll();                            /* (the keys while the screen is painted: a tap inside it is kept) */
     mm_screen(fb, banner);
     meter_keys_poll();
-    if ((MM.menu.flags & MENU_OPEN) && !MM.left && FW_MS - MM.tick_ms <= MM_AWAY_MS)     /* (not a list left open when the multimeter was) */
-        sm_draw_menu(&MM.menu, mm_menu(), fb);
+    if ((MM.menu.flags & MENU_OPEN) && !MM.left && FW_MS - MM.tick_ms <= MM_AWAY_MS) {   /* (not a list left open when the multimeter was) */
+        if (kp_where() == KP_METER)               /* the pad in place of the list (keypad.c) */
+            kp_draw(fb, KP_TXT_TOP_METER);
+        else
+            sm_draw_menu(&MM.menu, mm_menu(), fb);
+    }
     meter_keys_poll();
     return 1;
 }

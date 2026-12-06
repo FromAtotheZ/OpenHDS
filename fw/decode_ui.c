@@ -51,6 +51,7 @@
 #include "analyze.h"
 #include "decoder.h"
 #include "fw_api.h"
+#include "keypad.h"
 #include "menu.h"
 #include "meter.h"
 #include "packets.h"
@@ -393,6 +394,13 @@ static void feed_dec(void *c, int8_t s) { dec_feed(c, s); }
  * only at 100 ms/div and slower and keeps its own copy, so the value stays until that changes. */
 enum { STREAM_RUNNING = 1, STREAM_NO_MODE = 2, STREAM_NO_RESTORE = 4 };
 static RAM2 uint8_t stream_x;
+/* Its high four bits: bench probes, `:DECode X 600 + d` (d 0 .. 15; none after a start): 1 :SNAP? reads the FPGA back in
+ * multimeter mode too (the picture the display shows, not the framebuffer's: how the letter keyboard's bottom rows were
+ * found wrong, 2026-12-06 - the FPGA keeps about 8192 colour runs a frame, analysis/NOTES.md). ui_probe: those bits. */
+FAR unsigned ui_probe(void)
+{
+    return stream_x >> 4;
+}
 /* Step 21: the time base from which the stock firmware rolls (FW_ROLL_TB). Roll is its one
  * free-running mode, and reads of the record while it rolls continue each other bit for bit
  * (measured at 100 ms/div, 2.5 kSa/s: analysis/stream_dev). `:DECode X 500 + k` puts the byte k
@@ -2043,7 +2051,12 @@ FAR static int draw_ours(void *fb)
         if (sm_shown(&S.menu))
             sm_draw(&S.menu, fb);
     } else if (sm_shown(&S.menu)) {               /* the list of a stock menu (its rows read the firmware's own settings) */
-        sm_draw(&S.menu, fb);
+        if (kp_where() == KP_SCOPE && sm_shown(&S.menu) != SM_METER)
+            kp_close();                           /* (the pad belongs to the MULTIMETER list) */
+        if (kp_where() == KP_SCOPE)               /* the pad in place of the MULTIMETER list (keypad.c) */
+            kp_draw(fb, KP_TXT_TOP_SCOPE);
+        else
+            sm_draw(&S.menu, fb);
         side = sm_shown(&S.menu) == SM_SERVICE ? 2 : 1;   /* (Service: always the full width) */
     } else if (bar_shown() && list_open() && S.proto < M_END && S.ch < SRC_COUNT) {
         side = 1;
@@ -3343,7 +3356,9 @@ int scpi_decode(const char *arg)
         const char *w = word2(arg);
         int n = arg_num(&w, 3);
         if (n >= 400 && n < 408 && !*w)
-            stream_x = (uint8_t)(n - 400);        /* (the bench instrument at readout_open) */
+            stream_x = (uint8_t)((stream_x & 0xF0u) | (unsigned)(n - 400));    /* (the bench instrument at readout_open) */
+        else if (n >= 600 && n < 616 && !*w)
+            stream_x = (uint8_t)((stream_x & 7u) | (unsigned)(n - 600) << 4);  /* the probes (ui_probe) */
         else if ((n == 410 || n == 411) && !*w)
             fw_fpga_write(0x26, n - 410);         /* the FPGA's roll flag */
         else if (n >= 500 && n <= 512 && !*w) {   /* the time base from which the stock firmware rolls */
@@ -3591,6 +3606,27 @@ int scpi_memory(const char *arg)
     return 0;
 }
 
+/* :SNAP? in multimeter mode: the screen is the MCU's own picture there (no traces), and the FPGA's read-back of it is
+ * not reliable in that mode (whole blocks of an older block or of one value: NOTES 2026-11-30, and the user's pictures
+ * of 2026-12-06), so the picture comes from the framebuffer, in the colours of the theme (theme.c theme_palette). */
+static __attribute__((noinline)) void snap_fb(struct usb_sink *u)
+{
+    uint16_t pal[16];
+    theme_palette(S.magic == MAGIC ? theme() : 0u, pal);
+    for (unsigned i = 0; i < 38400u; i++) {
+        uint8_t b = FW_FB[i];
+        for (unsigned h = 0; h < 2; h++) {        /* the high nibble is the even x (menu.c) */
+            unsigned v = pal[h ? b & 15u : b >> 4];
+            u->b[u->k++] = (uint8_t)v;
+            u->b[u->k++] = (uint8_t)(v >> 8);
+            if (u->k == sizeof u->b) {
+                fw_usb_send(u->b, sizeof u->b);
+                u->k = 0;
+            }
+        }
+    }
+}
+
 int scpi_snap(const char *arg)
 {
     (void)arg;
@@ -3599,6 +3635,10 @@ int scpi_snap(const char *arg)
     struct usb_sink u;
     u.k = 0;
     send_len(320u * 240u * 2u);
+    if (FW_MODE == MODE_DMM && !(ui_probe() & 1u)) {
+        snap_fb(&u);
+        return 0;
+    }
     fw_fpga_write(0xA5, 1);                       /* screen readback on, as FUN_080410A0 */
     fw_delay_ms(100);
     for (unsigned c = 0; c < 40; c++) {           /* 40 chunks of 1920 pixels (6 lines) */

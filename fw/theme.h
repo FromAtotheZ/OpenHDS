@@ -28,6 +28,9 @@ extern struct theme_own theme_slot[THEME_OWN];
 /* The 13 registers of theme n: a built-in palette, an own slot's colours, or for an own slot that
  * holds nothing the stock palette. Nothing for n >= THEME_COUNT. */
 void        theme_write(unsigned n);
+/* The 16 colours of theme n as the screen shows them, RGB565: 0 (transparent: black where nothing is under it) and
+ * 2 black, 1 white (NOTES 2026-12-01, palette), 3..15 the theme's (:SNAP? in multimeter mode, decode_ui.c) */
+void        theme_palette(unsigned n, uint16_t *pal);
 /* The name of theme n: an own slot that holds nothing is "Own 1" .. "Own 8". */
 const char *theme_name(unsigned n);
 /* The theme after (dir > 0) or before cur in the Theme row: the built-in ones, then the own slots

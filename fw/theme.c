@@ -33,6 +33,16 @@ void theme_write(unsigned n)
         fw_fpga_write(0xC0 + (int)k, c[k]);
 }
 
+void theme_palette(unsigned n, uint16_t *pal)
+{
+    const struct theme_own *t = own(n);
+    const uint16_t *c = t ? t->c : PALETTE[n < THEME_BUILTIN ? n : 0];
+    pal[0] = pal[2] = 0;
+    pal[1] = 0xFFFF;
+    for (unsigned k = 0; k < 13; k++)
+        pal[3 + k] = c[k];
+}
+
 const char *theme_name(unsigned n)
 {
     static const char *const name[THEME_BUILTIN] = {"Stock", "Matrix", "Synthwave", "Vaporwave", "Game Boy", "Amber", "Ice", "High contrast"};

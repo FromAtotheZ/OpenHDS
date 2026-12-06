@@ -33,7 +33,8 @@ class BenchCase(ah.AppCase):
         bench.window.show()
         if connect:
             client.open()
-            ah.pump(lambda: bench.online and bench._frame is not None, "the first live frame")
+            # the first live frame; with the scope in another mode the live view's answer to :MODe? instead (no trace there)
+            ah.pump(lambda: bench.online and (bench._frame is not None or bench.live._mode not in (None, "OSC")), "the first live frame")
         return bench, sim
 
     @staticmethod

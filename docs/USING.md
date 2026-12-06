@@ -114,16 +114,17 @@ The temperature is shown to 0.1 degree. The conversion follows NIST's ITS-90 tab
 OL. How accurate the reading is depends on the meter's 200 mV range and on how close the cold junction setting is.
 
 **Clamp / shunt.** A current clamp with a voltage output, or a shunt resistor. Put the meter in voltage (DC or
-AC, V or mV) and set **Factor** to the clamp's millivolts per ampere: on the scope 0.1, 1, 10, 100, 200, 300, 400,
-500 or 1000 mV/A; any other value (66.7 mV/A, say) over USB or in the file (below). The current is shown in A, or in mA below 1 A;
+AC, V or mV) and set **Factor** to the clamp's millivolts per ampere: right opens the
+[keypad](#typing-a-value-on-the-scope) for any value (66.7 mV/A, say); left steps down through the common factors
+1000, 500, 400, 300, 200, 100, 10, 1 and 0.1 mV/A, and from 0.1 round to 1000. The current is shown in A, or in mA below 1 A;
 from 100 000 A on the screen shows OL.
 
 **Scale.** Your own quantity from any reading: the value shown is m × reading + b, in a unit of up to four
 characters. A pressure sensor with a 4-20 mA output, for example: m = 6250, b = -25 and unit % turns 4 mA into
 0 % and 20 mA into 100 %; a 0-10 V sensor for 0-10 bar: m = 1, unit bar. The reading is taken in its base unit
 (V, A, Ohm or F) whatever the range, so with mA the 14.000 mA of the example is 0.014 A. The value is shown with
-four significant digits; from 10^9 on the screen shows OL. Scale works in every function. Its rows on the
-scope, m, b and Unit, show the settings; they are set over USB or in the file (below), not on the scope. The
+four significant digits; from 10^9 on the screen shows OL. Scale works in every function. Its rows m, b and Unit
+open the [keypad](#typing-a-value-on-the-scope) with the right arrow. The
 bar shows the meter's own reading in its range, and the line under the meter's reading at the left says the
 formula ("2x + 0").
 
@@ -135,9 +136,24 @@ RTD's two wires (the leads' own resistance adds to it: keep them short). Rows: *
 **dB.** Put the meter in AC volts. **Reference**: dBm against 600, 50, 75, 8 or 4 Ohm (the power the voltage
 would put into that load, against 1 mW), or dBV (against 1 V). Shown to 0.01 dB; 0 V shows OL.
 
-**4-20 mA.** A current loop as a percentage. Put the meter in DC current (A / mA). The rows **0 %** and
-**100 %** show the currents that mean 0 % and 100 % (4 and 20 mA to start with); other points are set over USB
-or in the file. The value has four significant digits.
+**4-20 mA.** A current loop, shown in the sensor's own range and unit. Put the meter in DC current (A / mA). Its rows,
+each opening the [keypad](#typing-a-value-on-the-scope) with the right arrow:
+
+| Row | What it does |
+|---|---|
+| Range low, Range high | What the sensor means at its low and high current: 0 and 10 for a 0-10 bar transmitter, -50 and 150 for a temperature transmitter. 0 and 100 to start with |
+| Unit | The unit of the range, up to four characters (bar, psi, C, m). With none the reading is in % |
+| Low current, High current | The currents of the range's ends, 0 to 50 mA: 4 and 20 mA to start with (0 and 20 for a 0-20 mA sensor) |
+
+A 0-10 bar transmitter at 14 mA shows 6.250 bar; the meter's own current stays small at the left. The value has four
+significant digits; the statistics, the trend, the log and the limit alarm are in the range's unit.
+
+**Loop warning.** With the currents at 4 and 20 mA, a current below 3.6 mA (a broken wire, or the transmitter
+reporting a fault) shows a red **LOOP LOW** badge in the header, and one above 21 mA **LOOP HIGH**, as NAMUR NE43
+defines them for 4-20 mA transmitters.
+
+The range is kept in Scale's settings (m, b and the unit of `METER.TXT`: the reading is m x % + b), as only one sensor
+is on at a time: after setting a 4-20 mA range, Scale shows the m and b it worked out to (0 to 10 bar: m 0.1, b 0).
 
 **When the meter is in another function** than the sensor needs, the screen shows the plain reading, the tag
 turns grey, and the left side says which function the sensor needs ("Thermocouple: set DC mV"). When a long
@@ -212,6 +228,38 @@ limit alarm now (0 none, 1 above the high limit, 2 below the low), and `file` is
 written). A command's change is written to `METER.TXT` straight away. Anything that is not one of these forms
 changes nothing.
 
+## Typing a value on the scope
+
+The numbers of the sensors and the alarm, and Scale's unit, are typed on a keypad on the screen: the arrows move,
+**Save** types the key under the cursor.
+
+| Row | How it opens | What it takes |
+|---|---|---|
+| m, b (Scale), High, Low (Limit alarm) | Right, or Save | A number: a sign, up to 9 digits, up to 6 decimals |
+| Range low, Range high (4-20 mA) | Right, or Save | A number: a sign, up to 9 digits, up to 4 decimals |
+| Low current, High current (4-20 mA) | Right, or Save | 0 to 50 mA, up to 3 decimals |
+| Factor (clamp) | Right, or Save (left steps through the common factors) | 0.1 to 10000 mV/A, up to 3 decimals |
+| Cold junction (thermocouple) | Save (left / right keep their steps) | 0 to 50 °C, whole degrees |
+| Unit (Scale) | Right, or Save | Up to 4 characters: a-z, A-Z, 0-9, % / . - + |
+
+The numbers come as a keypad in place of the list: digits, the point, **+/-** for the sign, **Del** (the last
+character), **C** (clear) and **OK**. The unit gets a keyboard across the lower half of the screen, the reading
+stays above it: **Aa** switches to capitals.
+
+| | |
+|---|---|
+| ![The number keypad over the meter screen, for Scale's m](img/scope_keypad.png) | ![The letter keyboard under the reading, for Scale's unit](img/scope_keyboard.png) |
+| The keypad (Scale's m) | The keyboard (Scale's unit) |
+
+- The pad starts with the value as it is. The first key you type replaces it; Del edits it instead.
+- **OK** sets the value. A text that is no value (say an empty number, or 0.05 mV/A) is not set: the title line
+  says the rule in red and the pad stays open.
+- **Back** closes the pad and leaves the value as it was. So does any key that opens another list.
+- A key that has no use for the setting is grey (the sign for a factor, the point for the cold junction).
+- In scope mode the same pad opens from the MULTIMETER list (Measure > Multimeter).
+
+Save on any other row of the METER list is the log switch, as before.
+
 ## The limit alarm
 
 The meter can tell you when a reading goes beyond a limit: set **Limit alarm** in the METER list to Above (the
@@ -219,10 +267,10 @@ high limit), Below (the low limit) or Outside (both). Its rows:
 
 | Row | What it does |
 |---|---|
-| High, Low | The limit, in the unit of what the screen shows (V, A, Ohm, nF for a capacitance, the thermocouple's degrees, Scale's unit) |
+| High, Low | The limit, in the unit of what the screen shows (V, A, Ohm, nF for a capacitance, the thermocouple's degrees, Scale's unit). Right opens the [keypad](#typing-a-value-on-the-scope) |
 | High = reading, Low = reading | Right: the limit becomes the last valid reading, with the digits the screen shows (at most six decimals) |
 
-Any other limit is set over USB (`:DECode SENsor HI 130`) or in `METER.TXT`. While the last valid reading is
+A limit can also be set over USB (`:DECode SENsor HI 130`) or in `METER.TXT`. While the last valid reading is
 beyond a limit, the large reading and the bar turn red, a red badge in the header says which limit
 ("ALARM >130 °C"), and the scope beeps for a tenth of a second once a second, whether or not key clicks are on.
 The beep stops when the reading is back inside, and when you leave the multimeter (with the reading on the scope

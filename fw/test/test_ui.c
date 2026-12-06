@@ -484,6 +484,8 @@ static void spend(unsigned ns)
         f_ms += (uint32_t)tick_runs;
     host_poll();
 }
+static uint8_t *usb_tap;                                 /* where f_usb_ep_send copies what it is given (0 = nowhere) */
+static unsigned usb_tap_n, usb_tap_max;
 static void f_usb_ep_send(void *dev, int ep, const void *b, unsigned n)  /* arm: stock FUN_080437DC */
 {
     usb_arms++;
@@ -493,6 +495,10 @@ static void f_usb_ep_send(void *dev, int ep, const void *b, unsigned n)  /* arm:
         usb_overruns++;                                  /* packet memory rewritten under a packet in flight */
     usb_pm_n = n > 64 ? 64 : n;
     memcpy(usb_pm, b, usb_pm_n);                         /* copied before it returns (0x0804382A) */
+    if (usb_tap && usb_tap_n + usb_pm_n <= usb_tap_max) { /* (a test that wants what was sent) */
+        memcpy(usb_tap + usb_tap_n, b, usb_pm_n);
+        usb_tap_n += usb_pm_n;
+    }
     usb_armed = 1;
     usb_t_arm = now_ns;
 }
@@ -1786,6 +1792,7 @@ static void strip_display(void)                          /* the display task in 
     overlay_flush(FW_FB);
 }
 #include "../meter.c"
+#include "../keypad.c"
 #include "../analyze.c"
 #include "../theme.c"
 #include "../sensor.c"
@@ -2773,13 +2780,13 @@ static const char *last_row(void)                        /* the last complete li
     return row;
 }
 
-static void meter_menu_to(unsigned row)                  /* the METER list open on this row, by `:DECode KEY` */
+static void meter_menu_to(unsigned row)                  /* the METER list open on this row, by `:DECode KEY` (40 keys at most) */
 {
     if (!(MM.menu.flags & MENU_OPEN))
         deckey(12);
-    while (MM.menu.sel > row)
+    for (int k = 0; k < 40 && MM.menu.sel > row; k++)
         deckey(11);
-    while (MM.menu.sel < row)
+    for (int k = 0; k < 40 && MM.menu.sel < row; k++)
         deckey(12);
 }
 
@@ -2847,6 +2854,8 @@ static void section38(void);
 static void section39(void);
 static void section40(void);
 static void section41(void);
+static void section42(void);
+static void section43(void);
 static int report_of(const char *path, int strips);
 
 /* test_ui                              every test
@@ -10875,6 +10884,8 @@ int main(int argc, char **argv)
     section39();
     section40();
     section41();
+    section42();
+    section43();
     CHECK(!n_skewed, "%u samples were read from one FIFO register alone (the skewed record)", n_skewed);
 
     printf(failures ?"%d FAILURES\n" : "all passed\n", failures);
@@ -14223,7 +14234,7 @@ static void section40(void)
         static const struct { const char *cmd; unsigned rows; const char *lab[3], *val[3]; } c[] = {
             {"", 12, {"Limit alarm", "Log to file", ""}, {"Off", "<off>", ""}},
             {"TC", 15, {"  Type", "  Cold junction", "  Unit"}, {"K", "25 \1C", "\1C"}},
-            {"CLAMP", 13, {"  Factor", "Limit alarm", "Log to file"}, {"10 mV/A", "Off", "<off>"}},
+            {"CLAMP", 13, {"  Factor", "Limit alarm", "Log to file"}, {"10 mV/A >", "Off", "<off>"}},
         };
         static const char *const kind[3] = {"Off", "Thermocouple", "Clamp / shunt"};
         for (unsigned i = 0; i < 3; i++) {
@@ -14243,8 +14254,8 @@ static void section40(void)
     }
 
     /* 40.8b the keys on the rows: Sensor round both ways (the selection stays on it), Type round, Cold junction
-     * +-1 within 0 .. 50, Unit round, Factor in the steps 0.1, 1, 10, 100, 200, 300, 400, 500, 1000 mV/A from any
-     * factor; each change starts the
+     * +-1 within 0 .. 50, Unit round; Factor: right the pad (section 42), left down through the steps 0.1, 1, 10, 100,
+     * 200, 300, 400, 500, 1000 mV/A from any factor, round from the lowest to 1000; each change starts the
      * numbers again and is written 3 s later (sen_dirty 1), one at an end is none */
     {
         unsigned g;
@@ -14272,46 +14283,31 @@ static void section40(void)
             deckey(13);
         CHECK(sen.kind == SEN_CLAMP && MM.menu.sel == 1, "40.8b ... left to the clamp: %u", sen.kind);
         deckey(12);                                      /* the Factor */
-        deckey(14);
-        CHECK(sen.uva == 100000, "40.8b Factor right from 10: %u", (unsigned)sen.uva);
-        {
-            static const uint32_t up[] = {200000, 300000, 400000, 500000, 1000000};
-            for (unsigned k = 0; k < 5; k++) {
-                deckey(14);
-                CHECK(sen.uva == up[k], "40.8b ... right in steps of 100 mV/A from 100 to 500, then 1000: %u, want %u",
-                      (unsigned)sen.uva, (unsigned)up[k]);
-            }
-        }
         g = sen_gen;
         deckey(14);
-        CHECK(sen.uva == 1000000 && sen_gen == g, "40.8b ... up to 1000 mV/A and no further: %u", (unsigned)sen.uva);
-        deckey(13);
-        CHECK(sen.uva == 500000, "40.8b left from 1000: %u", (unsigned)sen.uva);
-        deckey(13);
-        CHECK(sen.uva == 400000, "40.8b left from 500: %u", (unsigned)sen.uva);
+        CHECK(kp_where() == KP_METER && kp.key == SK_MVA && !strcmp(kp.t, "10") && sen.uva == 10000 && sen_gen == g && !strcmp(lv(mm_menu(), 2), "10 mV/A >"),
+              "40.8b Factor right: the pad %u, '%s', %u uV/A, '%s'", kp_where(), kp.t, (unsigned)sen.uva, lv(mm_menu(), 2));
+        deckey(8);
+        {
+            static const uint32_t down[] = {1000, 100, 1000000, 500000, 400000, 300000, 200000, 100000, 10000};
+            for (unsigned k = 0; k < 9; k++) {
+                deckey(13);
+                CHECK(sen.uva == down[k] && kp_where() == KP_CLOSED, "40.8b ... left down the steps, round from 0.1 to 1000: %u, want %u", (unsigned)sen.uva,
+                      (unsigned)down[k]);
+            }
+        }
         sen.uva = 150000;                                /* (150 mV/A from the app: between two steps) */
         deckey(13);
         CHECK(sen.uva == 100000, "40.8b left from 150: %u", (unsigned)sen.uva);
-        deckey(13);
-        CHECK(sen.uva == 10000, "40.8b left from 100: %u", (unsigned)sen.uva);
-        sen.uva = 150000;
-        deckey(14);
-        CHECK(sen.uva == 200000, "40.8b right from 150: %u", (unsigned)sen.uva);
         sen.uva = 66700;
         deckey(13);
         CHECK(sen.uva == 10000, "40.8b left from 66.7: %u", (unsigned)sen.uva);
-        sen.uva = 66700;
-        deckey(14);
-        CHECK(sen.uva == 100000, "40.8b right from 66.7: %u", (unsigned)sen.uva);
-        sen.uva = 100;
-        g = sen_gen;
-        deckey(13);
-        CHECK(sen.uva == 100 && sen_gen == g, "40.8b left at 0.1 mV/A: %u", (unsigned)sen.uva);
-        sen.uva = 5000000;                               /* (5000 mV/A from the app: above the last decade, right leaves it) */
-        deckey(14);
-        CHECK(sen.uva == 5000000 && sen_gen == g, "40.8b right from 5000 mV/A: %u", (unsigned)sen.uva);
+        sen.uva = 5000000;                               /* (5000 mV/A from the app: above the last step) */
         deckey(13);
         CHECK(sen.uva == 1000000, "40.8b left from 5000 mV/A: %u", (unsigned)sen.uva);
+        sen.uva = 50;                                    /* (below the lowest: round to the top) */
+        deckey(13);
+        CHECK(sen.uva == 1000000, "40.8b left from 0.05 mV/A: %u", (unsigned)sen.uva);
         sen.kind = SEN_TC;                               /* (the thermocouple's rows) */
         meter_menu_to(2);
         for (unsigned k = 0; k < 5; k++)
@@ -14963,16 +14959,16 @@ static void section40(void)
         dmm_func = 2;
     }
 
-    /* 40.17c the METER list: Limit alarm after the sensor's rows; Scale's m, b and Unit (shown, set by the app); the
+    /* 40.17c the METER list: Limit alarm after the sensor's rows; Scale's m, b and Unit (">": the pad, section 42); the
      * limits' rows by the alarm (Above: high, Below: low, Outside: both), in the unit of what is shown; every row fits */
     {
         static const struct { const char *cmd, *al; unsigned rows; const char *lab[7], *val[7]; } c[] = {
             {"", "OFF", 12, {"Reset statistics", "Sensor", "Limit alarm", "Log to file"}, {">", "Off", "Off", "<off>"}},
-            {"SCALE", "OFF", 15, {"Reset statistics", "Sensor", "  m", "  b", "  Unit", "Limit alarm", "Log to file"}, {">", "Scale", "2", "-1.25", "bar", "Off", "<off>"}},
-            {"", "ABOVE", 14, {"Reset statistics", "Sensor", "Limit alarm", "  High", "  High = reading", "Log to file"}, {">", "Off", "Above", "130 V", ">", "<off>"}},
-            {"", "BELOW", 14, {"Reset statistics", "Sensor", "Limit alarm", "  Low", "  Low = reading", "Log to file"}, {">", "Off", "Below", "-40.5 V", ">", "<off>"}},
+            {"SCALE", "OFF", 15, {"Reset statistics", "Sensor", "  m", "  b", "  Unit", "Limit alarm", "Log to file"}, {">", "Scale", "2 >", "-1.25 >", "bar >", "Off", "<off>"}},
+            {"", "ABOVE", 14, {"Reset statistics", "Sensor", "Limit alarm", "  High", "  High = reading", "Log to file"}, {">", "Off", "Above", "130 V >", ">", "<off>"}},
+            {"", "BELOW", 14, {"Reset statistics", "Sensor", "Limit alarm", "  Low", "  Low = reading", "Log to file"}, {">", "Off", "Below", "-40.5 V >", ">", "<off>"}},
             {"TC", "OUTSIDE", 19, {"  Unit", "Limit alarm", "  High", "  High = reading", "  Low", "  Low = reading", "Log to file"},
-             {"\1C", "Outside", "130 \1C", ">", "-40.5 \1C", ">", "<off>"}},
+             {"\1C", "Outside", "130 \1C >", ">", "-40.5 \1C >", ">", "<off>"}},
         };
         char cmd[40];
         for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
@@ -15002,8 +14998,8 @@ static void section40(void)
         sensor_to("");
     }
 
-    /* 40.17d the keys: Limit alarm round both ways (a change, written 3 s later; the selection stays); m, b and Unit do
-     * nothing on the scope; "= reading" sets the limit from the last valid reading, in the base unit (none: nothing) */
+    /* 40.17d the keys: Limit alarm round both ways (a change, written 3 s later; the selection stays); m, b and Unit
+     * open the pad (section 42), Back leaves it with no change; "= reading" sets the limit from the last valid reading, in the base unit (none: nothing) */
     {
         meter_reset();
         sensor_to("");
@@ -15042,16 +15038,20 @@ static void section40(void)
         meter_menu_to(7);
         deckey(14);
         CHECK(!strcmp(sen.hi, tc_text(TC_K, 4136, 25)), "40.17d High = reading of a thermocouple: '%s', wanted '%s'", sen.hi, tc_text(TC_K, 4136, 25));
-        meter_reset();                                   /* Scale's rows: shown, not changed on the scope */
+        meter_reset();                                   /* Scale's rows: right opens the pad, Back closes it, nothing changes */
         sensor_to("SCALE");
         sen_command("M 2");
         meter_menu_to(2);
         sen_dirty = 0;
         deckey(14);
+        CHECK(kp_where() == KP_METER && kp.key == SK_M, "40.17d right on m: the pad %u, key %u", kp_where(), kp.key);
+        deckey(8);
         deckey(13);
         meter_menu_to(4);
         deckey(14);
-        CHECK(!strcmp(sen.m, "2") && !sen.su[0] && !sen_dirty, "40.17d m and Unit do nothing: '%s' '%s', dirty %u", sen.m, sen.su, sen_dirty);
+        deckey(8);
+        CHECK(!strcmp(sen.m, "2") && !sen.su[0] && !sen_dirty && kp_where() == KP_CLOSED && MM.menu.sel == 4, "40.17d m and Unit unchanged: '%s' '%s', dirty %u",
+              sen.m, sen.su, sen_dirty);
         dmm_vsel = 1;
         sensor_to("");
     }
@@ -15441,7 +15441,7 @@ static void section40(void)
         static const struct { const char *cmd; unsigned rows; const char *lab[3], *val[3]; } c[] = {
             {"RTD", 14, {"  Type", "  Unit", "Limit alarm"}, {"PT100", "\1C", "Off"}},
             {"DB", 13, {"  Reference", "Limit alarm", ""}, {"dBm 600 Ohm", "Off", ""}},
-            {"LOOP", 14, {"  0 %", "  100 %", "Limit alarm"}, {"4 mA", "20 mA", "Off"}},
+            {"LOOP", 17, {"  Range low", "  Range high", "  Unit"}, {"0 >", "100 >", "% >"}},
         };
         for (unsigned i = 0; i < 3; i++) {
             const menu_def_t *d;
@@ -15560,7 +15560,7 @@ static void section40(void)
         mm_ready();
         {
             const menu_def_t *d = mm_menu();
-            CHECK(!strcmp(d->label(5), "  High") && !strcmp(lv(d, 5), "130 \1C"), "40.21d the RTD's high limit: '%s' '%s'", d->label(5), lv(d, 5));
+            CHECK(!strcmp(d->label(5), "  High") && !strcmp(lv(d, 5), "130 \1C >"), "40.21d the RTD's high limit: '%s' '%s'", d->label(5), lv(d, 5));
         }
         sen.ref = 9;
         sen.kind = SEN_DB;
@@ -16007,10 +16007,12 @@ static void section41(void)
         dmm_func = 2;
         S.menu.sel = 6;                                  /* the METER list's rows: a thermocouple adds its three */
         menu_pass(14, 30);
+        f = sm_def(SM_METER);                            /* (one definition per number of rows, in flash) */
         CHECK(sen.kind == SEN_TC && f->nrows == 12 && !strcmp(f->label(7), "  Type") && !strcmp(f->label(10), "Limit alarm") &&
               !strcmp(f->label(11), "Reset statistics") && !strcmp(lv(f, 7), "K"), "41.3i Sensor: kind %u, %u rows, '%s' '%s' '%s' %s", sen.kind, f->nrows,
               f->label(7), f->label(10), f->label(11), lv(f, 7));
         menu_pass(13, 30);
+        f = sm_def(SM_METER);
         CHECK(sen.kind == SEN_OFF && f->nrows == 9, "41.3i Sensor off: %u, %u rows", sen.kind, f->nrows);
         MM.n = 5;
         S.menu.sel = 8;
@@ -16099,3 +16101,448 @@ static void section41(void)
     meter_reset();
 }
 
+/* ---- section 42: typing values on the scope - the keypad (analysis/keypad_plan.md) ------------------------------- */
+
+static void (*t42_press)(int key);
+static void t42_tap_meter(int key) { tap(key); }
+static void t42_tap_scope(int key) { menu_pass(key, 30); }
+
+static int t42_find(char code, int *r, int *c)            /* the first cell of the key with this code on the open pad */
+{
+    int w = kp.key == SK_SUNIT ? KP_TXT_W : KP_NUM_W;
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < w; j++)
+            if ((kp.key == SK_SUNIT ? KP_TXT[i][j] : KP_NUM[i][j]) == code) {
+                *r = i;
+                *c = j;
+                return 1;
+            }
+    return 0;
+}
+
+static void t42_to(char code)                              /* the cursor on that key, by the arrows */
+{
+    int r = 0, c = 0;
+    if (!t42_find(code, &r, &c))
+        return;
+    for (int k = 0; k < 8 && (kp.at >> 4) != r; k++)
+        t42_press((kp.at >> 4) < r ? 12 : 11);
+    for (int k = 0; k < 16 && kp.at != (r << 4 | c); k++)
+        t42_press(14);
+}
+
+static void t42_type(const char *s)                       /* each code typed with Save: digits, letters, '.', D(el), C(lear), S(ign), A(a), K (OK) */
+{
+    for (; *s; s++) {
+        t42_to(*s);
+        t42_press(10);
+    }
+}
+
+/* Colour runs of the frame on the display (shown_fb), row by row in screen order and on from one row into the next:
+ * the FPGA keeps the UI layer as such runs, about 8192 of them (2026-12-06, step 42: the frame's own first pixels
+ * from there on). rows: from row y0, n rows; one_row: runs inside each row only (a row's first pixel starts one). */
+static unsigned t42_runs(int y0, int n, int one_row)
+{
+    unsigned r = 0, prev = 99;
+    for (int y = y0; y < y0 + n; y++)
+        for (int x = 0; x < 320; x++) {
+            unsigned v = (shown_fb[y * 160 + x / 2] >> (x & 1 ? 0 : 4)) & 15u;
+            r += v != prev || (one_row && x == 0);
+            prev = v;
+        }
+    return r;
+}
+
+static int t42_col_in(const char *s, int x0, int y0, int x1, int y1)   /* the colour of the text s drawn inside that box, -1 = none */
+{
+    for (unsigned k = 0; k < MAXD && k < n_draws; k++)
+        if (!strcmp(drawn[k], s) && drawn_x[k] >= x0 && drawn_x[k] <= x1 && drawn_y[k] >= y0 && drawn_y[k] <= y1)
+            return drawn_col[k];
+    return -1;
+}
+
+static void section42(void)
+{
+    printf("section 42\n");
+    char t[24];
+
+    /* 42.1 sensor.c: a setting's value as the pad starts with it, and a text set as the file and the commands check it */
+    sensor_to("SCALE");
+    CHECK((sen_key_text(SK_M, t), !strcmp(t, "1")) && (sen_key_text(SK_MVA, t), !strcmp(t, "10")) && (sen_key_text(SK_MA0, t), !strcmp(t, "4")) &&
+          (sen_key_text(SK_MA100, t), !strcmp(t, "20")) && (sen_key_text(SK_CJ, t), !strcmp(t, "25")) && (sen_key_text(SK_SUNIT, t), !t[0]) &&
+          (sen_key_text(SK_HI, t), !strcmp(t, "0")), "42.1a the texts");
+    sen.uva = 66700;
+    sen.ma0 = 3500;
+    CHECK((sen_key_text(SK_MVA, t), !strcmp(t, "66.7")) && (sen_key_text(SK_MA0, t), !strcmp(t, "3.5")), "42.1a 66.7 mV/A, 3.5 mA: '%s'", t);
+    sensor_to("SCALE");
+    CHECK(sen_key_set(SK_M, "6250") && !strcmp(sen.m, "6250") && sen_dirty == 1, "42.1b m = 6250: '%s', dirty %u", sen.m, sen_dirty);
+    CHECK(!sen_key_set(SK_M, "1.") && !sen_key_set(SK_M, "") && !sen_key_set(SK_M, "-") && !sen_key_set(SK_M, "1.1234567") && !strcmp(sen.m, "6250"),
+          "42.1b no values: m '%s'", sen.m);
+    CHECK(sen_key_set(SK_B, "-25") && !strcmp(sen.b, "-25") && sen_key_set(SK_MVA, "66.7") && sen.uva == 66700 && !sen_key_set(SK_MVA, "0.05") &&
+          !sen_key_set(SK_MVA, "10001") && sen_key_set(SK_MA100, "19.5") && sen.ma100 == 19500 && !sen_key_set(SK_MA0, "51") && sen_key_set(SK_CJ, "30") &&
+          sen.cj == 30 && !sen_key_set(SK_CJ, "51") && sen_key_set(SK_SUNIT, "psi") && !strcmp(sen.su, "psi") && sen_key_set(SK_SUNIT, "") && !sen.su[0] &&
+          sen_key_set(SK_SUNIT, "kPa2") && !sen_key_set(SK_SUNIT, "kPa22") && !sen_key_set(SK_SUNIT, "a b") && !strcmp(sen.su, "kPa2") && sen_key_set(SK_HI, "2.5") && !strcmp(sen.hi, "2.5"), "42.1c b, factor, 100 %%, cold junction, unit, high");
+    CHECK(sizeof kp == 16, "42.1d the pad's state: %u bytes", (unsigned)sizeof kp);
+
+    /* 42.2 multimeter mode: right on m opens the number pad with m's value; the first key replaces it; OK sets it */
+    meter_reset();
+    sensor_to("SCALE");
+    settle("1.234", " V");
+    t42_press = t42_tap_meter;
+    meter_menu_to(2);
+    CHECK(MM.menu.sel == 2 && !strcmp(MM_MENU.label(0), "Reset statistics") && !strcmp(mm_menu()->label(2), "  m") && !strcmp(lv(mm_menu(), 2), "1 >") &&
+          !strcmp(lv(mm_menu(), 3), "0 >") && !strcmp(lv(mm_menu(), 4), "- >"), "42.2a the rows: '%s' '%s' '%s'", lv(mm_menu(), 2), lv(mm_menu(), 3), lv(mm_menu(), 4));
+    tap(14);
+    CHECK(kp_where() == KP_METER && kp.key == SK_M && !strcmp(kp.t, "1") && kp.fresh && kp.at == 0x11, "42.2b right on m: where %u, key %u, '%s', fresh %u, at %02x",
+          kp_where(), kp.key, kp.t, kp.fresh, kp.at);
+    meter_frame();
+    CHECK(ms_at("m", KP_TITLE_Y) == KP_X0 + 6 && ms_at("1", KP_FIELD_Y) > 0 && text_anywhere("Del") && text_anywhere("+/-") && text_anywhere("OK") &&
+          t42_col_in("5", KP_X0, KP_KEYS_Y, KP_X0 + KP_W, KP_HINT_Y) == 5 && t42_col_in("4", KP_X0, KP_KEYS_Y, KP_X0 + KP_W, KP_HINT_Y) == 1 &&
+          text_anywhere(KP_HINT), "42.2c the pad drawn: title %d, field %d, '5' colour %d", ms_at("m", KP_TITLE_Y), ms_at("1", KP_FIELD_Y),
+          t42_col_in("5", KP_X0, KP_KEYS_Y, KP_X0 + KP_W, KP_HINT_Y));
+    CHECK(f_text_width(KP_HINT, 0) <= 162, "42.2c the hint is %u px", f_text_width(KP_HINT, 0));
+    t42_type("6250");
+    CHECK(!strcmp(kp.t, "6250") && !kp.fresh && kp_where() == KP_METER && !strcmp(sen.m, "1"), "42.2d typed: '%s', m still '%s'", kp.t, sen.m);
+    meter_frame();
+    CHECK(ms_at("6250", KP_FIELD_Y) > 0, "42.2d the field shows it");
+    sen_dirty = 0;
+    t42_type("K");
+    CHECK(kp_where() == KP_CLOSED && !strcmp(sen.m, "6250") && sen_dirty == 1 && (MM.menu.flags & MENU_OPEN) && MM.menu.sel == 2 && !S.logging,
+          "42.2e OK: '%s', dirty %u, list %s on %u", sen.m, sen_dirty, MM.menu.flags & MENU_OPEN ? "open" : "closed", MM.menu.sel);
+    meter_frame();
+    CHECK(meter_listed() && !text_anywhere("Del"), "42.2e the list again, no pad");
+
+    /* 42.3 Back closes the pad without a change, the list stays; Del edits the old value; C clears it */
+    meter_menu_to(3);                                    /* b */
+    tap(14);
+    t42_type("D5");
+    CHECK(!strcmp(kp.t, "5"), "42.3a Del on the old value '0', then 5: '%s'", kp.t);
+    tap(8);
+    CHECK(kp_where() == KP_CLOSED && !strcmp(sen.b, "0") && (MM.menu.flags & MENU_OPEN) && MM.menu.sel == 3, "42.3b Back: b '%s', list %s", sen.b,
+          MM.menu.flags & MENU_OPEN ? "open" : "closed");
+    tap(14);
+    t42_type("S2.5");
+    CHECK(!strcmp(kp.t, "-2.5"), "42.3c sign on the old value, then 2.5: '%s'", kp.t);
+    t42_type("S");
+    CHECK(!strcmp(kp.t, "2.5"), "42.3c the sign off again: '%s'", kp.t);
+    t42_type("S.");
+    CHECK(!strcmp(kp.t, "-2.5"), "42.3c a second point is not typed: '%s'", kp.t);
+    t42_type("K");
+    CHECK(kp_where() == KP_CLOSED && !strcmp(sen.b, "-2.5"), "42.3d b = '%s'", sen.b);
+
+    /* 42.4 OK on a text that is no value: the rule in red in the title, the pad stays; the next key takes it away */
+    meter_menu_to(2);
+    tap(14);
+    t42_type("CK");
+    CHECK(kp_where() == KP_METER && kp.bad && !strcmp(sen.m, "6250"), "42.4a empty: bad %u, m '%s'", kp.bad, sen.m);
+    meter_frame();
+    CHECK(ms_col("9 digits . 6 decimals") == MM_C_ALERT, "42.4a the rule in red: colour %d", ms_col("9 digits . 6 decimals"));
+    t42_type("3");
+    CHECK(!kp.bad && !strcmp(kp.t, "3"), "42.4b typed again: bad %u '%s'", kp.bad, kp.t);
+    t42_type("K");
+    CHECK(!strcmp(sen.m, "3"), "42.4b m '%s'", sen.m);
+    {                                                    /* no more than 6 decimals, 9 digits before the point */
+        tap(14);
+        t42_type("C1.12345678");
+        CHECK(!strcmp(kp.t, "1.123456"), "42.4c 6 decimals: '%s'", kp.t);
+        t42_type("C1234567890");
+        CHECK(!strcmp(kp.t, "123456789"), "42.4c 9 digits: '%s'", kp.t);
+        tap(8);
+    }
+
+    /* 42.5 Factor: right opens the pad, left steps down (the user, 2026-12-06: "add the keyboard to the clamp/shunt");
+     * Cold junction steps with left / right as before; Save opens the pad on both (and on every pad row); on any other
+     * row Save is the log switch, as before */
+    meter_reset();
+    sensor_to("CLAMP");
+    settle("1.234", " mV");
+    meter_menu_to(2);                                    /* Factor */
+    tap(13);
+    CHECK(sen.uva == 1000 && kp_where() == KP_CLOSED, "42.5a left on Factor steps down: %u uV/A, pad %u", (unsigned)sen.uva, kp_where());
+    tap(14);
+    CHECK(kp_where() == KP_METER && kp.key == SK_MVA && !strcmp(kp.t, "1"), "42.5a right on Factor: the pad, '%s'", kp.t);
+    tap(8);
+    tap(10);
+    CHECK(kp_where() == KP_METER && kp.key == SK_MVA && !strcmp(kp.t, "1") && !S.logging, "42.5b Save on Factor: '%s', logging %u", kp.t, S.logging);
+    t42_type("66.7K");
+    CHECK(kp_where() == KP_CLOSED && sen.uva == 66700, "42.5b 66.7 mV/A: %u", (unsigned)sen.uva);
+    tap(10);
+    t42_type("C0.05K");
+    CHECK(kp_where() == KP_METER && kp.bad && sen.uva == 66700, "42.5c 0.05: bad %u", kp.bad);
+    meter_frame();
+    CHECK(text_anywhere("0.1 to 10000 mV/A") && text_anywhere("+/-"), "42.5c its rule");
+    t42_type("S");
+    CHECK(!strcmp(kp.t, "0.05"), "42.5c no sign for a factor: '%s'", kp.t);
+    tap(8);
+    sensor_to("TC");
+    settle("4.136", " mV");
+    meter_menu_to(3);                                    /* Cold junction */
+    tap(13);
+    CHECK(sen.cj == 24, "42.5d left on Cold junction: %u", sen.cj);
+    tap(10);
+    t42_type(".30");
+    CHECK(!strcmp(kp.t, "30"), "42.5d no point for whole degrees: '%s'", kp.t);
+    t42_type("K");
+    CHECK(sen.cj == 30 && kp_where() == KP_CLOSED, "42.5d cold junction %u", sen.cj);
+    meter_menu_to(0);
+    tap(10);
+    CHECK(S.logging && kp_where() == KP_CLOSED, "42.5e Save on Reset statistics: logging %u, pad %u", S.logging, kp_where());
+    tap(10);
+    CHECK(!S.logging, "42.5e and off");
+
+    /* 42.6 the unit: the letters across the screen under the reading; Aa for capitals; OK */
+    meter_reset();
+    sensor_to("SCALE");
+    settle("1.234", " V");
+    meter_menu_to(4);                                    /* Unit */
+    tap(14);
+    CHECK(kp_where() == KP_METER && kp.key == SK_SUNIT && !kp.t[0] && kp.at == 0, "42.6a the letters: '%s', at %02x", kp.t, kp.at);
+    meter_frame();
+    {
+        unsigned above = 0;                              /* the reading and the header stay above the letters */
+        for (unsigned k = 0; k < MAXD && k < n_draws; k++)
+            above += drawn_y[k] < KP_TXT_TOP_METER && strcmp(drawn[k], "METER") != 0;
+        CHECK(ms_at("Unit", KP_TXT_TOP_METER + 4) == 6 && text_anywhere("Aa") && text_anywhere("z") && text_anywhere("%") && text_anywhere("OK") && above >= 3,
+              "42.6b drawn from y %d: Unit at %d, %u texts above", KP_TXT_TOP_METER, ms_at("Unit", KP_TXT_TOP_METER + 4), above);
+        /* ... in few colour runs (the FPGA's limit, t42_runs): a row through the keys above their labels changes colour
+         * twice a key (gap, key), the selected key's frame two more times; the whole frame stays far below 8192 */
+        unsigned row = t42_runs(KP_TXT_TOP_METER + 24 + 2, 1, 1), all = t42_runs(0, 240, 0);
+        CHECK(row >= 26 && row <= 30 && all <= 4000, "42.6b' the letters' colour runs: %u in a row of keys, %u in the frame", row, all);
+    }
+    t42_type("kAp");
+    t42_type("Aa");
+    CHECK(!strcmp(kp.t, "kPa"), "42.6c capitals: '%s'", kp.t);
+    t42_type("rr");
+    CHECK(!strcmp(kp.t, "kPar"), "42.6c four at most: '%s'", kp.t);
+    t42_type("DK");
+    CHECK(kp_where() == KP_CLOSED && !strcmp(sen.su, "kPa"), "42.6d unit '%s'", sen.su);
+    tap(14);
+    t42_type("CK");
+    CHECK(!sen.su[0], "42.6e an empty unit is none: '%s'", sen.su);
+
+    /* 42.7 a held arrow moves on in the pad (left and right too, unlike a list's row); the pad closes with its list
+     * (the multimeter left) */
+    tap(14);                                             /* Unit again: the letters, from 'a' */
+    phys_key = 14;
+    wait_ms(990);
+    phys_key = 0;
+    wait_ms(60);
+    CHECK(kp.at == HELD_STEPS, "42.7a right held 0.99 s: at %02x (expected %02x)", kp.at, HELD_STEPS);
+    f_mode = 0;
+    sys_pass(30);
+    f_mode = 2;
+    feed("1.234", " V", 30);
+    CHECK(kp_where() == KP_CLOSED, "42.7b the multimeter left: pad %u", kp_where());
+
+    /* 42.8 scope mode: the MULTIMETER list's m row opens the same pad; Save types; Back closes it and keeps the list;
+     * another menu key closes it and opens its list */
+    ms_reset();
+    sensor_to("SCALE");
+    t42_press = t42_tap_scope;
+    menu_pass(15, 30);
+    menu_pass(14, 30);
+    S.menu.sel = 7;                                      /* Show, Function, Input, Range, Hold, Relative, Sensor, m */
+    CHECK(sm_shown(&S.menu) == SM_METER && !strcmp(sm_def(SM_METER)->label(7), "  m") && !strcmp(lv(sm_def(SM_METER), 7), "1 >"), "42.8a the m row: '%s' '%s'",
+          sm_def(SM_METER)->label(7), lv(sm_def(SM_METER), 7));
+    menu_pass(14, 30);
+    CHECK(kp_where() == KP_SCOPE && kp.key == SK_M && text_anywhere("OK") && text_anywhere("Del"), "42.8b right: where %u, key %u", kp_where(), kp.key);
+    t42_type("7K");
+    CHECK(kp_where() == KP_CLOSED && !strcmp(sen.m, "7") && sm_shown(&S.menu) == SM_METER && S.menu.sel == 7, "42.8c OK: m '%s', list %d on %u", sen.m,
+          sm_shown(&S.menu), S.menu.sel);
+    menu_pass(14, 30);
+    menu_pass(8, 30);
+    CHECK(kp_where() == KP_CLOSED && sm_shown(&S.menu) == SM_METER && !strcmp(sen.m, "7"), "42.8d Back: list %d", sm_shown(&S.menu));
+    menu_pass(14, 30);
+    menu_pass(6, 30);
+    CHECK(kp_where() == KP_CLOSED && sm_shown(&S.menu) == SM_CHANNEL, "42.8e CH: pad %u, list %d", kp_where(), sm_shown(&S.menu));
+    menu_pass(8, 30);
+    menu_pass(15, 30);
+    menu_pass(14, 30);
+    S.menu.sel = 9;                                      /* Unit: the letters from y KP_TXT_TOP_SCOPE */
+    menu_pass(14, 30);
+    CHECK(kp_where() == KP_SCOPE && kp.key == SK_SUNIT && ms_at("Unit", KP_TXT_TOP_SCOPE + 4) == 6, "42.8f the letters in scope mode");
+    t42_type("barK");
+    CHECK(!strcmp(sen.su, "bar") && sm_shown(&S.menu) == SM_METER, "42.8f unit '%s'", sen.su);
+    sensor_to("CLAMP");
+    S.menu.sel = 7;                                      /* Factor: Save opens the pad, not the Save list */
+    menu_pass(10, 30);
+    CHECK(kp_where() == KP_SCOPE && kp.key == SK_MVA && sm_shown(&S.menu) == SM_METER, "42.8g Save on Factor: pad %u, list %d", kp_where(), sm_shown(&S.menu));
+    menu_pass(8, 30);
+    S.menu.sel = 0;
+    menu_pass(10, 30);
+    CHECK(kp_where() == KP_CLOSED && sm_shown(&S.menu) == SM_SAVE, "42.8h Save on another row: the Save list (%d)", sm_shown(&S.menu));
+    menu_pass(8, 30);
+
+    /* 42.9 :SNAP? in multimeter mode: the FPGA's read-back of the screen is not reliable there (NOTES 2026-11-30; the
+     * user's garbled pictures, 2026-12-06), and the screen is all the MCU's own picture: the framebuffer in the colours
+     * of the theme (index 0 and 2 black, 1 white, 3..15 the theme's), no FPGA register; in scope mode the read-back */
+    {
+        static uint8_t got[320 * 240 * 2 + 64];
+        unsigned bad = 0, a5 = 0;
+        f_mode = 2;
+        f_set_theme = 1;                                 /* Matrix */
+        for (unsigned i = 0; i < 38400; i++)
+            FW_FB[i] = (uint8_t)(i * 7u);
+        usb_tap = got;
+        usb_tap_n = 0;
+        usb_tap_max = sizeof got;
+        n_fpga_writes = 0;
+        delay_total = 0;
+        f_scpi_query = 1;
+        scpi_snap("");
+        f_scpi_query = 0;
+        usb_tap = 0;
+        a5 = n_fpga_writes;
+        for (unsigned i = 0; i < 76800 && usb_tap_n == 4 + 153600; i++) {
+            unsigned idx = i & 1 ? FW_FB[i / 2] & 15u : FW_FB[i / 2] >> 4;
+            unsigned want = idx == 1 ? 0xFFFFu : idx == 0 || idx == 2 ? 0u : PALETTE[1][idx - 3];
+            bad += (got[4 + 2 * i] | got[5 + 2 * i] << 8) != want;
+        }
+        CHECK(usb_tap_n == 4 + 153600 && got[0] == 0 && got[1] == 0x58 && got[2] == 2 && !bad && !a5 && delay_total == 0,
+              "42.9a multimeter mode: %u bytes, %u pixels wrong, %u read-back writes, %u ms", usb_tap_n, bad, a5, delay_total);
+        f_mode = 0;
+        delay_total = 0;
+        f_scpi_query = 1;
+        scpi_snap("");
+        f_scpi_query = 0;
+        CHECK(delay_total == 100 + 40 * 50, "42.9b scope mode: the read-back as before (%u ms)", delay_total);
+        f_set_theme = 0;
+    }
+    sensor_to("");
+    meter_reset();
+}
+
+/* ---- section 43: 4-20 mA in the sensor's own range and unit; the loop warning (NAMUR NE43) ------------------------
+ * The user, 2026-12-06: "A with the loop warning, build it": the range in Scale's m, b and unit (m x % + b, one sensor
+ * at a time), the rows Range low / Range high / Unit / Low current / High current, a LOOP LOW / LOOP HIGH badge below
+ * 3.6 mA and above 21 mA when the currents are 4 and 20 mA. */
+static void section43(void)
+{
+    printf("section 43\n");
+    char t[24];
+    uint8_t *mfb;
+
+    /* 43.1 the range's two ends as text and as settings: m x % + b, the defaults 0 .. 100 */
+    sensor_to("LOOP");
+    CHECK((sen_key_text(SK_LOOP_LO, t), !strcmp(t, "0")) && (sen_key_text(SK_LOOP_HI, t), !strcmp(t, "100")), "43.1a the defaults: '%s'", t);
+    sen_dirty = 0;
+    CHECK(sen_key_set(SK_LOOP_HI, "10") && !strcmp(sen.m, "0.1") && !strcmp(sen.b, "0") && sen_dirty == 1, "43.1b 0 .. 10: m '%s' b '%s'", sen.m, sen.b);
+    CHECK(sen_key_set(SK_LOOP_LO, "-50") && !strcmp(sen.m, "0.6") && !strcmp(sen.b, "-50"), "43.1c -50 .. 10: m '%s' b '%s'", sen.m, sen.b);
+    CHECK(sen_key_set(SK_LOOP_HI, "150") && !strcmp(sen.m, "2") && !strcmp(sen.b, "-50") && (sen_key_text(SK_LOOP_HI, t), !strcmp(t, "150")) &&
+          (sen_key_text(SK_LOOP_LO, t), !strcmp(t, "-50")), "43.1d -50 .. 150: m '%s' b '%s', high '%s'", sen.m, sen.b, t);
+    CHECK(sen_key_set(SK_LOOP_LO, "0.5") && sen_key_set(SK_LOOP_HI, "2.25") && !strcmp(sen.m, "0.0175") && !strcmp(sen.b, "0.5") &&
+          (sen_key_text(SK_LOOP_HI, t), !strcmp(t, "2.25")), "43.1e 0.5 .. 2.25: m '%s' b '%s'", sen.m, sen.b);
+    CHECK(!sen_key_set(SK_LOOP_HI, "") && !sen_key_set(SK_LOOP_HI, "1.") && !strcmp(sen.m, "0.0175"), "43.1f no values");
+    sen_command("M 999999999");
+    sen_command("B 999999999");
+    CHECK((sen_key_text(SK_LOOP_HI, t), strlen(t) <= SEN_NUM_MAX), "43.1g the longest high end fits the pad: '%s'", t);
+
+    /* 43.2 the reading: 14 mA on 0 .. 10 bar is 6.250 bar; no unit: % as before */
+    meter_reset();
+    sensor_to("LOOP");
+    sen_key_set(SK_LOOP_HI, "10");
+    sen_key_set(SK_SUNIT, "bar");
+    dmm_func = 7;
+    dmm_asel = 1;
+    settle("14.000", "mA");
+    feed("14.000", "mA", 300);
+    mfb = meter_frame();
+    CHECK(!strcmp(big_text(mfb, 0), "6.250") && !strcmp(text_at(MM_UNIT_X, MM_UNIT_Y), "bar"), "43.2a 14 mA on 0 .. 10 bar: '%s' '%s'", big_text(mfb, 0),
+          text_at(MM_UNIT_X, MM_UNIT_Y));
+    meter_reset();
+    sensor_to("LOOP");
+    dmm_func = 7;
+    dmm_asel = 1;
+    settle("14.000", "mA");
+    feed("14.000", "mA", 300);
+    mfb = meter_frame();
+    CHECK(!strcmp(big_text(mfb, 0), "62.50") && !strcmp(text_at(MM_UNIT_X, MM_UNIT_Y), "%"), "43.2b no range set: '%s' '%s'", big_text(mfb, 0),
+          text_at(MM_UNIT_X, MM_UNIT_Y));
+
+    /* 43.3 the rows, and the pad on them: Range high = 10 by keys */
+    {
+        static const char *const lab[5] = {"  Range low", "  Range high", "  Unit", "  Low current", "  High current"};
+        static const char *const val[5] = {"0 >", "100 >", "% >", "4 mA >", "20 mA >"};
+        const menu_def_t *d = mm_menu();
+        CHECK(d->nrows == MR_ROWS + 5, "43.3a %u rows", d->nrows);
+        for (unsigned k = 0; k < 5; k++)
+            CHECK(!strcmp(d->label(2 + k), lab[k]) && !strcmp(lv(d, 2 + k), val[k]), "43.3a row %u: '%s' '%s'", 2 + k, d->label(2 + k), lv(d, 2 + k));
+        for (unsigned r = 0; r < d->nrows; r++)
+            CHECK(lv(d, r)[0] == '<' || f_text_width(d->label(r), 0) + text_w(lv(d, r), 0) + 8 <= 162, "43.3a row %u '%s' '%s' is too wide", r, d->label(r),
+                  lv(d, r));
+        t42_press = t42_tap_meter;
+        meter_menu_to(3);
+        tap(14);
+        CHECK(kp_where() == KP_METER && kp.key == SK_LOOP_HI && !strcmp(kp.t, "100"), "43.3b right on Range high: the pad %u, key %u, '%s'", kp_where(),
+              kp.key, kp.t);
+        t42_type("10K");
+        CHECK(kp_where() == KP_CLOSED && !strcmp(sen.m, "0.1") && !strcmp(sen.b, "0") && !strcmp(lv(mm_menu(), 3), "10 >"), "43.3c 10: m '%s', row '%s'",
+              sen.m, lv(mm_menu(), 3));
+        tap(14);
+        t42_type("1.23456");
+        CHECK(!strcmp(kp.t, "1.2345"), "43.3d four decimals for a range end: '%s'", kp.t);
+        tap(8);
+        meter_menu_to(4);                                /* Unit: "%" while there is none */
+        tap(14);
+        CHECK(kp_where() == KP_METER && kp.key == SK_SUNIT, "43.3e the unit's letters");
+        tap(8);
+    }
+
+    /* 43.4 the loop warning: below 3.6 mA LOOP LOW, above 21 mA LOOP HIGH (red, in the header); only with the currents
+     * 4 and 20 mA; none inside, none with another sensor */
+    {
+        static const struct { const char *v; const char *want; } c[] = {{"2.000", "LOOP LOW"}, {"3.590", "LOOP LOW"}, {"3.610", ""}, {"12.000", ""},
+                                                                         {"20.990", ""}, {"21.010", "LOOP HIGH"}, {"0.000", "LOOP LOW"}};
+        for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+            meter_reset();
+            sensor_to("LOOP");
+            dmm_func = 7;
+            dmm_asel = 1;
+            settle(c[i].v, "mA");
+            feed(c[i].v, "mA", 300);
+            mfb = meter_frame();
+            CHECK(c[i].want[0] ? ms_col(c[i].want) == MM_C_BG && !text_anywhere(c[i].want[5] == 'L' ? "LOOP HIGH" : "LOOP LOW")
+                               : !text_anywhere("LOOP LOW") && !text_anywhere("LOOP HIGH"),
+                  "43.4a %s mA: '%s' %s", c[i].v, c[i].want, text_anywhere("LOOP LOW") ? "LOW" : text_anywhere("LOOP HIGH") ? "HIGH" : "none");
+        }
+        meter_reset();
+        sensor_to("LOOP");
+        sen_command("MA0 0");                            /* a 0-20 mA sensor: no NE43 */
+        dmm_func = 7;
+        dmm_asel = 1;
+        settle("2.000", "mA");
+        feed("2.000", "mA", 300);
+        mfb = meter_frame();
+        CHECK(!text_anywhere("LOOP LOW"), "43.4b 0 .. 20 mA: no warning at 2 mA");
+        sensor_to("SCALE");
+        feed("2.000", "mA", 300);
+        mfb = meter_frame();
+        CHECK(!text_anywhere("LOOP LOW"), "43.4c Scale: no warning");
+    }
+
+    /* 43.5 the probes for the keyboard's bottom rows (`:DECode X 600 + d`; none after a start) */
+    {
+        CHECK(ui_probe() == 0, "43.5a none: %u", ui_probe());
+        set("X 603");
+        CHECK(ui_probe() == 3 && (stream_x & 7u) == 0, "43.5b X 603: %u", ui_probe());
+        f_mode = 2;
+        delay_total = 0;
+        f_scpi_query = 1;
+        scpi_snap("");
+        f_scpi_query = 0;
+        CHECK(delay_total == 100 + 40 * 50, "43.5c probe 1: the read-back in multimeter mode (%u ms)", delay_total);
+        set("X 401");
+        CHECK(ui_probe() == 3 && (stream_x & 7u) == 1, "43.5d the bench instrument's bits apart: %02x", stream_x);
+        set("X 400");
+        set("X 600");
+        CHECK(stream_x == 0, "43.5e all off: %02x", stream_x);
+        f_mode = 0;
+    }
+
+    dmm_func = 2;
+    dmm_vsel = 1;
+    dmm_asel = 2;
+    sensor_to("");
+    meter_reset();
+}

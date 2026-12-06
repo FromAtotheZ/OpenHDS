@@ -88,6 +88,7 @@
  */
 #include <stdint.h>
 #include "fw_api.h"
+#include "keypad.h"
 #include "menu.h"
 #include "meter.h"
 #include "scope_lists.h"
@@ -1620,6 +1621,24 @@ int sm_list_key(menu_state_t *st, int key)
 {
     unsigned id = (unsigned)sm_shown(st);
     int soft = key >= 1 && key <= 4;
+    if (kp_where() == KP_SCOPE) {                 /* the pad over the MULTIMETER list (keypad.c): the arrows, Back and Save are its */
+        if (id == SM_METER && FW_MODE == 0) {
+            if (soft)
+                return 1;
+            if (key == KEY_BACK || key == KEY_SAVE || (key >= KEY_UP && key <= KEY_RIGHT)) {
+                if (key < KEY_UP || key > KEY_RIGHT || arrow_step(key))
+                    kp_key(key);
+                fw_redraw_wave();
+                return 1;
+            }
+        }
+        kp_close();                               /* any other key: no change, and the key does what it does */
+    }
+    if (id == SM_METER && key == KEY_SAVE && meter_scope_edit(st->sel)) {   /* Save on a row with a pad: the pad, not the Save list */
+        set_note(st, N_NONE);
+        fw_redraw_wave();
+        return 1;
+    }
     if (!id) {
         /* The right arrow that closed a list is still down: after 0.6 s the stock arrow handler
          * would start to adjust the trace with it. The scan clears the pacing on the release, so
