@@ -939,7 +939,20 @@ needs the 2.0ms timebase = 1 sample per bit. Settings restored (1.0ms, SAMPle, 4
   Fix: read both FIFOs alternately always and drop the unused channel. The files in fw/test/data
   were taken with single reads: their last 312 samples are invalid.
 - Trigger position in the true record: 64 samples before n/2 at 8K / 1 MSa/s, 48 before at 4K /
-  500 kSa/s (to be characterised for other settings).
+  500 kSa/s. **Characterised 2026-12-06** (tools/trigger_position.py, build 29362076, the generator's pulse on CH1,
+  one rising edge per record, pair read, 94 single-shot captures: 4K and 8K, time bases 5, 10, 20, 50, 100, 200,
+  500 us and 1, 2, 5, 10, 20, 50 ms, horizontal offset 0, +-2 and +-6 div):
+  **index of the trigger = n/2 - K - offset_div x rate x timebase**, K = 64 at 8K (n 8000), 48 at 4K (n 4000);
+  rate x timebase = samples per division (500 / 250 where the record is 16 div; 625 / 312.5 where it is 12.8 div:
+  8K at 5, 10 and 50 us, 4K at 5 us). A positive offset (later) puts the trigger earlier in the record. Every
+  capture on the line within 1 sample except two (both at 10 us, in the second run: the edge 311 samples early,
+  3625 for 3936 and 3141 for 3452 - the size of the old single-read misalignment); 16 more captures at 10 us, each
+  read three times, were all on the line and every reread equal: not reproduced, cause unknown. The firmware has
+  every term: depth (FW_DEPTH_IDX), rate (FW_RATE_IDX), the time base (FW_TB_IDX, its name FW_TB_TEXT) and the
+  offset (FW_HPOS, 25 counts per division). Not measured: offsets past the record (|offset| over about 7.9 div,
+  the trigger outside it), roll mode (>= 100 ms/div with Auto sweep forces 2 div), time bases under 5 us (the
+  generator's 40 ns per table sample is too coarse for the pulse) and over 50 ms. FPGA registers 0x15-16 /
+  0x17-18 (pre- / post-trigger samples, fpga_map.md) were not read: a cross-check for later.
 - Real captures of the generator frame at 1 MSa/s, 500 kSa/s and 250 kSa/s (6 each, pair read) in
   experiments/low_rate/device/. A plain fixed-timing decoder gets 575 / 577 slots right at 4
   samples per bit, 1243 / 1245 at 2 and **3590 / 3596 at 1 sample per bit** (misses = slots cut

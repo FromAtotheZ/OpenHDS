@@ -244,7 +244,7 @@ read-only rights and no secrets:
 |---|---|
 | Firmware host tests | `python fw/test/run_tests.py` with gcc on Linux, and a second time with AddressSanitizer and UndefinedBehaviorSanitizer (`CFLAGS_EXTRA`, see the script's head) |
 | Desktop app tests | `python -m unittest discover -s tests` in `desktop/` on Python 3.12, on the simulated scope (`SCOPEAPP_FORBID_REAL=1`, `QT_QPA_PLATFORM=offscreen`) |
-| Tool tests | `tools/test_fwpatch.py`, `test_model_package.py`, `test_make_release.py`, `test_theme.py`, `test_ram2.py` (with Ubuntu's Arm GCC), `test_check_package.py`, `test_usb_backup.py` and the emulator's `tools/emu/tests/test_build_id.py` on Linux; `test_usb_update.py` on Windows |
+| Tool tests | `tools/test_fwpatch.py`, `test_model_package.py`, `test_make_release.py`, `test_theme.py`, `test_ram2.py` (with Ubuntu's Arm GCC), `test_check_package.py`, `test_usb_backup.py`, `test_trigger_position.py` (with numpy) and the emulator's `tools/emu/tests/test_build_id.py` on Linux; `test_usb_update.py` on Windows |
 | Publication guard | `tools/publish_guard.py` (below) |
 
 **What it cannot run:** everything that needs OWON's firmware, which is never in this repository. That is the

@@ -114,6 +114,11 @@ jobs:
         run: python -B test_usb_backup.py
       - name: the emulator's build-number reader
         run: python -B tools/emu/tests/test_build_id.py
+      - name: numpy for test_trigger_position
+        run: python -m pip install numpy
+      - name: test_trigger_position (the measurement's own arithmetic; the measurement itself needs a scope)
+        working-directory: tools
+        run: python -B test_trigger_position.py
 
   tools-windows:
     name: Tool tests (Windows)
