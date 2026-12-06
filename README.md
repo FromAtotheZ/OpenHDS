@@ -72,6 +72,11 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
 
 How to use all of this on the scope: [docs/USING.md](docs/USING.md).
 
+| | | |
+|---|---|---|
+| ![The multimeter screen: a large reading, statistics, a bar and a trend](docs/img/scope_meter.png) | ![The MULTIMETER list, opened from the Measure key](docs/img/scope_multimeter_list.png) | ![The multimeter's reading as one line at the bottom of the plot](docs/img/scope_meter_line.png) |
+| The multimeter screen | The MULTIMETER list (Measure key) | The meter's reading while you use the scope |
+
 **Over USB**
 
 - The whole sample memory (`:MEMory?`), the screen as a picture (`:SNAP?`), the decoder's report (`:DECode?`),
@@ -96,6 +101,16 @@ The app on its simulated scope: a capture loop, the bytes under the waveform, th
 opened. The bus and the device IDs in the picture are made up by the simulator.
 
 ![The desktop app: timing and voltage statistics against the limits](docs/img/app_stats.png)
+
+| | |
+|---|---|
+| ![The Multimeter page with the Sensors panel](docs/img/app_meter.png) | ![The Remote page: the scope's screen and keys](docs/img/app_remote.png) |
+| Multimeter, with the Sensors panel | Remote: the scope's screen and keys |
+| ![The Generator page](docs/img/app_generator.png) | ![The Themes page](docs/img/app_themes.png) |
+| Generator, with the DMX / RDM test frames | Themes: edit, preview and send to the scope |
+
+All of these are the app on its simulated scope. A picture of every page with what it does:
+[the wiki](https://github.com/FromAtotheZ/OpenHDS/wiki/Desktop-app).
 
 ## Themes
 
@@ -197,6 +212,11 @@ for each, the risks and the way back are in [release/INSTALL.md](release/INSTALL
    your computer only.
 2. Put the patched file on the scope the way OWON's updates are installed.
 
+| | | |
+|---|---|---|
+| ![OWON's download page with the boxes filled in](docs/img/owon_download.png) | ![The patcher page with the patched file ready to save](docs/img/patcher_2_done.png) | ![The System list of OpenHDS after the install](docs/img/scope_system.png) |
+| OWON's file from OWON's download page | The patcher page: choose OWON's file, save the result | After the install, System opens a list |
+
 ## Building it yourself, and using the tools
 
 - [docs/DECODING.md](docs/DECODING.md): how decoding works on the scope, its settings, the hunt, and what
@@ -205,6 +225,11 @@ for each, the risks and the way back are in [release/INSTALL.md](release/INSTALL
 - [docs/TOOLS.md](docs/TOOLS.md): what each tool is for and how to start it.
 - [docs/CONTINUING.md](docs/CONTINUING.md): how the patch is put together, what has been found out about the
   scope, the rules that keep a scope alive, and what is still open.
+
+![A picture from the emulator: a build's screen on the PC, with its note strip](docs/img/emulator_window.png)
+
+The emulator ([tools/emu/](tools/emu/)) runs a build on the PC and shows its screen: the menu layer, with a dotted
+grid in place of the traces, as the strip at the bottom says.
 
 ## What is where
 
