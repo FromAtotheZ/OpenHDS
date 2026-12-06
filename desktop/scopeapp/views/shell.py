@@ -28,7 +28,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def __init__(self, state, decoder, hunt_settings, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Scope bench")
+        self.setWindowTitle("Oscilloscope")
         self.resize(*FULL_SIZE)
         self.setMinimumSize(720, 480)
         self.root = QtWidgets.QStackedWidget()

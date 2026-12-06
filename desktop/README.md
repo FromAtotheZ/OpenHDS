@@ -1,4 +1,4 @@
-# Scope bench: a PC app for the OWON HDS2202S
+# OpenHDS Desktop: a PC app for the OWON HDS2202S
 
 A desktop program for the OWON HDS2202S handheld oscilloscope and the other models of the HDS200 /
 HDS300 family (see "Supported models" below), made for looking at DMX512 and RDM

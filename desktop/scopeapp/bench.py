@@ -955,7 +955,7 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
             session_text = "no session open"
         v.status.set_texts(link_text, last, session_text)
         self._notice_texts()
-        title = "Scope bench" + (" - simulator" if self.client.simulated else "")
+        title = "Oscilloscope" + (" - simulator" if self.client.simulated else "")
         if self.window.windowTitle() != title:
             self.window.setWindowTitle(title)
 

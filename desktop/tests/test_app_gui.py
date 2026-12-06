@@ -90,7 +90,7 @@ class Shell(BenchCase):
         link, badge, trigger, detail = bench.window.nav.status.texts()
         self.assertEqual((link, badge, trigger), ("Simulator", "RUN", "Trig'd"))
         self.assertTrue(bench.view.status.texts()[0].startswith("SIM · HDS2202S · link: live trace"))
-        self.assertIn("simulator", bench.window.windowTitle())
+        self.assertEqual(bench.window.windowTitle(), "Oscilloscope - simulator")   # the user: "rename the window title to oscilloscope too"
 
     def test_compact_mode_and_back(self):
         bench, sim = self.make_bench()

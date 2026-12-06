@@ -380,6 +380,19 @@ class HistoryBuffer(unittest.TestCase):
 
 
 class SessionFile(unittest.TestCase):
+    def test_a_new_session_is_named_by_its_date(self):
+        # the user 2026-12-06: "why did you ever use bench" - not in a name the app makes either
+        self.assertEqual(session.default_name(datetime.datetime(2026, 12, 6, 9, 30)), "2026-12-06")
+
+    def test_the_command_lines_help_names_the_app(self):
+        import contextlib, io
+        from scopeapp import app
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            app.parse(["--help"])
+        self.assertIn("OpenHDS Desktop", out.getvalue())
+        self.assertNotIn("bench", out.getvalue().lower())
+
     def test_save_and_reopen(self):
         captures = []
         log = sessionlog.SessionLog()

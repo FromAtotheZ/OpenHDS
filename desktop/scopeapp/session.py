@@ -9,7 +9,7 @@ Format (version 1), a numpy `.npz` archive (a zip file; `numpy.load` reads it, p
 
     meta = {
       "format": "scopeapp-session", "version": 1,
-      "name": "2026-12-01 bench", "started": ISO time, "saved": ISO time,
+      "name": "2026-12-01", "started": ISO time, "saved": ISO time,
       "taken": captures taken in the session (more than were kept),
       "captures": [ { "number", "time" (ISO), "sample_rate", "timebase", "read" ("pair" / "single"),
                       "hoffset", "trigger": {"channel", "level", "edge"}, "pinned", "label", "extra",
@@ -61,7 +61,7 @@ class Session:
 
 
 def default_name(now=None):
-    return f"{(now or datetime.datetime.now()):%Y-%m-%d} bench"
+    return f"{(now or datetime.datetime.now()):%Y-%m-%d}"
 
 
 def path_for(name, folder=None):

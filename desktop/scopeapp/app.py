@@ -23,8 +23,8 @@ SIM_PROTOCOLS = ("uart", "lin", "i2c", "spi", "can", "ws2812", "nec")       # si
 
 def parse(argv=None):
     from scopelink import models
-    parser = argparse.ArgumentParser(prog="scopeapp", description="Desktop bench for the OWON HDS200 / HDS300 handheld "
-                                                                  "scopes.")
+    parser = argparse.ArgumentParser(prog="scopeapp", description="OpenHDS Desktop: the PC app for the OWON HDS200 / HDS300 "
+                                                                  "handheld scopes.")
     parser.add_argument("--sim", nargs="?", const="bus", choices=("bus", "offline", "stock", "safe") + SIM_PROTOCOLS,
                         help="use a simulated scope instead of USB (bus: with DMX / RDM traffic; offline: not there; "
                              "stock / safe: other firmware states; uart, lin, i2c, spi, can, ws2812, nec: with a made-up "
@@ -48,7 +48,7 @@ def make_app(argv=None):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(argv or sys.argv[:1])
     if not app.property("scopeapp_look"):           # once: setting a style sheet restyles every widget alive
         app.setProperty("scopeapp_look", True)
-        app.setApplicationName("Scope bench")
+        app.setApplicationName("OpenHDS Desktop")
         # title bar and taskbar; the file sits beside this module, also inside a built program
         app.setWindowIcon(QtGui.QIcon(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.ico")))
         app.setStyle("Fusion")
