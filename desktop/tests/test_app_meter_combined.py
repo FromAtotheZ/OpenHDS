@@ -341,6 +341,7 @@ class OneQuestion(CombinedCase):
         ah.pump(lambda: not meter.polling, "the readings to stop")
         self.assertEqual((self.watch.mode, meter.why_idle()), ("AG", "The scope is in generator mode."))
         self.assertEqual(self.held, ["hold", "release"])
+        ah.answered(client)
         asked = len(sim.received)
         ah.pump_for(0.15)
         self.assertEqual(sent(sim)[asked:], [])                 # nothing of the multimeter is asked there
@@ -365,6 +366,8 @@ class OneQuestion(CombinedCase):
         meter.set_active(False)
         self.assertFalse(meter.polling)
         count, since = meter.stats.count, meter.since
+        ah.answered(client)
+        self.assertEqual(meter.stats.count, count)              # a reply that came after the stop is not counted
         asked = len(sim.received)
         ah.pump_for(0.15)
         self.assertNotIn(ASK, sent(sim)[asked:])

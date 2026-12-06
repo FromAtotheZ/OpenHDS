@@ -252,6 +252,8 @@ class Readings(MeterCase):
         meter.set_active(False)
         self.assertFalse(meter.polling)
         count, since = meter.stats.count, meter.since
+        ah.answered(client, ":DMM")
+        self.assertEqual(meter.stats.count, count)                      # a reply that came after the stop is not counted
         asked = len(sim.received)
         ah.pump_for(0.15)
         self.assertEqual([c for c in sent(sim)[asked:] if c.startswith(":DMM")], [])

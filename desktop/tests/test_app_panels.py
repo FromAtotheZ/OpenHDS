@@ -142,6 +142,7 @@ class MeterPage(PanelCase):
         bench.window.nav.buttons["bench"].click()
         self.assertFalse(bench.meter.polling)
         ah.pump(lambda: bench.live.running, "the live view to come back")
+        ah.answered(bench.client, ":DMM")                       # (the live view goes on asking its own questions)
         asked = len(sim.received)
         ah.pump_for(0.2)
         self.assertEqual([c for c in sent(sim)[asked:] if c.startswith(":DMM")], [])

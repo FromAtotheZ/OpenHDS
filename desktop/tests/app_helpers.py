@@ -96,6 +96,18 @@ def pump_for(seconds):
         time.sleep(0.001)
 
 
+def answered(client, prefix=""):
+    """Run the event loop until every question asked so far whose path starts with `prefix` has its reply.
+
+    A question already on its way when its asker stops cannot be called back (its reply is dropped). With a
+    zero period the next question can already be on its way when a test sees the reply before it (seen on the
+    Linux CI runner, 2026-12-06; two passes of the event loop per pump step and a slow link show it on any PC),
+    so a test that checks nothing more is asked after a stop counts the scope's packets from here, not from
+    the stop."""
+    pump(lambda: not any(kind == "query" and str(path).startswith(prefix) for kind, path in client._kinds.values()),
+         f"the {prefix} questions already on their way" if prefix else "the questions already on their way")
+
+
 class AppCase(unittest.TestCase):
     """A test case with a Qt application, a fast simulated scope and a ScopeClient on it."""
 
