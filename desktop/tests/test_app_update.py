@@ -7,6 +7,7 @@ import ctypes
 import hashlib
 import io
 import os
+import re
 import shutil
 import struct
 import sys
@@ -640,7 +641,11 @@ class Sequence(ah.AppCase, TempCase):
         o = up.outcome
         self.assertEqual((o.confirmed, o.headline, o.still_looking), (False, "Not confirmed. The scope has not come back.", True))
         self.assertIn("copied and read back correctly", o.detail)
-        self.assertIn("no USB device has appeared for 6", o.detail)
+        # At least the time it waits for; how far past depends on the PC: the look runs on a timer, and at the test's
+        # speed a pause of half a second on a slow runner is 50 s more (the CI said 118 s on 2026-12-06).
+        waited = re.search(r"no USB device has appeared for (\d+) s\.", o.detail)
+        self.assertIsNotNone(waited, o.detail)
+        self.assertGreaterEqual(int(waited.group(1)), Timing.unconfirmed_after)
         self.assertEqual(len(o.advice), 3)
         self.assertEqual(self.states(up), ["done", "done", "done", "failed", "todo"])
         self.assertEqual((up.step("confirm").note, up.phase, up.looking), ("not reached", "done", True))

@@ -22,6 +22,7 @@ from scopelink.errors import Cancelled
 from test_app_gui import BenchCase
 
 SIZE = table.FLASH_SIZE
+OLDER = 29300615                    # a release from before the flash read (build-29300615)
 TOOL = os.path.join(helpers.PROJECT, "tools", "usb_backup.py")
 NOW = datetime.datetime(2026, 12, 6, 15, 30, 45)
 SENTENCE = ("It holds OWON's code and your scope's calibration and serial number: keep it on your PC, do not share it "
@@ -274,7 +275,7 @@ class Controller(ah.AppCase):
         self.assertEqual(self.holds, [])
 
     def test_an_older_build(self):
-        backup, client, sim = self.make(build=simbench.CURRENT_BUILD)
+        backup, client, sim = self.make(build=OLDER)
         self.assert_refused(backup, client, sim, str(table.FLASH_BUILD), "Update")
 
     def test_a_build_that_does_not_say_it(self):
@@ -397,10 +398,15 @@ class Page(BenchCase):
         self.assertTrue(d.backup_button.isEnabled())
 
     def test_an_older_build_says_why_and_the_button_is_off(self):
-        bench, sim, d = self.make_page(build=simbench.CURRENT_BUILD)
+        bench, sim, d = self.make_page(build=OLDER)
         self.assertFalse(d.backup_button.isEnabled())
         self.assertIn(str(table.FLASH_BUILD), d.backup_status.text())
         self.assertIn(SENTENCE, d.backup_warning.text())
+
+    def test_the_scope_of_sim_can_be_backed_up(self):
+        """`--sim` plays the firmware of the latest release, which has the flash read and says so."""
+        bench, sim, d = self.make_page(build=simbench.CURRENT_BUILD)
+        self.assertTrue(d.backup_button.isEnabled())
 
 
 if __name__ == "__main__":

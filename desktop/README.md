@@ -53,8 +53,10 @@ not the real scope's menus, and its firmware update writes to a temporary folder
 measures made-up values that move (a 12 V battery under a load that switches, a current that goes
 over range for a few seconds every two minutes, a 120 Ω terminator with the leads coming off now
 and then), and its generator takes and refuses values as the write-up of the real one's firmware
-says it does. The scope of `--sim` reports patch build 29185394, so its multimeter is read with the
-combined reply and it has the own colour themes; in multimeter mode it takes 0.2 s to answer a
+says it does. The scope of `--sim` reports patch build 29362076 (the latest release), so it says what
+it has (`:DECode? C`), lists its menu rows, can be backed up (Device dialog, Backup: the simulator's
+made-up flash), decodes Modbus, its multimeter is read with the combined reply and it has the own
+colour themes and the sensors; in multimeter mode it takes 0.2 s to answer a
 question, as the real one was measured. Its own themes are kept in memory: a theme saved to it is
 there after a simulated restart, not after the app is closed.
 
