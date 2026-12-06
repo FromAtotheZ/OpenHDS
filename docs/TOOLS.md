@@ -101,7 +101,7 @@ holds.
 To build it into a stand-alone Windows program (no Python needed to run it): `python tools/build_exe.py`
 from the `desktop` folder, with PyInstaller installed; see "Running without Python" in the app's README.
 
-Pages: Bench (live view, recordings, DMX / RDM checks), Remote (the scope's screen and keys), Multimeter (with
+Pages: Oscilloscope (live view, recordings, DMX / RDM checks), Remote (the scope's screen and keys), Multimeter (with
 the sensor and the limit alarm), Generator, Themes, Device, Update. [desktop/README.md](../desktop/README.md) describes them; `desktop/tools/shoot.py`
 makes screenshots of every page for review.
 

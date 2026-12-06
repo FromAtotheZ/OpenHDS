@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import app_helpers as ah
+from PySide6 import QtWidgets
 from PySide6 import QtCore
 
 from scopeapp import app as appmod, safety, session, simbench
@@ -65,6 +66,10 @@ class Shell(BenchCase):
         self.assertEqual(w.page, "bench")
         self.assertIs(w.pages.currentWidget(), w.bench)
         self.assertEqual(sorted(w.nav.buttons), ["bench", "device", "remote"])
+        self.assertEqual(w.nav.buttons["bench"].text(), "Oscilloscope")      # the user: "rename the bench page to oscilloscope"
+        self.assertEqual([b.text() for b in w.nav.findChildren(QtWidgets.QAbstractButton) if "Bench" in b.text()], [])
+        from scopeapp.views import updatedialog
+        self.assertIn("Oscilloscope, Remote", updatedialog.LOCKED)                # the update dialog names the page so too
         w.nav.buttons["remote"].click()
         self.assertIs(w.pages.currentWidget(), w.remote)
         self.assertTrue(w.nav.buttons["remote"].isChecked())

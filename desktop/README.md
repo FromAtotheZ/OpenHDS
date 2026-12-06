@@ -60,7 +60,9 @@ To be certain that a run cannot reach a real scope, set the environment variable
 
 ## What it does
 
-### Bench
+### Oscilloscope
+
+The first page (called Bench before December 2026).
 
 - **Live view.** The scope's own screen trace for both channels, with volts and time scales, the
   trigger level and position, and voltage readings. About seven pictures a second on a real scope.
@@ -482,7 +484,7 @@ the scope.
 
 What changes it, each only after a click:
 
-- **A setting control** on the Bench changes that setting.
+- **A setting control** on the Oscilloscope page changes that setting.
 - **A window length** sets the timebase, and the memory depth to 8 k if it was 4 k. While the
   capture loop runs, the loop makes room for it between two recordings: it lets the scope run
   freely for that moment (sweep as it was before the loop; Auto if that was Single), sends the

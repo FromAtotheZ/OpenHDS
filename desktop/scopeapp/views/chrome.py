@@ -69,7 +69,7 @@ class NavRail(QtWidgets.QFrame):
         layout.addWidget(self.status)
         layout.addSpacing(4)
         self.buttons = {}
-        for name, text, icon in (("bench", "Bench", None), ("remote", "Remote", None)):
+        for name, text, icon in (("bench", "Oscilloscope", None), ("remote", "Remote", None)):
             layout.addWidget(self._nav(name, text, icon))
         self.instruments = {}                   # the pages of the scope's two other instruments
         for name, text in (("meter", "Multimeter"), ("generator", "Generator")):

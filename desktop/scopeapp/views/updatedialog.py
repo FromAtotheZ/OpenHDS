@@ -13,7 +13,7 @@ from ..widgets.dialog import Bar, DialogShell
 SIZE = (640, 600)
 TITLES = {"before": "Firmware update", "running": "Firmware update: installing", "done": "Firmware update: installed",
           "failed": "Firmware update: not confirmed"}
-LOCKED = ("Leave the USB cable in and the scope switched on. Bench, Remote and the other controls are locked until "
+LOCKED = ("Leave the USB cable in and the scope switched on. Oscilloscope, Remote and the other controls are locked until "
           "this ends, and the scope shows as a drive, not as a scope, until it restarts.")
 
 

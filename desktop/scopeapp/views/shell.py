@@ -1,6 +1,6 @@
 """The main window: the navigation rail, the screens, and compact mode.
 
-Screens: the Bench, Remote, the scope's two other instruments, Multimeter and Generator, and Themes
+Screens: the Bench (shown as Oscilloscope), Remote, the scope's two other instruments, Multimeter and Generator, and Themes
 (the colours of the scope's own screen): pages of the window. Device is a dialog over whatever page is on show (the rail's Device button asks for
 it with `deviceAsked`; the firmware update opens from there). Compact mode swaps the whole window
 content for the compact view and makes the window small; leaving it brings the old size back.
