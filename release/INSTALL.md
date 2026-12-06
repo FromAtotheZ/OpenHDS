@@ -56,6 +56,12 @@ error 4" and starts as before, unchanged. A scope only takes files of its own fi
   3. Open the tab *Latest Firmware*. It shows the entry in the table. Download it and unpack the zip. The file
      inside is `Scope.upp`.
 
+  ![OWON's download page with the boxes filled in for an HDS2202S](../docs/img/owon_download.png)
+
+  For an HDS2202S: 1 and 2 the categories, 3 the model, 4 the version, 5 the tab *Latest Firmware*, 6 the download
+  button. Step by step, with a check of the file:
+  [Getting OWON's firmware](https://github.com/FromAtotheZ/OpenHDS/wiki/Getting-OWON-firmware) in the wiki.
+
   | Your scope | Model to choose | Version to type | Entry it shows |
   |---|---|---|---|
   | HDS2202S | HDS2202S | `V2` | HDS2202S_V2 |
