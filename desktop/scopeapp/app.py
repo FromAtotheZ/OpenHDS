@@ -60,6 +60,8 @@ def make_app(argv=None):
     from PySide6 import QtGui, QtWidgets
     from . import theme
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(argv or sys.argv[:1])
+    from . import gcguard
+    gcguard.install(app)                            # cycles are collected on this thread only (gcguard's docstring)
     if not app.property("scopeapp_look"):           # once: setting a style sheet restyles every widget alive
         app.setProperty("scopeapp_look", True)
         app.setApplicationName("OpenHDS Desktop")

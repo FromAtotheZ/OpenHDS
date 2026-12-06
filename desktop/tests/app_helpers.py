@@ -72,6 +72,8 @@ def qapp():
     from PySide6 import QtWidgets
     if _app is None:
         _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["test"])
+        from scopeapp import gcguard
+        gcguard.install(_app)                        # as the app does: cycles collected on the GUI thread only
     return _app
 
 

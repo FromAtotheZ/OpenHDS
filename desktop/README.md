@@ -906,6 +906,17 @@ first; in any other mode it says so and stops. It also writes every reply of the
 does, and reports the replies per second, how many of them were a new reading, and the last line
 as it came; on any other firmware it asks the stock questions and says why.
 
+## Threads and garbage collection
+
+The app talks to the scope on worker threads (the USB link, the SCPI bridge, the autosave writer, an update's copy
+job). Python's cyclic garbage collector would run on whichever thread happened to allocate at the wrong moment, and
+when the garbage held a Qt object (a closed page's widgets, a controller with its timers) Qt freed it on that thread:
+"QBasicTimer::stop: Failed. Possibly trying to stop from a different thread", then sometimes a crash. That was the
+rare segmentation fault of the test suite (2026-12-06, on Windows once and on the CI's Linux). Since then the app
+switches the automatic collection off and collects on the GUI thread from a timer (`scopeapp/gcguard.py`: the young
+generation every 200 ms, the older ones as Python's thresholds ask); the tests do the same
+(`tests/test_gc_main_thread.py` shows the mechanism and the fix).
+
 ## Tests and pictures
 
     set SCOPEAPP_FORBID_REAL=1
