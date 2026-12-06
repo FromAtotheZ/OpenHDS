@@ -22,16 +22,17 @@ from . import builds
 PATH, TEXT, CLEAR = ":DECode", "L", "LOG CLEAR"
 LOG_BUILD = 28915367                # the first build of the patch that keeps the log
 NO_SCOPE = "No scope connected."
+SAYS_NONE = "The scope's OpenHDS build says it keeps no packet log (`:DECode? C`)."
 TOO_OLD = (f"This firmware keeps no packet log: it came with build {builds.text(LOG_BUILD)}. "
            "Install a newer build from the Update dialog.")
 
 
 def has_log(identity):
     """Does the connected firmware keep a packet log? The patch in use (not stock, not safe mode)
-    and of build 28915367 or later. identity: scopelink's Identity, or None."""
-    build = getattr(identity, "build", None)
-    return bool(getattr(identity, "patch", False) and isinstance(build, int) and not isinstance(build, bool)
-                and build >= LOG_BUILD)
+    saying it has `plog` (`:DECode? C`), or - a build that does not say - of build 28915367 or later.
+    identity: scopelink's Identity, or None."""
+    from . import features                      # (features reads LOG_BUILD from here)
+    return features.has(identity, "plog")
 
 
 class ScopeLog(QtCore.QObject):
@@ -55,7 +56,12 @@ class ScopeLog(QtCore.QObject):
         return client.connected and has_log(client.identity)
 
     def _why_not(self):
-        return NO_SCOPE if not self.bench.client.connected else "" if self.supported else TOO_OLD
+        client = self.bench.client
+        if not client.connected:
+            return NO_SCOPE
+        if self.supported:
+            return ""
+        return SAYS_NONE if getattr(client.identity, "caps", None) is not None else TOO_OLD
 
     # ---- the user's actions ----
 

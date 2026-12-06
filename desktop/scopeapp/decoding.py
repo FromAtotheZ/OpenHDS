@@ -40,14 +40,20 @@ SIGNAL_NAMES = {"A-B": "A − B (CH1 − CH2)", "A": "A (CH1)", "B": "B (CH2)"}
 @dataclass
 class DecoderSettings:
     """What the user chose in the Decoder section (settings of this program, not of the scope).
-    The last four are for the protocols other than DMX / RDM (scopeapp.protocols says which of
-    them a protocol has)."""
+    The fields after `polarity` are for the protocols other than DMX / RDM (scopeapp.protocols says
+    which of them a protocol has)."""
     signal: str = "A-B"
     polarity: str = "auto"
-    protocol: str = "dmx"       # dmx, uart, lin, i2c, spi, can, ws2812, nec
-    baud: int = 0               # UART, LIN, CAN: bits per second; 0 = measured from the capture
+    protocol: str = "dmx"       # dmx, uart, modbus, lin, i2c, spi, can, ws2812, nec
+    baud: int = 0               # UART, Modbus, LIN, CAN: bits per second; 0 = measured from the capture
     format: str = "8N1"         # UART: data bits, parity, stop bits
     clock: str = "A"            # I2C, SPI: the channel with the clock - "A" (CH1; data on CH2) or "B" (CH2; data on CH1)
+    modbus_format: str = "auto"     # Modbus RTU: auto (found by the CRC), 8E1, 8O1, 8N2, 8N1
+    bit_order: str = "lsb"      # UART: "lsb" (the usual) or "msb" - the data bit sent first
+    spi_mode: int = 0           # SPI: 0-3 (CPOL = mode >> 1, CPHA = mode & 1)
+    spi_bits: int = 8           # SPI: the word size, 4-16
+    spi_order: str = "msb"      # SPI: "msb" (the usual) or "lsb" - the data bit sent first
+    sample_point: float = 75.0  # CAN: where a bit is read, per cent of the bit (50 to 90)
 
 
 @dataclass(frozen=True)
@@ -94,6 +100,7 @@ class Decoded:
     protocol: str = "dmx"           # what it was read as (DecoderSettings.protocol). For another protocol than DMX
     #                                 the packets carry scopedecode.ProtoPackets, samples_per_bit stays 0, and
     bit_rate: Optional[float] = None    # is the bit rate it was read at, where the protocol has one
+    settings: Optional[object] = None   # the DecoderSettings it was read with (analysis.analyse sets it)
 
     def time_of(self, sample):
         return sample / self.sample_rate
@@ -123,11 +130,12 @@ def signal_codes(capture, signal):
 
 
 def located(packets):
-    """scopedecode's packets as DecodedPacket, numbered 1, 2, ... in the order they appear."""
+    """scopedecode's packets as DecodedPacket, numbered 1, 2, ... in the order they appear. A packet
+    with words (9-bit UART, SPI words other than 8 bits) has a ByteMark per word, its value whole."""
     out = []
     for k, packet in enumerate(packets):
         marks = tuple(ByteMark(first, last, value, flag)
-                      for (first, last), value, flag in zip(packet.spans, packet.data, packet.flags))
+                      for (first, last), value, flag in zip(packet.spans, scopedecode.protocol.values(packet), packet.flags))
         out.append(DecodedPacket(k + 1, packet, marks, packet.break_span, packet.end, packet.local))
     return out
 

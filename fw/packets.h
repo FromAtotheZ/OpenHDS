@@ -25,7 +25,7 @@ typedef struct {
 enum { VIEW_AUTO, VIEW_HEX, VIEW_RDM, VIEW_DMX,
        VIEW_LANE,                  /* the events as boxes under the waveform (decode_ui.c); packets as in VIEW_AUTO */
        VIEW_COUNT };
-enum { PK_RAW, PK_RDM, PK_DMX, PK_DUB, PK_TEXT, PK_LIN, PK_I2C, PK_SPI, PK_CAN, PK_WS, PK_IR };
+enum { PK_RAW, PK_RDM, PK_DMX, PK_DUB, PK_TEXT, PK_LIN, PK_I2C, PK_SPI, PK_CAN, PK_WS, PK_IR, PK_MODBUS };
 /* hunt filters: which packet stops the hunt (or gets logged) */
 enum { F_ANY, F_RDM, F_RESP, F_NACK, F_ERR, F_PID, F_UID, F_DMX, F_DISC, F_COUNT };
 

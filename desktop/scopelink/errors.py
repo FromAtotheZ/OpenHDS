@@ -61,6 +61,15 @@ class FrameError(ScopeLinkError):
     """A framed reply announced a length the table does not expect; it was drained and dropped."""
 
 
+class FlashError(ScopeLinkError):
+    """Link.read_flash: a piece of the flash came back short (the length 0: refused), the two reads of the flash
+    differ, or it reads blank. Nothing of it is to be kept."""
+
+
+class Cancelled(ScopeLinkError):
+    """Link.read_flash was cancelled: the piece on its way was let finish, no other one was asked."""
+
+
 class TransportError(ScopeLinkError):
     """The USB device is gone or failed."""
 

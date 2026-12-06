@@ -34,6 +34,10 @@ typedef struct {
 } ev_t;
 #define EV_WEAK 4u                 /* a byte a low-rate decoder decided on weak evidence: its value may be wrong (long list only) */
 #define EV_NO_POS 0xFFFFu          /* ev_pos of an event of the short list */
+#define DEC_SYNCED 2u               /* dec_t.need_idle bit 1 */
+#define DEC_PERR 4u                 /* dec_t.need_idle bit 2: a parity error in the current frame */
+#define DEC_GAPS 8u                 /* dec_t.need_idle bit 3, set after dec_init (Modbus RTU, step 51): a start bit after a
+                                     * silence of 3.5 characters or more begins a frame - an EV_BREAK of value 0 in front */
 
 typedef struct __attribute__((packed)) {    /* (packed: it lies over the short list's bytes and must not move them) */
     ev_t    *ev;
@@ -59,7 +63,10 @@ typedef struct {
     uint8_t  bit;                  /* bit number within the frame, 0 = start bit */
     uint8_t  value;
     uint8_t  all_low;
-    uint8_t  need_idle;            /* after an error, wait for a full idle bit before a start */
+    uint8_t  need_idle;            /* bit 0: after an error, wait for a full idle bit before a start; bit 1 (DEC_SYNCED):
+                                    * the line has been idle for a whole frame, or a BREAK was seen - before that a
+                                    * byte may be framed on a data edge and carries EV_WEAK (the long list); bit 2
+                                    * (DEC_PERR): a parity error in the current frame */
     uint8_t  nev;                  /* events in the short list */
     uint8_t  lost;                 /* events dropped because the short list was full (saturates) */
     union {
@@ -74,7 +81,8 @@ typedef struct {
     uint8_t  after_brk;            /* a BREAK ended and no frame has started since */
     uint8_t  parity;               /* 0 none, 1 even, 2 odd (set after dec_init) */
     uint8_t  invert;               /* 1 = idle low (inverted line) */
-    uint8_t  perr;                 /* parity error in the current frame */
+    uint8_t  glitch;               /* glitches: starts that were no start bit at their middle, and (uart_pass adds them) the
+                                    * slicer's dropped pulses; saturates at 255. (Was the parity flag: now DEC_PERR) */
     uint8_t  use_ll;               /* 1 = the events are in the long list (dec_long) */
     uint8_t  lag;                  /* samples the input is late (a slicer in front): taken off the positions (set after dec_init) */
 } dec_t;
@@ -152,15 +160,19 @@ int      th_range(const th_t *t, uint16_t nsamples, int *lo, int *hi);
  * at least two samples, both included; 0 if there is none. A flat line with noise covers 1 to 3. */
 unsigned th_span(const th_t *t);
 
-/* Slicer in front of the bit decoders: a hysteresis band around the threshold (a level changes only
- * when the sample leaves the band on the other side) and a minimum pulse length (a change must last
- * `minrun` samples, shorter excursions are dropped). The output lags the input by minrun - 1 samples
- * on every edge alike, so pulse widths are kept. */
+/* Slicer in front of the bit decoders: a hysteresis band around the threshold and a minimum pulse length.
+ * A level changes after `minrun` samples in a row on the other side of the threshold, at least one of
+ * them past the band (since step 48: before, all of them had to be past the band, and a sample in the
+ * band cancelled the change); a shorter run past the band is dropped (a glitch, counted), one that
+ * stays in the band is noise. The output lags the input by minrun - 1 samples on every edge alike, so
+ * pulse widths are kept. */
 typedef struct {
     int16_t  lo, hi;               /* 1 -> 0 at or below lo, 0 -> 1 at or above hi */
     uint16_t pend;                 /* samples the other level has lasted */
     uint8_t  minrun;
     uint8_t  level;                /* 0 / 1; 2 = no sample yet */
+    uint8_t  drops;                /* pulses dropped for being shorter than minrun (glitches), saturates at 255 */
+    uint8_t  far;                  /* a sample of the pending run was past the band */
 } slice_t;
 
 void     slice_init(slice_t *s, int thresh, int half_band, unsigned minrun);

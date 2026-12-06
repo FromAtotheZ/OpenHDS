@@ -19,13 +19,21 @@ second that rests on an inferred assumption about the meter chip), :FUNCtion:LOA
 half-way), *ODN and `end`; of the patch: `:DECode KEY 9` (the System key) and `:MEMory? W`
 (experimental, a query with an argument).
 
+`:MEMory? F <start> <count>` (builds from FLASH_BUILD on, fw/decode_ui.c flash_send) reads `count` bytes of the
+scope's internal flash from byte `start`: the backup of OWON's bootloader, the program, the settings and the factory
+calibration. It only reads. The entry's `app_query` takes its text, and only build_flash_read builds it: build_query
+never does, so neither a typed line nor the SCPI bridge can send it (the link's read_flash is the one user).
+
 One query carries a text: `:DECode? M`, the multimeter in one line (fw/decode_ui.c scpi_decode,
 fw/meter.c meter_reply; builds from 28899978 on, an older build answers it with the :DECode? report),
-`:DECode? L`, the scope's packet log (builds from 28915367 on), and `:DECode? T`, the chosen theme
-and the eight own theme slots (theme_report; builds from 29184522 on).
+`:DECode? L`, the scope's packet log (builds from 28915367 on), `:DECode? T`, the chosen theme
+and the eight own theme slots (theme_report; builds from 29184522 on), `:DECode? S`, the sensor,
+and from build 29350435 on `:DECode? C`, what the build has (caps_report), and `:DECode? R <list>`,
+the rows of one of the scope's list menus (rows_report; `R` alone names the lists; ROW_LISTS).
 The firmware looks at the first letter behind `? ` in either case, so `:DECode? m` and
-`:DECode? M 1` would do the same; the table has the one spelling of the firmware's command list,
-and nothing else behind a `?` can be built (`query_args` of the entry, empty for every other node).
+`:DECode? M 1` would do the same; the table has the one spelling of the firmware's command list
+(for R: R and each list's whole name, upper case), and nothing else behind a `?` can be built
+(`query_args` of the entry, empty for every other node).
 
 :DMM:RANGe is a setter for its five keywords only (scpi.md 3.9, dmm_and_generator.md 1.7; the
 setter 0x08036A38 read again in the decompile): `ON` sends the meter chip's RANGE key, the one the
@@ -35,6 +43,7 @@ switch falls through from `V` into `MA`: `V` sent in a current function switches
 `MV` / `V` belong in a voltage function and `MA` / `A` in a current function only; the caller has
 to see to that (scopeapp.meter does), the table cannot.
 """
+import dataclasses
 import enum
 import math
 import re
@@ -246,8 +255,9 @@ class DecodeArg:
     SECOND = {
         "LOG": ("ON", "OFF", "CLEAR"),         # CLEAR empties the packet log (builds from 28915367 on; before: OFF)
         "FILTER": ("Any", "RDM", "Resp", "NACK", "Error", "PID", "UID", "DMX", "Disc"),
-        "PROTO": ("DMX", "UART", "LIN", "I2C", "SPI", "CAN", "WS2812", "IR", "Meas", "Math", "FFT", "Mask",
-                  "Pulse"),                     # Pulse: builds from 28921840 on (an older one stays in its mode)
+        "PROTO": ("DMX", "UART", "LIN", "I2C", "SPI", "CAN", "WS2812", "IR", "Modbus", "Meas", "Math", "FFT", "Mask",
+                  "Pulse"),                     # Pulse: builds from 28921840 on, Modbus from 29355032 on (an older
+        #                                         one stays in its mode: none of its modes starts with those letters)
         "OPT": ("0", "1", "2", "3"),
         "GEN": ("DMX", "RDM", "INV", "OFF"),
         "BAUD": ("AUTO", "9600", "19200", "38400", "57600", "115200", "125000", "250000", "500000", "1000000"),
@@ -315,6 +325,37 @@ class DecodeArg:
                    "SENsor SCOPE ON", "SENsor SCOPE OFF"])
 
 
+# `:MEMory? F <start> <count>`: the flash read (fw/decode_ui.c flash_send, docs/SCPI.md)
+FLASH_BUILD = 29354375          # the first build that answers it
+FLASH_CAPS_BUILD = 29359584     # the first build whose `:DECode? C` names it (has=...,flash)
+FLASH_SIZE = 0x80000            # the chip's internal flash: 512 KB at 0x08000000
+FLASH_PIECE = 32768             # the most one read gives
+
+
+class FlashRange:
+    """The text behind `:MEMory? F`: `F <start> <count>`, both decimal with no leading zeros, count 1..FLASH_PIECE,
+    every byte inside the FLASH_SIZE bytes of the flash. Takes (start, count) of two ints, or that text (the gate's
+    check); gives the text. Anything else: BadArgument."""
+
+    _TEXT = re.compile(r"F (0|[1-9][0-9]{0,5}) ([1-9][0-9]{0,4})")
+    choices = None
+
+    def __call__(self, value):
+        if isinstance(value, str):
+            m = self._TEXT.fullmatch(value)
+            if not m:
+                raise BadArgument(f"{value!r} is not `F <start> <count>`")
+            start, count = int(m.group(1)), int(m.group(2))
+        elif isinstance(value, tuple) and len(value) == 2 and all(type(v) is int for v in value):
+            start, count = value
+        else:
+            raise BadArgument(f"not (start, count) of the flash: {value!r}")
+        if not (0 <= start and 1 <= count <= FLASH_PIECE and start + count <= FLASH_SIZE):
+            raise BadArgument(f"{count} bytes from {start} are not 1 to {FLASH_PIECE} bytes inside the {FLASH_SIZE} of "
+                              "the flash")
+        return f"F {start} {count}"
+
+
 # ---- entries ----
 
 @dataclass(frozen=True)
@@ -324,6 +365,9 @@ class Entry:
     can_query: bool = False
     query_args: Tuple[str, ...] = ()             # texts a query may carry behind one blank, each spelled exactly
     #                                              so (`:DECode? M`); the reply kind is the plain query's
+    app_query: Optional[object] = None           # validator of the one query text with numbers (`:MEMory? F <start>
+    #                                              <count>`, FlashRange): made by build_flash_read only, never by
+    #                                              build_query, so a typed line or a bridge line cannot carry it
     arg: Optional[object] = None                 # validator of the set argument; None = the set takes none
     default: Optional[str] = None                # argument used when the caller gives none (the dummy `1`)
     reply: Reply = Reply.NONE                    # what the query returns
@@ -524,9 +568,14 @@ _set(":PRACTISE:KEYSET", Keywords(*(str(k) for k in (1, 2, 3, 4, 5, 6, 7, 8, 9, 
      note="9 opens the System menu (Default setting, Auto Calibration)")
 
 # the patch (fw/decode_ui.c)
+# The list menus `:DECode? R <list>` reads (rows_report LIST_NAME, builds from 29350435 on): the scope matches the first
+# three letters (CH: two); the table sends each one by its whole name.
+ROW_LISTS = ("TRIGGER", "CH", "HORIZONTAL", "MEASURE", "ITEMS", "MULTIMETER", "SAVE", "REFERENCES", "SYSTEM", "ABOUT",
+             "DECODE", "METER")
 # THEme P / N / SAVE / DEL are never merged while queued: a P of three colours and a later one of one colour from
 # the same entry are different settings, and a SAVE must stay behind the colours it is to write.
-_both(":DECode", DecodeArg(), reply=Reply.TEXT, needs=PATCH, needs_query=PATCH_OR_SAFE, query_args=("M", "L", "T", "S"),
+_both(":DECode", DecodeArg(), reply=Reply.TEXT, needs=PATCH, needs_query=PATCH_OR_SAFE,
+      query_args=("M", "L", "T", "S", "C", "R") + tuple("R " + name for name in ROW_LISTS),
       caution=frozenset({"UPDATE", "REBOOT", "GEN", "KEY 5", "KEY 16"} | {f"THEme DEL {s}" for s in range(1, 9)}),
       safe_words=frozenset({"UPDATE", "REBOOT"}), final_words=frozenset({"UPDATE", "REBOOT"}), merge="word",
       never_merge=frozenset({"KEY", "THEme P", "THEme N", "THEme SAVE", "THEme DEL"}),
@@ -535,13 +584,16 @@ _both(":DECode", DecodeArg(), reply=Reply.TEXT, needs=PATCH, needs_query=PATCH_O
            "(`:DECode? M`, builds from 28899978 on) answers with the multimeter in one line and `# end`: "
            "parsers.parse_dmm_line; with the text L (builds from 28915367 on) with the scope's packet log: "
            "parsers.parse_packet_log; with the text T (builds from 29184522 on) with the chosen theme and the own "
-           "theme slots: parsers.parse_theme_list. An older build answers each of them with its report. THEme DEL "
+           "theme slots: parsers.parse_theme_list; with the text C (builds from 29350435 on) with what the build has: "
+           "parsers.parse_caps; with R and a list's name (the same builds) with that list menu's rows as the scope "
+           "shows them: parsers.parse_rows. An older build answers each of them with its report. THEme DEL "
            "deletes an own theme from the scope's drive")
 _both(":MEMory", Keywords("CH1", "CH2", "DIFF", "BOTH", exact=True), reply=Reply.FRAMED,
       lengths=(0, 4000, 8000, 16000), timeout=framed_timeout(16000), needs=PATCH, readback=False, merge="never",
-      requires=(("query", "run", "STOP"),),
+      requires=(("query", "run", "STOP"),), app_query=FlashRange(),
       note="samples only while stopped (the firmware answers length 0 otherwise). CH1 / CH2 / DIFF also set the "
-           "decoder's source; after BOTH the query sends CH1, CH2 byte pairs (twice the depth) until one of them")
+           "decoder's source; after BOTH the query sends CH1, CH2 byte pairs (twice the depth) until one of them. "
+           "`:MEMory? F <start> <count>` reads the flash instead, in any mode: build_flash_read")
 _query(":SNAP", Reply.FRAMED, lengths=(153600,), timeout=10.0, needs=PATCH_OR_SAFE,
        note="5.5 s measured (2026-12-01); scrambled in DMM mode on builds before the fixed per-block wait")
 
@@ -570,6 +622,18 @@ def build_query(path, arg=None):
         allowed = f"only {', '.join(e.query_args)}" if e.query_args else "no text"
         raise BadArgument(f"{path}? takes {allowed} behind it, not {arg!r}")
     return Command(e, QUERY, arg, f"{path}? {arg}".encode("ascii"))
+
+
+def build_flash_read(start, count=FLASH_PIECE):
+    """`:MEMory? F <start> <count>`: `count` bytes of the scope's internal flash from byte `start` (builds from
+    FLASH_BUILD on; only reads). The one way to make it: build_query does not take its text. Its reply is framed,
+    the length `count` or 0 (refused: safe mode, a range the firmware does not take), and it needs no stopped
+    capture: the entry the command carries is the :MEMory entry with those two things changed."""
+    e = _entry(":MEMory")
+    text = e.app_query((start, count))
+    read = dataclasses.replace(e, lengths=(0, count), max_len=None, timeout=framed_timeout(count), requires=(),
+                               note="the flash read: build_flash_read")
+    return Command(read, QUERY, text, f":MEMory? {text}".encode("ascii"))
 
 
 def build_set(path, value=None):

@@ -7,7 +7,14 @@ Each action is a user's click. The ones that reach the scope:
     runs (its changes to the scope's settings could not be put back);
   - the typed line sends what `typed.parse` lets through, asking first where the command table
     marks a command as cautious. A refusal is written to the command log and nothing is sent;
-  - Measure link speed asks questions only (linkspeed.LinkSpeed).
+  - Measure link speed asks questions only (linkspeed.LinkSpeed);
+  - Read menus (the Scope menus page) asks `:DECode? R <list>` for each list menu and nothing else
+    (scopemenus.ScopeMenus);
+  - the switch of the SCPI bridge page starts or stops the local bridge (bridge.Bridge, the Bench's):
+    what programs on this PC send through it then goes the way of a typed command, see there;
+  - "Back up the scope's flash…" (the Backup page) asks for a folder, then reads the flash twice with
+    `:MEMory? F` and nothing else, and writes the backup there (flashbackup.FlashBackup); not while the
+    app is busy (the bridge's busy rule), not on a build without the flash read, not in safe mode.
 """
 import os
 
@@ -16,8 +23,9 @@ from PySide6 import QtCore, QtGui
 from scopelink import Firmware
 from scopelink.errors import NotAvailable, PreconditionFailed, ScopeLinkError
 
-from . import builds, typed
+from . import builds, flashbackup, typed
 from .linkspeed import LinkSpeed, LinkTimes, line as speed_line
+from .scopemenus import ScopeMenus
 
 SHOWN = 300                     # rows of the command log on show
 
@@ -56,12 +64,19 @@ class Device(QtCore.QObject):
         self.times = LinkTimes(self.client, self)
         self.speed = LinkSpeed(self.client, hold=lambda: bench.hold_live("link speed"),
                                release=lambda: bench.release_live("link speed"), parent=self)
+        self.menus = ScopeMenus(self.client, blocked=bench._menus_blocked, parent=self)
+        self.backup = flashbackup.FlashBackup(self.client, blocked=bench._bridge_blocked,
+                                              hold=lambda: bench.hold_live("flash backup"),
+                                              release=lambda: bench.release_live("flash backup"), parent=self)
         self.dialog = None
         self.message = ""
         self.hide_polling = True
         self.open_file = lambda path: QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(path))
         self._log_version = None
         self.speed.finished.connect(self.refresh)
+        self.menus.changed.connect(self._show_menus)
+        self.backup.changed.connect(self._show_backup)
+        bench.bridge.changed.connect(self._show_bridge)
         self.client.stateChanged.connect(lambda state, reason: self.refresh())
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(250)
@@ -81,6 +96,10 @@ class Device(QtCore.QObject):
             d.speedAsked.connect(self.measure)
             d.logFileAsked.connect(self.open_log)
             d.hidePollingChanged.connect(self._hide_polling)
+            d.menusAsked.connect(self.menus.read)
+            d.bridgeAsked.connect(self.set_bridge)
+            d.backupAsked.connect(self.back_up)
+            d.backupCancelAsked.connect(self.backup.cancel)
             d.finished.connect(lambda result: self._timer.stop())
         self.message = ""
         self.refresh()
@@ -107,10 +126,41 @@ class Device(QtCore.QObject):
         d.show_state(facts(c), connected=c.connected, connecting=c.state == "connecting", restartable=restartable,
                      measuring=self.speed.running, speed=speed_line(self.speed.result, self.times, self.speed.problem),
                      message=self.message, last_known=not c.connected and c.identity is not None)
+        self._show_menus()
+        self._show_bridge()
+        self._show_backup()
         self._refresh_log(force=True)
+
+    def _show_menus(self):
+        d = self.dialog
+        if d is None:
+            return
+        m = self.menus
+        d.show_menus(list(m.lists.values()), m.status(), m.summary(), can_read=not m.reading and not m.why_not(),
+                     reading=m.reading)
+
+    def _show_bridge(self):
+        d, b = self.dialog, self.bench.bridge
+        if d is not None:
+            d.show_bridge(b.running, b.port, b.status())
+
+    def _show_backup(self):
+        d, b = self.dialog, self.backup
+        if d is not None:
+            d.show_backup(not b.why_not(), b.running, b.fraction(), b.status())
+
+    def set_bridge(self, on, port):
+        """The bridge's switch: on at this port, or off."""
+        if on:
+            self.bench.bridge.start(port)
+        else:
+            self.bench.bridge.stop()
+        self._show_bridge()
 
     def _refresh_log(self, force=False):
         d = self.dialog
+        if d is not None and d.pages.currentWidget() is d.backup_page:
+            self._show_backup()                         # (whether the app is busy now: no signal says when that ends)
         if d is None or (not force and self._log_version == self.client.log.version):
             return
         self._log_version = self.client.log.version
@@ -186,6 +236,22 @@ class Device(QtCore.QObject):
         if self.dialog is not None:
             self.dialog.command.clear()
         return True
+
+    def back_up(self):
+        """Back up the scope's flash…: not while it cannot (said on the page and in the command log); else the folder
+        question - Documents/OpenHDS backups to start with -, then the reading. True when it started."""
+        b = self.backup
+        if b.running:
+            return False
+        why = b.why_not()
+        if why:
+            b.refuse(why)
+            return False
+        folder = self.bench.ask_folder("Choose the folder for the flash backup (a usb_<date>_<time> folder is made in it)",
+                                       flashbackup.default_folder())
+        if not folder:
+            return False
+        return b.start(folder)
 
     def measure(self):
         if self.bench.loop.running:

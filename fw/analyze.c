@@ -50,7 +50,10 @@ typedef struct {
     mres_t   m[2];                       /* [0] decode channel, [1] the other one */
     float    delay;                      /* samples, decode channel -> other channel */
     stat_t   st[4];                      /* frequency, duty, rise time, delay over the run */
-    float    peak_f, peak_db;            /* FFT */
+    float    peak_f, peak_db;            /* FFT: the strongest peak (its frequency between the bins, its lobe's level) */
+    float    thd;                        /* FFT: THD in % of the fundamental (H2 .. H9); < 0 = none, thd_why says why */
+    float    pkf[5], pkdb[5];            /* FFT: the five strongest peaks, Hz and dB (pkf 0 = none) */
+    uint8_t  thd_why;                    /* FFT: TW_* */
     uint32_t avg_n;                      /* Math Avg: captures in the average */
     uint8_t  pk;                         /* Pulse: the worst find of this capture, kind * 2 + polarity (PK_*); 0 = none */
     uint16_t pcol;                       /* ... its screen column; PCOL_LEFT / PCOL_RIGHT = not on the screen, and which side */
@@ -440,10 +443,14 @@ static int run_meas(ana_t *a, int ch, uint32_t n)
     return 0;
 }
 
+/* Honest values (2026-12-06, from the OpenOSC comparison): "~" before the frequency and the duty when the record holds
+ * fewer than two whole periods (under three rising edges); ">" before the overshoot (preshoot) when the record reaches
+ * the top (bottom) of the ADC's range: the real peak was higher than what was captured. */
 static int meas_line(const ana_t *a, int ch, unsigned line, char *o)
 {
     const mres_t *r = &a->m[line == 2];
     float sp = 1.0f / (float)a->rate, amp = r->top - r->base;
+    const char *few = r->nr < 3 ? "~" : "";
     char *p = o;
     switch (line) {
     case 0:
@@ -451,11 +458,11 @@ static int meas_line(const ana_t *a, int ch, unsigned line, char *o)
         if (line == 2 && !a->has2)
             return 0;
         p = put_s(put_s(p, src(line == 2 ? ch ^ 1 : ch)), " ");
-        p = put_eng(p, r->per > 0.0f ? (float)a->rate / r->per : 0.0f, "Hz  ");
+        p = put_eng(r->per > 0.0f ? put_s(p, few) : p, r->per > 0.0f ? (float)a->rate / r->per : 0.0f, "Hz  ");
         if (line == 0)
             p = put_eng(put_s(p, "T "), r->per * sp, "s  ");
         p = put_s(p, "duty ");
-        p = duty(r) >= 0.0f ? put_fix1(p, duty(r), "%") : put_s(p, "--");
+        p = duty(r) >= 0.0f ? put_fix1(put_s(p, few), duty(r), "%") : put_s(p, "--");
         if (line == 0) {
             p = put_s(p, "  +W ");
             p = put_eng(p, r->pw * sp, "s");
@@ -469,8 +476,8 @@ static int meas_line(const ana_t *a, int ch, unsigned line, char *o)
         p = put_s(p, "rise ");                       /* under one sample: only a bound */
         p = put_eng(r->rise < 1.0f && r->rise > 0.0f ? put_s(p, "<") : p, r->rise < 1.0f && r->rise > 0.0f ? sp : r->rise * sp, "s  fall ");
         p = put_eng(r->fall < 1.0f && r->fall > 0.0f ? put_s(p, "<") : p, r->fall < 1.0f && r->fall > 0.0f ? sp : r->fall * sp, "s  over ");
-        p = put_fix1(p, amp > 0.0f ? 100.0f * ((float)r->mx - r->top) / amp : 0.0f, "%  pre ");
-        p = put_fix1(p, amp > 0.0f ? 100.0f * (r->base - (float)r->mn) / amp : 0.0f, "%");
+        p = put_fix1(r->mx >= 127 ? put_s(p, ">") : p, amp > 0.0f ? 100.0f * ((float)r->mx - r->top) / amp : 0.0f, "%  pre ");
+        p = put_fix1(r->mn <= -127 ? put_s(p, ">") : p, amp > 0.0f ? 100.0f * (r->base - (float)r->mn) / amp : 0.0f, "%");
         break;
     case 3:
         if (a->runs < 2)
@@ -487,6 +494,8 @@ static int meas_line(const ana_t *a, int ch, unsigned line, char *o)
             p = put_eng(p, a->st[2].hi, "s");
         }
         break;
+    default:                                         /* (four lines of ANA_LINES) */
+        return 0;
     }
     *p = 0;
     return 1;
@@ -677,7 +686,8 @@ typedef struct {
     uint32_t k;                          /* samples in the current block */
     int32_t  sum;                        /* for the block mean */
     uint16_t blocks;
-    uint8_t  hann;
+    uint8_t  win;                        /* 0 Hann, 1 Rect, 2 Blackman */
+    int8_t   mn, mx;                     /* the record's extremes (a clipped one gives no THD) */
 } ff_t;
 
 static void fft_block(ff_t *f)
@@ -686,8 +696,10 @@ static void fft_block(ff_t *f)
     int mean = f->sum / 1024;
     for (unsigned i = 0; i < 1024; i++) {
         int v = (x[i] - mean) * 128;                 /* codes -> Q15 / 2 */
-        if (f->hann)
+        if (f->win == 0)
             v = v * (32768 - q15_cos(i)) >> 16;       /* 0.5 - 0.5 cos */
+        else if (f->win == 2)                         /* 0.42 - 0.5 cos + 0.08 cos 2x */
+            v = v * (13763 - (q15_cos(i) >> 1) + (q15_cos(2 * i) * 2621 >> 15)) >> 15;
         x[i] = (int16_t)v;
     }
     fft512(x);                                       /* Z[k] / 512 */
@@ -710,6 +722,10 @@ static void ff_feed(void *c, int8_t s)
     ff_t *f = c;
     f->x[f->k++] = s;
     f->sum += s;
+    if (s < f->mn)
+        f->mn = s;
+    if (s > f->mx)
+        f->mx = s;
     if (f->k == 1024)
         fft_block(f);
 }
@@ -724,7 +740,89 @@ static float db10(float p)                           /* 10 log10(p), p > 0; ~0.0
     return 3.0103f * l2;
 }
 
-static int run_fft(ana_t *a, int opt, int ch, uint32_t n)
+/* ---- the FFT's numbers (2026-12-06, from the OpenOSC comparison) ----------------------------------------------------
+ * A peak's frequency between the bins: a parabola through the log power of the three bins at its top. Its level: the
+ * energy of its lobe (2 W + 1 bins) over the window's noise bandwidth, right wherever the tone falls between bins. THD:
+ * H2 .. H9's lobes against the fundamental's, none with Rect (its leakage would count as harmonics), a fundamental near
+ * DC, H2 past half the sample rate, a weak (under -26 dB) or a clipped record. The five strongest peaks, each at least
+ * two lobes from a stronger one. */
+enum { TW_OK, TW_RECT, TW_DC, TW_NOH2, TW_CLIP, TW_WEAK };
+static const uint8_t FW_LOBE[3] = {2, 1, 3};             /* half a lobe in bins: Hann, Rect, Blackman */
+static const float FW_ENBW[3] = {1.5f, 1.0f, 1.73f};     /* the noise bandwidth in bins */
+
+static float lobe(const float *pw, int k, int w)        /* the energy of the bins k - w .. k + w within 1 .. 511 */
+{
+    float e = 0.0f;
+    for (int i = k - w; i <= k + w; i++)
+        if (i >= 1 && i < 512)
+            e += pw[i];
+    return e;
+}
+
+static float root(float r)                               /* the square root (no maths library in the patch): a first guess */
+{                                                        /* from the exponent (within a few %), then Newton */
+    union { float f; uint32_t u; } v = {r};
+    if (r <= 0.0f)
+        return 0.0f;
+    v.u = (v.u >> 1) + 0x1FC00000u;
+    for (int it = 0; it < 4; it++)
+        v.f = 0.5f * (v.f + r / v.f);
+    return v.f;
+}
+
+static float off_bin(const float *pw, int k, int rect)   /* -0.5 .. 0.5: where the peak at bin k lies between the bins */
+{
+    if (k < 2 || k > 510 || pw[k - 1] <= 0.0f || pw[k] <= 0.0f || pw[k + 1] <= 0.0f)
+        return 0.0f;
+    if (rect) {                                   /* Rect's sinc: the bigger neighbour's share of the two magnitudes */
+        float m0 = root(pw[k]), mn = root(pw[k + 1] > pw[k - 1] ? pw[k + 1] : pw[k - 1]);
+        float d = mn / (m0 + mn);
+        return pw[k + 1] > pw[k - 1] ? d : -d;
+    }
+    float y0 = db10(pw[k - 1]), y1 = db10(pw[k]), y2 = db10(pw[k + 1]), den = y0 - 2.0f * y1 + y2;
+    float d = den < 0.0f ? 0.5f * (y0 - y2) / den : 0.0f;
+    return d > 0.5f ? 0.5f : d < -0.5f ? -0.5f : d;
+}
+
+static void fft_peaks(ana_t *a, const ff_t *f, float norm, unsigned best_k)
+{
+    const float *pw = f->pw, hz = (float)a->rate / 1024.0f;
+    int w = FW_LOBE[f->win], k = (int)best_k;
+    float d = off_bin(pw, k, f->win == 1), fund = lobe(pw, k, w);
+    a->peak_f = ((float)k + d) * hz;
+    a->peak_db = fund > 0.0f ? db10(fund / FW_ENBW[f->win] * norm) : -200.0f;
+    for (unsigned j = 0; j < 5; j++) {                 /* the five strongest, each two lobes from a stronger one */
+        int top = 0;
+        for (int i = 2; i < 511; i++) {
+            if (pw[i] <= pw[i - 1] || pw[i] < pw[i + 1] || (top && pw[i] <= pw[top]))
+                continue;
+            unsigned near = 0;
+            for (unsigned q = 0; q < j; q++) {
+                float c = a->pkf[q] / hz - (float)i;
+                near |= c < 4.0f * (float)w + 1.0f && c > -4.0f * (float)w - 1.0f;
+            }
+            if (!near)
+                top = i;
+        }
+        a->pkf[j] = top ? ((float)top + off_bin(pw, top, f->win == 1)) * hz : 0.0f;
+        a->pkdb[j] = top ? db10(lobe(pw, top, w) / FW_ENBW[f->win] * norm) : -200.0f;
+    }
+    a->thd = -1.0f;
+    a->thd_why = f->win == 1 ? TW_RECT : k < 3 * w + 1 ? TW_DC : 2.0f * ((float)k + d) + (float)w > 511.0f ? TW_NOH2
+               : f->mx >= 127 || f->mn <= -127 ? TW_CLIP : a->peak_db < -26.0f || fund <= 0.0f ? TW_WEAK : TW_OK;
+    if (a->thd_why != TW_OK)
+        return;
+    float h = 0.0f;
+    for (int m = 2; m <= 9; m++) {
+        int c = (int)((float)m * ((float)k + d) + 0.5f);
+        if (c + w > 511)
+            break;
+        h += lobe(pw, c, w);
+    }
+    a->thd = 100.0f * root(h / fund);
+}
+
+static __attribute__((noinline)) int run_fft(ana_t *a, int opt, int ch, uint32_t n)   /* (a frame of its own: not under Meas) */
 {
     uint8_t *w = scratch();
     if (!w) {
@@ -737,7 +835,9 @@ static int run_fft(ana_t *a, int opt, int ch, uint32_t n)
     f.k = 0;
     f.sum = 0;
     f.blocks = 0;
-    f.hann = opt == 0;
+    f.win = (uint8_t)(opt < 3 ? opt : 0);
+    f.mn = 127;
+    f.mx = -128;
     for (int k = 0; k < 512; k++)
         f.pw[k] = 0.0f;
     fifo_read(ch, n < 1024 ? 1024 : n - n % 1024, ff_feed, &f);
@@ -747,7 +847,7 @@ static int run_fft(ana_t *a, int opt, int ch, uint32_t n)
     }
     /* 0 dB = a sine of 4 divisions (100 codes) amplitude: the split step leaves |X[k]| = the
      * windowed amplitude in input units (x128), window gain 0.5 (Hann) or 1 */
-    float ref = 100.0f * 128.0f * (f.hann ? 0.5f : 1.0f), norm = 1.0f / (ref * ref * f.blocks);
+    float ref = 100.0f * 128.0f * (f.win == 0 ? 0.5f : f.win == 2 ? 0.42f : 1.0f), norm = 1.0f / (ref * ref * f.blocks);
     int8_t *hi = (int8_t *)w, *lo = hi + COLS;       /* x[] is free now */
     float best = -1.0f;
     unsigned best_k = 0;
@@ -768,8 +868,7 @@ static int run_fft(ana_t *a, int opt, int ch, uint32_t n)
     }
     connect(hi, lo, 0, COLS - 1);
     ref_show(hi, lo, 0, COLS - 1);
-    a->peak_f = (float)best_k * (float)a->rate / 1024.0f;
-    a->peak_db = best > 0.0f ? db10(best * norm) : -200.0f;
+    fft_peaks(a, &f, norm, best_k);
     a->runs++;
     return 0;
 }
@@ -1243,13 +1342,26 @@ int ana_line(const void *st, int mode, int opt, int ch, unsigned line, char *out
     case M_FFT:
         if (line == 0) {
             p = put_s(put_s(put_s(p, "R4 = FFT "), src(ch)), " ");
-            p = put_s(p, opt ? "rect  0.." : "Hann  0..");
+            p = put_s(p, opt == 1 ? "rect  0.." : opt == 2 ? "Blackman  0.." : "Hann  0..");
             p = put_eng(p, (float)a->rate * 0.5f, "Hz  ");
             p = put_eng(p, (float)a->rate * 0.5f / 12.0f, "Hz/div");
         } else if (line == 1) {
             p = put_s(p, "10dB/div top 0dB  peak ");
             p = put_eng(p, a->peak_f, "Hz ");
             p = put_fix1(p, a->peak_db, "dB");
+        } else if (line == 2) {                      /* THD, or why there is none */
+            static const char *const why[6] = {"", "(Rect window)", "(near DC)", "(no H2 below fs/2)", "(clipped)", "(weak)"};
+            if (a->thd >= 0.0f) {
+                p = put_fix1(put_s(p, "THD "), a->thd, "%  ");
+                p = put_fix1(p, a->thd > 0.0f ? db10(a->thd * a->thd * 1e-4f) : -200.0f, "dB  H2..H9");
+            } else {
+                p = put_s(put_s(p, "THD -- "), why[a->thd_why < 6 ? a->thd_why : 0]);
+            }
+        } else if (line - 3 < 5 && a->pkf[line - 3] > 0.0f) {     /* the five peaks (Details) */
+            *p++ = '#';
+            p = put_u(p, line - 2);
+            p = put_eng(put_s(p, " "), a->pkf[line - 3], "Hz ");
+            p = put_fix1(p, a->pkdb[line - 3], "dB");
         } else {
             return 0;
         }
@@ -1285,17 +1397,17 @@ const char *ana_name(int mode)
 
 int ana_opts(int mode)
 {
-    return mode == M_MATH || mode == M_MASK || mode == M_PULSE ? 4 : mode == M_FFT ? 2 : 1;
+    return mode == M_MATH || mode == M_MASK || mode == M_PULSE ? 4 : mode == M_FFT ? 3 : 1;
 }
 
 const char *ana_opt(int mode, int opt)
 {
-    static const char *const math[] = {"1-2", "1+2", "Avg", "Env"}, *const fft[] = {"Hann", "Rect"},
+    static const char *const math[] = {"1-2", "1+2", "Avg", "Env"}, *const fft[] = {"Hann", "Rect", "Blackman"},
                              *const tol[] = {"Tol 2", "Tol 4", "Tol 8", "Tol 16"},
                              *const pulse[] = {"Any", "Short", "Long", "Runt"};
     switch (mode) {
     case M_MATH: return math[opt & 3];
-    case M_FFT:  return fft[opt & 1];
+    case M_FFT:  return fft[opt < 3 ? opt : 0];
     case M_MASK: return tol[opt & 3];
     case M_PULSE: return pulse[opt & 3];
     }
@@ -1364,4 +1476,40 @@ void gen_signal(int kind)
     fw_fpga_write(0x82, 0);
     fw_fpga_write(0x8B, 0);                          /* table mode */
     FW_GEN_TABLE_OK = 0;
+}
+
+/* ---- generator: a waveform from the PC (step 53) ---------------------------------------------------------------------
+ * The same table and registers as gen_signal, filled run by run over USB (`:DECode GEN CLEAR`, `GEN L <code> <count>`,
+ * `GEN PLAY <ns>`): any one-wire protocol, at any rate, and levels between low and high. */
+void gen_clear(void)
+{
+    fw_fpga_write(0x83, 1);                          /* table address 0 */
+}
+
+unsigned gen_run(unsigned at, unsigned code, unsigned n)
+{
+    gen_level(&at, code, n);                         /* (stops at the table's end) */
+    return at;
+}
+
+void gen_play(unsigned at, unsigned code, uint32_t ns)
+{
+    uint32_t r = 0, lo = 0, hi = 0;                  /* the DDS step 2^38 / ns (rounded), bit by bit: no 64-bit division */
+    for (int b = 38; b >= 0; b--) {
+        r = r << 1 | (b == 38);
+        hi = hi << 1 | lo >> 31;
+        lo <<= 1;
+        if (r >= ns) {
+            r -= ns;
+            lo |= 1;
+        }
+    }
+    if (2 * r >= ns && ++lo == 0)
+        hi++;
+    gen_level(&at, code, 8192);                      /* the rest of the table at the last level */
+    fw_fpga_write(0x80, (int)(lo & 0xFFFF));
+    fw_fpga_write(0x81, (int)(lo >> 16));
+    fw_fpga_write(0x82, (int)(hi & 0xFFFF));
+    fw_fpga_write(0x8B, 0);                          /* table mode */
+    FW_GEN_TABLE_OK = 0;                             /* (the firmware's own waveform again at its next programming) */
 }

@@ -64,6 +64,7 @@ CALLBACKS = {
     'sm_list_key': SM_CHANGE,                       # left / right: sm_def(id)->change
     'row_kind': SM_VALUE,                           # ... after a look at the row: sm_def(id)->value
     'feed_slice': SLICE_INNER,                      # `sc.inner = ...` in decode_ui.c
+    'rows_report': ['row_label', 'row_text', 'mm_row_label', 'mm_row_value'] + SM_LABEL_VALUE,   # `:DECode? R`: every list but Service
 }
 def subtree(name, seen=()):
     """A function's own frame plus the deepest chain of direct calls below it."""
@@ -86,9 +87,10 @@ for fn, cbs in sites.items():
             assert cb in size, cb
             edges[v].add(cb)
 for a, bs in CALLBACKS.items():
-    for b in bs:
-        assert b in size, b
-        edges.setdefault(a, set()).add(b)
+    for name in [n for n in size if n == a or n.startswith(a + '.')] or [a]:    # (also a copy gcc made: rows_report.constprop.0)
+        for b in bs:
+            assert b in size, b
+            edges.setdefault(name, set()).add(b)
 
 memo = {}
 

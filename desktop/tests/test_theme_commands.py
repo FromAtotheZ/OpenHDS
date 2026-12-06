@@ -106,7 +106,7 @@ class Words(unittest.TestCase):
         self.assertFalse(command.caution or command.final)
         self.assertIsNone(command.merge_key)
         self.assertEqual(command.needs, table.PATCH_OR_SAFE)
-        self.assertEqual(TABLE[":DECode"].query_args, ("M", "L", "T", "S"))
+        self.assertEqual(TABLE[":DECode"].query_args[:6], ("M", "L", "T", "S", "C", "R"))   # C, R: tests/test_caps.py
         self.assertEqual(gate.check(b":DECode? T"), (":DECode", table.QUERY, "T"))
         for text in ("t", "THEme", "T 1", "TT", " T", "T "):
             with self.assertRaises((NotAllowed, BadArgument, GateError), msg=text):

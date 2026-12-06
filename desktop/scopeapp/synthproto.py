@@ -1,5 +1,5 @@
-"""Made-up logic signals of the other protocols, for the simulator and the tests: UART, LIN, I2C, SPI,
-CAN, WS2812 and NEC infrared.
+"""Made-up logic signals of the other protocols, for the simulator and the tests: UART, Modbus RTU,
+LIN, I2C, SPI, CAN, WS2812 and NEC infrared.
 
 Every function returns levels, one per sample (numpy uint8, 1 = high), or a pair of them for the
 protocols with two wires; `codes()` turns levels into the scope's signed 8-bit codes. With their
@@ -35,8 +35,10 @@ def _stretch(bits, spb):
 # ---- UART and LIN (one wire, idle high) ----
 
 def uart_bits(data, data_bits=8, parity="N", stop_bits=1, lead_bits=12, tail_bits=12, gap_before=None, bad_parity=(),
-              bad_stop=(), break_bits=0, mab_bits=2):
-    """The line bit by bit: idle, an optional break (low) and mark, then every byte LSB first.
+              bad_stop=(), break_bits=0, mab_bits=2, msb_first=False):
+    """The line bit by bit: idle, an optional break (low) and mark, then every byte LSB first (or
+    MSB first). `data`: bytes, or whole numbers for 9 data bits. Parity N, E, O, M (always 1) or
+    S (always 0).
 
     gap_before   {byte index: idle bits in front of it}
     bad_parity   indexes of bytes sent with the wrong parity bit
@@ -48,8 +50,10 @@ def uart_bits(data, data_bits=8, parity="N", stop_bits=1, lead_bits=12, tail_bit
     for k, value in enumerate(data):
         bits += [1] * gap_before.get(k, 0)
         frame = [(value >> b) & 1 for b in range(data_bits)]
-        if parity in ("E", "O"):
-            bit = (sum(frame) + (parity == "O")) & 1
+        if msb_first:
+            frame.reverse()
+        if parity in ("E", "O", "M", "S"):
+            bit = {"E": sum(frame) & 1, "O": (sum(frame) + 1) & 1, "M": 1, "S": 0}[parity]
             frame.append(bit ^ (k in bad_parity))
         bits += [0] + frame + [0 if k in bad_stop else 1] + [1] * (stop_bits - 1)
     return bits + [1] * tail_bits
@@ -59,6 +63,39 @@ def uart(data, spb, inverted=False, **kw):
     """Levels of a UART line with `spb` samples per bit (see uart_bits for the rest)."""
     levels = _stretch(uart_bits(data, **kw), spb)
     return 1 - levels if inverted else levels
+
+
+def modbus_crc(data):
+    """CRC-16 of Modbus RTU: polynomial 0xA001 (reflected 0x8005), starting at 0xFFFF."""
+    crc = 0xFFFF
+    for value in data:
+        crc ^= value
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    return crc
+
+
+def modbus_frame(address, function, payload=b"", bad_crc=False):
+    """The bytes of a Modbus RTU frame: address, function code, payload, CRC low byte first.
+    bad_crc: one bit of the CRC turned over."""
+    body = bytes([address & 0xFF, function & 0xFF]) + bytes(payload)
+    crc = modbus_crc(body) ^ (0x0100 if bad_crc else 0)
+    return body + bytes([crc & 0xFF, crc >> 8])
+
+
+def modbus(frames, spb, fmt="8E1", gap_chars=4.0, gaps=None, inverted=False, lead_chars=4.0, tail_chars=4.0):
+    """Levels of Modbus RTU frames on one line, each byte a UART character of `fmt`, the bytes of a
+    frame back to back and `gap_chars` characters of silence between two frames (`gaps`: one
+    figure per gap instead), as much in front of the first and behind the last."""
+    data_bits, parity, stop_bits = int(fmt[0]), fmt[1], int(fmt[2])
+    char = 1 + data_bits + (parity != "N") + stop_bits
+    gap_before, at = {}, 0
+    for k, frame in enumerate(frames):
+        if k:
+            gap_before[at] = int(round((gaps[k - 1] if gaps else gap_chars) * char))
+        at += len(frame)
+    return uart(b"".join(frames), spb, inverted, data_bits=data_bits, parity=parity, stop_bits=stop_bits,
+                gap_before=gap_before, lead_bits=int(round(lead_chars * char)), tail_bits=int(round(tail_chars * char)))
 
 
 def lin_pid(ident):
@@ -120,23 +157,28 @@ def i2c(transfers=(((0xA0, False), (0x12, False), (0x34, True)),), spb=10, stop=
     return np.array(scl, dtype=np.uint8), np.array(sda, dtype=np.uint8)
 
 
-# ---- SPI mode 0 (clock, MOSI) ----
+# ---- SPI (clock, MOSI) ----
 
-def spi(frames=((0x9F, 0x00, 0x00), (0xEF, 0x40, 0x17)), half=5, lead=30, gap=200, tail=30):
+def spi(frames=((0x9F, 0x00, 0x00), (0xEF, 0x40, 0x17)), half=5, lead=30, gap=200, tail=30, mode=0, bits=8,
+        msb_first=True):
     """(clock, MOSI) levels: the frames with a pause of `gap` samples in the clock between them.
-    A byte may be given as (value, bits) to send only its first few bits (a partial byte)."""
-    clk, mosi = [0] * lead, [0] * lead
+    A word may be given as (value, count) to send only its first `count` bits (a partial word).
+    mode 0-3: the clock rests at CPOL (mode >> 1); with CPHA (mode & 1) 0 the data is taken on the
+    first edge of each clock, with 1 on the second; then the data changes one sample after the
+    first edge, as a sender's output does. `bits`: the word size."""
+    cpol, cpha = mode >> 1, mode & 1
+    clk, mosi = [cpol] * lead, [0] * lead
     for k, frame in enumerate(frames):
         if k:
-            clk += [0] * gap
+            clk += [cpol] * gap
             mosi += [0] * gap
         for item in frame:
-            value, count = item if isinstance(item, tuple) else (item, 8)
+            value, count = item if isinstance(item, tuple) else (item, bits)
             for j in range(count):
-                bit = (value >> (count - 1 - j)) & 1
-                clk += [0] * half + [1] * half
-                mosi += [bit] * (2 * half)
-    clk += [0] * tail
+                bit = (value >> (count - 1 - j)) & 1 if msb_first else (value >> j) & 1
+                clk += ([cpol] * half + [1 - cpol] * half) if not cpha else ([1 - cpol] * half + [cpol] * half)
+                mosi += [bit] * (2 * half) if not cpha else [mosi[-1]] + [bit] * (2 * half - 1)
+    clk += [cpol] * tail
     mosi += [0] * tail
     return np.array(clk, dtype=np.uint8), np.array(mosi, dtype=np.uint8)
 
@@ -186,6 +228,16 @@ def can_frame(ident, data=(), ext=False, rtr=False, ack=True, bad_crc=False, stu
     return stuffed + [1, 0 if ack else 1, 1] + [1] * 7        # CRC delimiter, ACK, ACK delimiter, EOF
 
 
+ERROR_FLAG = [0] * 6 + [1] * 8          # an active error flag (or an overload flag) and its delimiter
+
+
+def can_broken(frame, at, flag=ERROR_FLAG):
+    """A frame's bits up to bit `at` (counted from the start of frame, stuff bits included), then an
+    error flag and its delimiter: a node saw an error there. at=-7 puts the flag in the end of
+    frame, behind the ACK delimiter (a receiver that found the CRC wrong)."""
+    return list(frame[:at]) + list(flag)
+
+
 def can_bits(frames, lead=20, gap=3, tail=10):
     bits = [1] * lead
     for k, frame in enumerate(frames):
@@ -193,29 +245,40 @@ def can_bits(frames, lead=20, gap=3, tail=10):
     return bits + [1] * tail
 
 
-def can(frames=None, spb=8, inverted=False, **kw):
+def can(frames=None, spb=8, inverted=False, slow_rise=0.0, **kw):
     """Levels of a CAN bus with `spb` samples per bit. The default is gen_proto's two frames:
-    0x123 with 11 22 33, then extended 0x18DAF110 with 02 10 03."""
+    0x123 with 11 22 33, then extended 0x18DAF110 with 02 10 03. A frame may also be a list of bits
+    (can_broken, an overload flag). slow_rise: every change to recessive comes this share of a bit
+    late (a bus that is slow to let go)."""
     if frames is None:
         frames = (can_frame(0x123, [0x11, 0x22, 0x33]), can_frame(0x18DAF110, [0x02, 0x10, 0x03], ext=True))
     levels = _stretch(can_bits(frames, **kw), spb)
+    if slow_rise:
+        late = int(round(slow_rise * spb))
+        for r in np.flatnonzero(np.diff(levels.astype(np.int8)) > 0) + 1:
+            levels[r:r + late] = 0
     return 1 - levels if inverted else levels
 
 
 # ---- WS2812 (the data line) ----
 
-def ws2812(frames=((0x10, 0xFF, 0x00, 0x80, 0x01, 0x7F),), rate=50_000_000, reset_us=60.0):
+def ws2812(frames=((0x10, 0xFF, 0x00, 0x80, 0x01, 0x7F),), rate=50_000_000, reset_us=60.0, odd=None):
     """Levels of a WS2812 data line: every frame is the colour bytes in wire order (green, red,
-    blue per LED), with a reset gap in front of each and behind the last."""
+    blue per LED), with a reset gap in front of each and behind the last. odd: {(frame, byte, bit):
+    high time in µs} for pulses of another length."""
     def t(us):
         return int(us * rate / 1e6)
 
+    odd = odd or {}
     out = [0] * t(reset_us)
-    for frame in frames:
-        for byte in frame:
+    for f, frame in enumerate(frames):
+        for b, byte in enumerate(frame):
             for k in range(8):
                 one = (byte >> (7 - k)) & 1
-                out += [1] * t(0.8 if one else 0.4) + [0] * t(0.45 if one else 0.85)
+                if (f, b, k) in odd:
+                    out += [1] * round(odd[f, b, k] * rate / 1e6) + [0] * round((1.25 - odd[f, b, k]) * rate / 1e6)
+                else:
+                    out += [1] * t(0.8 if one else 0.4) + [0] * t(0.45 if one else 0.85)
         out += [0] * t(reset_us)
     return np.array(out, dtype=np.uint8)
 

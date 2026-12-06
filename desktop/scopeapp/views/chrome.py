@@ -74,6 +74,8 @@ class NavRail(QtWidgets.QFrame):
         self.instruments = {}                   # the pages of the scope's two other instruments
         for name, text in (("meter", "Multimeter"), ("generator", "Generator")):
             layout.addWidget(self._nav(name, text, None, self.instruments))
+        self.analysis = {}                      # measurements made with the scope's instruments: the Bode plot
+        layout.addWidget(self._nav("bode", "Bode plot", None, self.analysis))
         self.display = {}                       # the scope's own screen: its colour themes
         layout.addWidget(self._nav("themes", "Themes", None, self.display))
         layout.addStretch(1)
@@ -93,7 +95,8 @@ class NavRail(QtWidgets.QFrame):
         return btn
 
     def set_page(self, name):
-        for key, btn in list(self.buttons.items()) + list(self.instruments.items()) + list(self.display.items()):
+        for key, btn in (list(self.buttons.items()) + list(self.instruments.items()) + list(self.analysis.items())
+                         + list(self.display.items())):
             btn.setChecked(key == name)
 
 

@@ -184,6 +184,7 @@ struct mm_block {
     char     l_unit[5];                           /* the row's unit (mm_out_unit when its readings came: a change of it ends the row first) */
     uint8_t  left;                                /* the multimeter was left since the last meter_tick (meter_away) */
     uint8_t  alarm;                               /* the limit alarm: 0, 1 = the last reading above the high limit, 2 = below the low */
+    uint8_t  hv;                                  /* the high-voltage warning: 1 = on (mm_hv_take; shown while sen.hv: MM_HV) */
     uint8_t  buzz;                                /* the second (FW_MS / 1000, low byte) of the alarm's last beep */
     uint8_t  kb;                                  /* the arrow the last sample saw down (meter_keys_poll), 0x80: not yet taken */
     uint8_t  tap;                                 /* an arrow that came and went between two looks of meter_tick: taken next */
@@ -678,16 +679,18 @@ static void mm_trend_clear(void)                  /* the trend starts again (not
 static void mm_clear(void)                        /* MIN / AVG / MAX / n, the charge and the trend start again */
 {
     MM.n = MM.n_sum = 0;
+    MM.hv = 0;
     MM.min = MM.max = MM.sum = MM.charge = 0;
     MM.flags &= (uint8_t)~(MM_F_LASTOK | MM_F_OL);
     mm_trend_clear();
 }
 
-/* The METER list's rows: with no sensor and the alarm off the first MR_ROWS in this order; a sensor's own rows come
- * after Sensor, the limits' after Limit alarm (mm_row_id) */
-enum { MR_RESET, MR_SENSOR, MR_ALARM, MR_LOG, MR_IV, MR_SPAN, MR_SCREEN, MR_K_RANGE, MR_K_AUTO, MR_K_REL, MR_K_HOLD, MR_K_LOG, MR_ROWS,
+/* The METER list's rows: with no sensor, the alarm off and the voltage warning off the first MR_ROWS in this order; a
+ * sensor's own rows come after Sensor, the limits' after Limit alarm, the warning's thresholds after it (mm_row_id) */
+enum { MR_RESET, MR_SENSOR, MR_ALARM, MR_HV, MR_LOG, MR_IV, MR_SPAN, MR_SCREEN, MR_K_RANGE, MR_K_AUTO, MR_K_REL, MR_K_HOLD, MR_K_LOG, MR_ROWS,
        MR_TC_TYPE = MR_ROWS, MR_TC_CJ, MR_TC_UNIT, MR_CL_FACTOR, MR_SC_M, MR_SC_B, MR_SC_UNIT, MR_HI, MR_SET_HI, MR_LO, MR_SET_LO,
-       MR_RTD_TYPE, MR_DB_REF, MR_LOOP_0, MR_LOOP_100, MR_LOOP_LO, MR_LOOP_HI, MR_IDS };
+       MR_RTD_TYPE, MR_DB_REF, MR_LOOP_0, MR_LOOP_100, MR_LOOP_LO, MR_LOOP_HI, MR_HV_DC, MR_HV_AC, MR_IDS };
+#define MM_HV (MM.hv && sen.hv)                   /* the high-voltage warning is shown */
 static const menu_def_t *mm_menu(void);
 static unsigned mm_rows(int alarm);
 static char *mm_unit_text(char *p, int pfx, unsigned base);
@@ -715,7 +718,7 @@ static void mm_ready(void)
     }
     if (!mt_ok())                                 /* (first use, or back from being a drive: the trend starts again) */
         mm_trend_clear();
-    if ((MM.menu.flags & ~MENU_OPEN) || MM.menu.sel >= MR_ROWS + mm_rows(0) + mm_rows(1) || MM.menu.top > MM.menu.sel ||   /* (not mm_menu: */
+    if ((MM.menu.flags & ~MENU_OPEN) || MM.menu.sel >= MR_ROWS + mm_rows(0) + mm_rows(1) + mm_rows(2) || MM.menu.top > MM.menu.sel ||   /* (not mm_menu: */
         MM.menu.sel - MM.menu.top >= MENU_VISIBLE_ROWS) {     /* its def is the MULTIMETER list's in scope mode) */
         MM.menu.flags = 0;
         MM.menu.sel = MM.menu.top = 0;
@@ -916,6 +919,31 @@ static void mm_log_clock(uint32_t now)
 
 /* ---- one sample per frame of the chip ------------------------------------------------------------ */
 
+/* The high-voltage warning (on by default, DC 60 V and AC 30 V: METER.TXT hv, hvdc, hvac): on while the chip's reading in
+ * DC V or AC V is at or above the threshold, off again below 95 % of it (no flicker at the edge); an overload in V or mV
+ * turns it on (the voltage is not known then). From the chip's own reading, before any sensor: the voltage at the jacks.
+ * HOLD takes no readings, so the warning stays as the last one left it; a frame with no reading changes nothing
+ * (2026-12-06, from the OpenOSC comparison: analysis/openosc_2026-12-06). */
+static void mm_hv_take(unsigned f, int kind, const struct mm_rd *raw)
+{
+    int64_t v, t;
+    if (!sen.hv || (f != 1 && f != 2)) {
+        MM.hv = 0;
+        return;
+    }
+    if (kind == MM_OL) {
+        MM.hv = 1;
+        return;
+    }
+    if (kind != MM_OK)
+        return;
+    v = raw->v < 0 ? -raw->v : raw->v;            /* nV */
+    t = (int64_t)(f == 2 ? sen.hvdc : sen.hvac) * 1000000000;
+    if (MM.hv)
+        t = t / 20 * 19;
+    MM.hv = (uint8_t)(v >= t);
+}
+
 static void mm_sample(uint32_t now)
 {
     struct mm_rd raw, r;
@@ -937,6 +965,7 @@ static void mm_sample(uint32_t now)
         return;
     }
     kind = mm_parse(FW_DMM_VALUE, FW_DMM_UNIT, &raw);
+    mm_hv_take(f, kind, &raw);                    /* (the voltage at the jacks: before any sensor) */
     if (mm_sensor(&raw, kind, f, &r) == SQ_OL)    /* (with a sensor: its quantity from here on) */
         kind = MM_OL;
     if (kind != MM_OK) {
@@ -1035,14 +1064,16 @@ static const uint8_t MM_SROWS[SEN_KINDS][6] = {    /* each sensor's rows: their 
     {0}, {3, MR_TC_TYPE, MR_TC_CJ, MR_TC_UNIT}, {1, MR_CL_FACTOR}, {3, MR_SC_M, MR_SC_B, MR_SC_UNIT}, {2, MR_RTD_TYPE, MR_TC_UNIT},
     {1, MR_DB_REF}, {5, MR_LOOP_LO, MR_LOOP_HI, MR_SC_UNIT, MR_LOOP_0, MR_LOOP_100}};
 
-static unsigned mm_rows(int alarm)
+static unsigned mm_rows(int which)                 /* 0 the sensor's, 1 the alarm's, 2 the voltage warning's */
 {
-    return alarm ? sen.alarm == AL_OUTSIDE ? 4u : sen.alarm ? 2u : 0u : MM_SROWS[sen.kind < SEN_KINDS ? sen.kind : 0][0];
+    if (which == 2)
+        return sen.hv ? 2u : 0u;
+    return which ? sen.alarm == AL_OUTSIDE ? 4u : sen.alarm ? 2u : 0u : MM_SROWS[sen.kind < SEN_KINDS ? sen.kind : 0][0];
 }
 
 static unsigned mm_row_id(unsigned row)
 {
-    unsigned s = mm_rows(0), a = mm_rows(1);
+    unsigned s = mm_rows(0), a = mm_rows(1), h = mm_rows(2);
     if (row <= MR_SENSOR)
         return row;
     if ((row -= 2u) < s)
@@ -1051,15 +1082,20 @@ static unsigned mm_row_id(unsigned row)
         return MR_ALARM;
     if (--row < a)
         return row + (sen.alarm == AL_BELOW ? MR_LO : MR_HI);
-    return row - a + MR_LOG;
+    if ((row -= a) == 0)
+        return MR_HV;
+    if (--row < h)
+        return MR_HV_DC + row;
+    return row - h + MR_LOG;
 }
 
 static const char *mm_row_label(unsigned row)
 {
-    static const char *const n[MR_IDS] = {"Reset statistics", "Sensor", "Limit alarm", "Log to file", "Log interval", "Trend span", "Meter screen",
-                                          "Range", "Auto range", "Relative", "Hold", "Log on / off", "  Type", "  Cold junction", "  Unit", "  Factor",
-                                          "  m", "  b", "  Unit", "  High", "  High = reading", "  Low", "  Low = reading", "  Type", "  Reference",
-                                          "  Low current", "  High current", "  Range low", "  Range high"};
+    static const char *const n[MR_IDS] = {"Reset statistics", "Sensor", "Limit alarm", "Voltage warning", "Log to file", "Log interval",
+                                          "Trend span", "Meter screen", "Range", "Auto range", "Relative", "Hold", "Log on / off", "  Type",
+                                          "  Cold junction", "  Unit", "  Factor", "  m", "  b", "  Unit", "  High", "  High = reading", "  Low",
+                                          "  Low = reading", "  Type", "  Reference", "  Low current", "  High current", "  Range low",
+                                          "  Range high", "  DC above", "  AC above"};
     unsigned id = mm_row_id(row);
     return id < MR_IDS ? n[id] : "";
 }
@@ -1076,10 +1112,11 @@ static char *mm_limit_text(char *p, int hi)
  * on all of these (Factor and Cold junction keep their steps on left / right) */
 static int mm_row_key(unsigned id)
 {
-    static const uint8_t ids[11] = {MR_SC_M, MR_SC_B, MR_SC_UNIT, MR_HI, MR_LO, MR_LOOP_0, MR_LOOP_100, MR_CL_FACTOR, MR_TC_CJ, MR_LOOP_LO,
-                                    MR_LOOP_HI};
-    static const uint8_t keys[11] = {SK_M, SK_B, SK_SUNIT, SK_HI, SK_LO, SK_MA0, SK_MA100, SK_MVA, SK_CJ, SK_LOOP_LO, SK_LOOP_HI};
-    for (unsigned i = 0; i < 11; i++)
+    static const uint8_t ids[13] = {MR_SC_M, MR_SC_B, MR_SC_UNIT, MR_HI, MR_LO, MR_LOOP_0, MR_LOOP_100, MR_CL_FACTOR, MR_TC_CJ, MR_LOOP_LO,
+                                    MR_LOOP_HI, MR_HV_DC, MR_HV_AC};
+    static const uint8_t keys[13] = {SK_M, SK_B, SK_SUNIT, SK_HI, SK_LO, SK_MA0, SK_MA100, SK_MVA, SK_CJ, SK_LOOP_LO, SK_LOOP_HI, SK_HVDC,
+                                     SK_HVAC};
+    for (unsigned i = 0; i < 13; i++)
         if (ids[i] == id)
             return keys[i];
     return -1;
@@ -1146,6 +1183,12 @@ static int mm_row_value(unsigned row, char *out)
         break;
     case MR_LOG:
         return dmm_log_on() ? MV_ON : MV_OFF;
+    case MR_HV:
+        return sen.hv ? MV_ON : MV_OFF;
+    case MR_HV_DC:                                /* "60 V >": right opens the pad */
+    case MR_HV_AC:
+        mm_cpy(mm_put_uint(out, id == MR_HV_DC ? sen.hvdc : sen.hvac), " V");
+        return mm_more(out);
     case MR_IV:
         s = iv[mm_iv()];
         break;
@@ -1263,6 +1306,9 @@ static void mm_row_change(unsigned row, int dir)
     case MR_ALARM:
         s.alarm = (uint8_t)((s.alarm + (dir > 0 ? 1u : AL_MODES - 1u)) % AL_MODES);
         break;
+    case MR_HV:
+        s.hv ^= 1u;
+        break;
     case MR_RTD_TYPE:
         s.rtd ^= 1u;
         break;
@@ -1281,15 +1327,20 @@ static void mm_row_change(unsigned row, int dir)
 /* The METER list with the rows of the sensor (0 to 3) and the alarm (0, 2, 4): one table per count, in flash (keypad.c has
  * the RAM2 that a copy made anew at every use took). MM_MENU: the list with neither. */
 #define MM_DEF(n) {"METER", MR_ROWS + (n), mm_row_label, mm_row_value, mm_row_change}
-static const menu_def_t MM_DEFS[10] = {MM_DEF(0), MM_DEF(1), MM_DEF(2), MM_DEF(3), MM_DEF(4), MM_DEF(5), MM_DEF(6), MM_DEF(7), MM_DEF(8),
-                                         MM_DEF(9)};
+static const menu_def_t MM_DEFS[12] = {MM_DEF(0), MM_DEF(1), MM_DEF(2), MM_DEF(3), MM_DEF(4), MM_DEF(5), MM_DEF(6), MM_DEF(7), MM_DEF(8),
+                                         MM_DEF(9), MM_DEF(10), MM_DEF(11)};
 #define MM_MENU (MM_DEFS[0])
 
 static const menu_def_t *mm_menu(void)            /* the list as the sensor and the alarm make it */
 {
     sen_ready();
-    unsigned n = mm_rows(0) + mm_rows(1);         /* (the sensor's 0 .. 5, the alarm's 0, 2, 4) */
-    return &MM_DEFS[n < 10u ? n : 0u];
+    unsigned n = mm_rows(0) + mm_rows(1) + mm_rows(2);   /* (the sensor's 0 .. 5, the alarm's 0, 2, 4, the warning's 0, 2) */
+    return &MM_DEFS[n < 12u ? n : 0u];
+}
+
+const menu_def_t *meter_menu(void)                /* (for `:DECode? R METER`, decode_ui.c) */
+{
+    return mm_menu();
 }
 
 /* ---- keys ------------------------------------------------------------------------------------------ */
@@ -1561,7 +1612,8 @@ int meter_scope_show(void)                        /* "Show on screen" (the Measu
 
 static unsigned ms_meter_row(unsigned row)        /* a row below the meter's own: the METER list's row */
 {
-    unsigned q = row - MS_ROWS, n = 2u + mm_rows(0) + mm_rows(1);    /* Sensor, its rows, Limit alarm, its rows */
+    unsigned q = row - MS_ROWS, n = 3u + mm_rows(0) + mm_rows(1) + mm_rows(2);   /* Sensor, its rows, Limit alarm, its rows, Voltage
+                                                                                     * warning, its rows */
     return q < n ? q + 1u : 0u;                   /* ... then Reset statistics (the METER list's row 0) */
 }
 
@@ -1697,15 +1749,15 @@ static void ms_change(unsigned row, int dir)
     }
 }
 
-#define MS_DEF(n) {"MULTIMETER", MS_ROWS + 3 + (n), ms_label, ms_value, ms_change}
-static const menu_def_t MS_DEFS[10] = {MS_DEF(0), MS_DEF(1), MS_DEF(2), MS_DEF(3), MS_DEF(4), MS_DEF(5), MS_DEF(6), MS_DEF(7), MS_DEF(8),
-                                         MS_DEF(9)};
+#define MS_DEF(n) {"MULTIMETER", MS_ROWS + 4 + (n), ms_label, ms_value, ms_change}
+static const menu_def_t MS_DEFS[12] = {MS_DEF(0), MS_DEF(1), MS_DEF(2), MS_DEF(3), MS_DEF(4), MS_DEF(5), MS_DEF(6), MS_DEF(7), MS_DEF(8),
+                                         MS_DEF(9), MS_DEF(10), MS_DEF(11)};
 
 const menu_def_t *meter_scope_menu(void)          /* the list as the sensor and the alarm make it */
 {
     sen_ready();
-    unsigned n = mm_rows(0) + mm_rows(1);
-    return &MS_DEFS[n < 10u ? n : 0u];
+    unsigned n = mm_rows(0) + mm_rows(1) + mm_rows(2);
+    return &MS_DEFS[n < 12u ? n : 0u];
 }
 
 int meter_scope_edit(unsigned row)                /* Save on a row of the MULTIMETER list: 1 = the pad opened for it */
@@ -1856,12 +1908,11 @@ int meter_reply(unsigned k, char *out)
     return 1;
 }
 
-static char *mm_trip(char *p)                     /* " trip=0|1|2": the alarm (none, above, below) while the meter is on */
-{
+static char *mm_trip(char *p)                     /* " trip=0|1|2 hvwarn=0|1": the alarm (none, above, below) and the high-voltage */
+{                                                 /* warning while the meter is on */
     p = mm_cpy(p, " trip=");
     *p++ = (char)('0' + (meter_on() && MM.alarm <= 2 ? MM.alarm : 0));
-    *p = 0;
-    return p;
+    return mm_cpy(p, meter_on() && MM_HV ? " hvwarn=1" : " hvwarn=0");
 }
 
 /* For `:DECode? S` (decode_ui.c): " fits=<0|1> val=<the sensor's value as the screen shows it | OL | -> vunit=<C F K
@@ -2084,6 +2135,14 @@ static __attribute__((noinline)) void mm_header(uint8_t *fb, unsigned f, const c
         menu_fill(fb, x, 3, w + 8, 16, MM_C_WARN);
         mm_text(fb, x + 4, 4, "HOLD", 1, MM_C_BG);
     }
+    if (MM_HV) {                                  /* the high-voltage warning, filled as the alarm */
+        w = (int)text_w("HIGH V", 0) + 8;
+        if (x - w - 4 >= xl) {
+            x -= w + 4;
+            menu_fill(fb, x, 3, w, 16, MM_C_ALERT);
+            mm_dtext(fb, x + 4, 4, "HIGH V", 0, MM_C_BG);
+        }
+    }
     if (mm_loop_fault()) {                         /* a current loop's fault (NAMUR NE43), filled as the alarm */
         const char *s = mm_loop_fault() == 1 ? "LOOP LOW" : "LOOP HIGH";
         w = (int)text_w(s, 0) + 8;
@@ -2221,7 +2280,7 @@ static void mm_bar(uint8_t *fb, unsigned num, int64_t fs, const char *range, int
             a >>= 1;
         a = a >= s ? MM_BAR_W : mm_udiv(a * MM_BAR_W + s / 2, (uint32_t)s);
         w = (unsigned)a;
-        menu_fill(fb, MM_BAR_X, MM_BAR_Y, (int)w, MM_BAR_H, MM.alarm ? MM_C_ALERT : MM_C_GOOD);
+        menu_fill(fb, MM_BAR_X, MM_BAR_Y, (int)w, MM_BAR_H, MM.alarm || MM_HV ? MM_C_ALERT : MM_C_GOOD);
     }
     if (!num)
         return;
@@ -2465,7 +2524,7 @@ static __attribute__((noinline)) int mm_top(uint8_t *fb, unsigned f, const char 
         mm_cpy(t, "OL");
     else
         mm_blank_zeros(t, MM.val);
-    x0 = mm_reading(fb, t, kind == MM_OL ? MM_C_WARN : MM.alarm ? MM_C_ALERT : MM_C_TEXT);
+    x0 = mm_reading(fb, t, MM_HV || (kind != MM_OL && MM.alarm) ? MM_C_ALERT : kind == MM_OL ? MM_C_WARN : MM_C_TEXT);
     mm_side(fb, f, kind, &r);
     noted = mm_sensor_lines(fb, sq, x0);
     mm_stats(fb);
@@ -2558,7 +2617,9 @@ static uint32_t mm_sig(const uint8_t *fb, uint32_t now)
     h = mm_mix(h, FW_SET_THEME | (uint32_t)FW_SET_STYLE << 8 | (uint32_t)(FW_CONFIRM & 1) << 16 | log << 24);
     h = mm_mix(h, (uint32_t)ui_dmm_list());                         /* a System list of ours over the screen: the frame after it is painted */
     h = mm_mix(h, kp_where() == KP_METER ? kp_sig() : 0u);          /* the pad (keypad.c) */
-    h = mm_mix(h, sen_gen | (uint32_t)sen.kind << 8 | (uint32_t)MM.alarm << 16);   /* the sensor's settings (its tag and lines), the alarm */
+    h = mm_mix(h, sen_gen | (uint32_t)sen.kind << 8 | (uint32_t)MM.alarm << 16 | (uint32_t)MM_HV << 24);   /* the sensor's settings (its tag
+                                                                                                 * and lines), the alarm, the warning */
+    h = mm_mix(h, (uint32_t)sen.hv | (uint32_t)sen.hvdc << 8 | (uint32_t)sen.hvac << 20);            /* ... its settings (the list) */
     h = mm_mix_bytes(h, (const uint8_t *)&sen.alarm, 1 + 2 * (SEN_NUM_MAX + 1));   /* ... its mode and limits (the list, the badge) */
     if (FW_DMM_REL == 1)
         h = mm_mix_bytes(h, (const uint8_t *)FW_DMM_REL_TEXT, 12);
@@ -2622,7 +2683,7 @@ int meter_scope_draw(uint8_t *fb, int y, int narrow)
     x = mm_text(fb, 8, y, mm_fname(f), 0, MM_C_ACCENT) + 8;
     kind = mm_parse(MM.val, MM.unit, &raw);
     sq = mm_sensor(&raw, kind, f, &r);
-    col = MM.alarm ? MM_C_ALERT : MM_C_TEXT;
+    col = MM.alarm || MM_HV ? MM_C_ALERT : MM_C_TEXT;
     if (sq == SQ_OL || kind == MM_OL) {
         x = mm_text(fb, x, y, "OL", 0, col);
     } else if (kind == MM_OK) {

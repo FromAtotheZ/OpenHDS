@@ -665,6 +665,7 @@ node) jumps to address 0 and powers the scope off; never send '#'.
   square 1 kHz 2 Vpp with the output OFF (it was 1 kHz, 0 Vpp before; waveform type unknown).
 
 ## OpenOSC (github.com/bve/OpenOSC) as an idea source (looked at 2026-11-30, v0.22.12, GPL-3.0)
+**Newer, full comparison (2026-12-06, v0.23.18): analysis/openosc_2026-12-06/README.md** (area by area, their screens, a ranked list of what to take).
 Clean-slate replacement firmware for the ZT703S / ZT706S (STM32H7B0, Cortex-M7, ~1.4 MB RAM, MCU ADCs
 with DMA, LVGL UI, own Recovery bootloader). Not portable as code or architecture: the HDS2202S has a
 GD32F303 (64 KB RAM) and a closed FPGA that does acquisition, triggering and trace drawing. Ideas that

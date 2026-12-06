@@ -2,6 +2,7 @@
 
 What changes on the scope once OpenHDS is installed, and where to find things. The decoder has its own guide:
 [DECODING.md](DECODING.md).
+Every USB command OpenHDS adds, with its reply, is in [SCPI.md](SCPI.md).
 
 ## The list menus
 
@@ -222,6 +223,7 @@ screen** section switches Show on screen (below) on and off. A Scale unit with o
 | `:DECode SENsor ALARM ABOVE` (OFF, BELOW, OUTSIDE) | The limit alarm |
 | `:DECode SENsor HI 130`, `LO -40.5` | The high and the low limit |
 | `:DECode SENsor SCOPE ON` (OFF) | The meter's reading on the scope screen (Show on screen) |
+| `:DECode SENsor HV ON` (OFF), `HVDC 60`, `HVAC 30` | The [high-voltage warning](#the-high-voltage-warning) and its thresholds in V (10 to 1000) |
 | `:DECode? S` | `# sensor kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off fits=1 val=125.3 vunit=C trip=0 file=ok`, then `# end` |
 
 In the answer, `fits` = 1 when the meter is in the function the sensor needs, `val` is what the screen shows
@@ -242,6 +244,7 @@ The numbers of the sensors and the alarm, and Scale's unit, are typed on a keypa
 | Low current, High current (4-20 mA) | Right, or Save | 0 to 50 mA, up to 3 decimals |
 | Factor (clamp) | Right, or Save (left steps through the common factors) | 0.1 to 10000 mV/A, up to 3 decimals |
 | Cold junction (thermocouple) | Save (left / right keep their steps) | 0 to 50 °C, whole degrees |
+| DC above, AC above (Voltage warning) | Right, or Save | 10 to 1000 V, whole volts |
 | Unit (Scale) | Right, or Save | Up to 4 characters: a-z, A-Z, 0-9, % / . - + |
 
 The numbers come as a keypad in place of the list: digits, the point, **+/-** for the sign, **Del** (the last
@@ -281,6 +284,33 @@ it needs a reading. Where a limit lies inside what the trend shows, it is a dash
 
 Changing the alarm or a limit does not start the statistics, the trend or the log again (changing the sensor
 does). The settings are kept in `METER.TXT` with the sensor's.
+
+## The high-voltage warning
+
+The meter warns you when the voltage on its jacks is high enough to be dangerous to touch: in DC V or AC V, a
+reading at or above **60 V DC** or **30 V AC** turns the large reading and the bar red and puts a red **HIGH V**
+badge in the header. With the reading on the scope screen, the line's reading turns red too. It is on unless you
+switch it off, and it makes no sound (the limit alarm can beep if you want that).
+
+![The meter at 123.40 V DC: the reading and the bar red, HIGH V in the header](img/scope_meter_hv.png)
+
+- It goes off again when the reading falls below 95 % of the threshold, so it does not flicker at the edge.
+- An overload (OL) in V or mV also warns: the meter cannot tell how high the voltage is then.
+- It looks at the meter's own reading, before any sensor: with a clamp or Scale on, it is still the voltage at the
+  jacks that counts.
+- During HOLD the meter takes no readings, so the warning stays as the last reading left it. With REL on, the meter
+  shows the difference from the reference, and the warning only sees that difference.
+- It is not in A, Ohm and the other functions.
+
+Its rows in the METER list, after Limit alarm (also in the MULTIMETER list in scope mode):
+
+| Row | What it does |
+|---|---|
+| Voltage warning | On (the default) or off |
+| DC above, AC above | The thresholds, 10 to 1000 V in whole volts. Right opens the [keypad](#typing-a-value-on-the-scope) |
+
+The settings are kept in `METER.TXT` (`hv=on`, `hvdc=60`, `hvac=30`); over USB: `:DECode SENsor HV ON` (OFF),
+`:DECode SENsor HVDC 60`, `:DECode SENsor HVAC 30`. `:DECode? S` reports them, and `hvwarn=1` while the warning is on.
 
 ## The multimeter on the scope screen
 

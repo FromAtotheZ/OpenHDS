@@ -1,5 +1,5 @@
-"""The simulated scope with one of the other protocols on its inputs: `--sim uart`, `--sim lin`,
-`--sim i2c`, `--sim spi`, `--sim can`, `--sim ws2812`, `--sim nec`.
+"""The simulated scope with one of the other protocols on its inputs: `--sim uart`, `--sim modbus`,
+`--sim lin`, `--sim i2c`, `--sim spi`, `--sim can`, `--sim ws2812`, `--sim nec`.
 
 Every record is computed here from scopeapp.synthproto when it is asked for - logic signals of
 3.3 V, 8000 samples, CH1 in the upper half of the screen and CH2 in the lower - and nothing in
@@ -9,6 +9,8 @@ the records were made for, with both channels at 1 V/div.
 
     protocol   sample rate   time base    CH1 / CH2            the records
     uart       1 MSa/s       500 µs/div   A / B of an RS-485 pair   two messages; a framing error
+    modbus     100 kSa/s     5 ms/div     A / B of an RS-485 pair   a request, its reply and a broadcast at
+                                                                    19200 bit/s 8E1; an exception and a wrong CRC
     lin        1 MSa/s       500 µs/div   the bus / -          a frame; a wrong checksum
     i2c        1 MSa/s       500 µs/div   SCL / SDA            a write and a read; nobody at the address
     spi        1 MSa/s       500 µs/div   clock / MOSI         two frames; a partial byte
@@ -29,11 +31,12 @@ from .decoding import DecoderSettings
 SAMPLES = 8000
 A_ZERO, B_ZERO = 10, -100          # the zero lines of CH1 and CH2, counts
 HIGH = 82                          # 3.3 V at 1 V/div, counts above the zero line
-RATES = {"uart": 1_000_000, "lin": 1_000_000, "i2c": 1_000_000, "spi": 1_000_000, "can": 1_000_000,
+RATES = {"uart": 1_000_000, "modbus": 100_000, "lin": 1_000_000, "i2c": 1_000_000, "spi": 1_000_000, "can": 1_000_000,
          "ws2812": 25_000_000, "nec": 50_000}
-TIMEBASE = {1_000_000: 17, 25_000_000: 13, 50_000: 21}     # index of 500 µs, 20 µs and 10 ms per division
+TIMEBASE = {1_000_000: 17, 25_000_000: 13, 100_000: 20, 50_000: 21}    # index of 500 µs, 20 µs, 5 ms and 10 ms per division
 PROTOCOLS = tuple(RATES)
-UART_BAUD, LIN_BAUD, CAN_BIT_RATE = 115_200, 19_200, 125_000
+PAIRS = ("uart", "modbus")         # on an RS-485 pair: CH2 is the B wire, the mirror image of A
+UART_BAUD, MODBUS_BAUD, LIN_BAUD, CAN_BIT_RATE = 115_200, 19_200, 19_200, 125_000
 
 
 def _fit(levels, rest):
@@ -59,6 +62,14 @@ def _levels(protocol):
         good = sp.uart(b"ID 17 ok\r\n" + b"TEMP 21.5\r\n", spb, gap_before={10: 80})
         bad = sp.uart(b"STATUS ?\r\n", spb, bad_stop=(4,), gap_before={5: 4})
         return [("sim uart two messages", good, 1 - good, 1), ("sim uart framing error", bad, 1 - bad, 1)]
+    if protocol == "modbus":
+        spb = RATES[protocol] / MODBUS_BAUD
+        read = sp.modbus_frame(0x11, 0x03, bytes.fromhex("006B0003"))         # 3 holding registers from 107
+        good = sp.modbus([read, sp.modbus_frame(0x11, 0x03, bytes.fromhex("06022B00000064")),
+                          sp.modbus_frame(0x00, 0x06, bytes.fromhex("00010003"))], spb, gaps=[8, 20])
+        bad = sp.modbus([sp.modbus_frame(0x11, 0x06, bytes.fromhex("01000005")), sp.modbus_frame(0x11, 0x86, bytes([0x02])),
+                         sp.modbus_frame(0x11, 0x03, bytes.fromhex("006B0003"), bad_crc=True)], spb, gaps=[8, 20])
+        return [("sim modbus read and broadcast", good, 1 - good, 1), ("sim modbus exception and bad crc", bad, 1 - bad, 1)]
     if protocol == "lin":
         spb = RATES[protocol] / LIN_BAUD
         return [("sim lin frame", sp.lin(0x12, [0x01, 0x02, 0x03, 0x04], spb), None, 1),
@@ -92,7 +103,7 @@ def records(protocol):
     """The made-up records of a protocol: (name, CH1 codes, CH2 codes or None, sample rate)."""
     out = []
     for k, (name, one, two, rest) in enumerate(_levels(protocol)):
-        rest2 = (1 - rest) if protocol == "uart" else rest if protocol == "i2c" else 0
+        rest2 = (1 - rest) if protocol in PAIRS else rest if protocol == "i2c" else 0
         out.append((name, _wire(one, A_ZERO, 2 * k + 1, rest),
                     None if two is None else _wire(two, B_ZERO, 2 * k + 2, rest2), RATES[protocol]))
     return out

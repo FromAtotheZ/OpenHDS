@@ -6,8 +6,9 @@ lighting-control signals. It shows the scope's picture on the PC, pulls whole re
 scope's memory one after another, reads the bytes in them, and checks timing and voltages against
 the limits of the DMX and RDM standards. It can also show the scope's own screen, press the scope's
 keys, and install a firmware package on it. The scope's two other instruments have a page each: the
-multimeter (the reading large, minimum / average / maximum, a trend, a log file) and the signal
-generator (waveform, frequency, levels, output).
+multimeter (the reading large, minimum / average / maximum, holds, a trend, a log file) and the signal
+generator (waveform, frequency, levels, output); a Bode page measures a circuit's gain and phase
+with the generator and both channels.
 
 Everything in it can be tried without a scope: the app comes with a simulated one.
 
@@ -32,13 +33,15 @@ From the `desktop` folder:
     .venv\Scripts\python -m scopeapp              the scope on USB
 
 Other choices: `--sim offline` (no scope there), `--sim stock` (original firmware), `--sim safe`
-(patched firmware in its safe mode), `--sim uart`, `--sim lin`, `--sim i2c`, `--sim spi`,
-`--sim can`, `--sim ws2812`, `--sim nec` (a made-up signal of that protocol on the inputs, and the
-decoder set to it), `--sim-model NAME` with any of these (the simulated scope is that model of the
+(patched firmware in its safe mode), `--sim uart`, `--sim modbus`, `--sim lin`, `--sim i2c`,
+`--sim spi`, `--sim can`, `--sim ws2812`, `--sim nec` (a made-up signal of that protocol on the
+inputs, and the decoder set to it), `--sim bode` (a twin-T notch at 1 kHz between the generator and CH2, for the
+Bode page), `--sim-model NAME` with any of these (the simulated scope is that model of the
 family, by its internal name, e.g. `--sim --sim-model HDS2102S_LS`; default `HDS2202S_LS`),
 `--session FILE` (open a saved session at the start),
 `--compact` (start in the small window), `--keep N` (how many recordings the history holds; 2000
-if not given).
+if not given), `--bridge [PORT]` (start with the local SCPI bridge on, at 127.0.0.1 port PORT, 5025
+if not given: see "SCPI bridge" below).
 
 The simulated scope behaves like a scope probing a DMX / RDM line: wire A on channel 1, wire B on
 channel 2. It plays made-up DMX / RDM traffic: a healthy exchange, and records that each contain
@@ -112,6 +115,9 @@ The first page (called Bench before December 2026).
   and whether the decoder flagged it - with a map of all 512, and says which slots were inside the
   window: the whole frame, or slots 1 to n with the rest past the end. Bytes ahead of the first
   break belong to a frame that began earlier; they are counted, and no slot number is claimed.
+  When the next DMX frame's break is in the recording too, it gives the refresh rate ("Refresh
+  rate 44.1 Hz: 22.7 ms from this frame's break to the next frame's"), and a frame of more than
+  the 512 slots DMX512 allows is said (and is an error).
 - **RDM transactions.** The RDM tab pairs every request with its reply, in a recording and over the
   session: controller, responder, parameter by name, transaction number, the response (with the
   reason of a NACK) and its delay. It says so when there was no reply in a full response window,
@@ -136,39 +142,131 @@ The first page (called Bench before December 2026).
   (a controller and a fixture) are each read with their own levels.
 - **Other protocols.** *Mode* in the Decoder section chooses what a recording is read as. Besides
   DMX / RDM there are the seven other protocols the scope's own decoder has, read by the same rules
-  (see [DECODING.md](../docs/DECODING.md)):
+  (see [DECODING.md](../docs/DECODING.md)), and Modbus RTU, which only the app decodes:
 
   | Mode | Wiring | Settings | What is listed |
   |---|---|---|---|
-  | UART | one wire, or A − B on an RS-485 pair | baud (Auto, 9600 to 1,000,000), format (8N1 8N2 8E1 8O1 7E1 7O1), polarity | bytes, as text where they are text; framing and parity errors; a break. A pause of two character times ends a packet |
+  | UART | one wire, or A − B on an RS-485 pair | baud (Auto, 9600 to 1,000,000), format (the scope's 8N1 8N2 8E1 8O1 7E1 7O1 at the top; every other one of 5 to 9 data bits, parity N, E, O, M (mark) or S (space), 1 or 2 stop bits in a list per data-bit count), bit order (LSB first, MSB first), polarity | bytes, as text where they are text (9-bit values as three hex digits); framing and parity errors; a break. A pause of two character times ends a packet |
+  | Modbus RTU | one wire, or A − B on an RS-485 pair | baud, format (Auto, 8E1, 8O1, 8N2, 8N1), polarity | one packet per frame: request, reply or exception, the address (0: broadcast), the function by name and its data (start address, quantity, values), the CRC; a reply names its request and the time it took |
   | LIN | one wire | baud, polarity | break, identifier with its parity, data, checksum (classic or enhanced) |
-  | I2C | clock and data on the two channels, either way round | which channel is the clock | start, repeated start, stop; address, read or write; every byte with ACK or NACK |
-  | SPI | clock and MOSI on the two channels | which channel is the clock | the bytes of each frame (mode 0); a pause in the clock starts a new frame; a partial byte |
-  | CAN | the bus as one logic signal, or CAN high − CAN low as A − B | bit rate, polarity | identifier (11 or 29 bit), remote request, length, data; CRC, acknowledge, stuff error |
-  | WS2812 | the data line | polarity | the colour of every LED; a reset gap starts a new frame |
+  | I2C | clock and data on the two channels, either way round | which channel is the clock | start, repeated start, stop; address (7 or 10 bit), read or write; every byte with ACK or NACK |
+  | SPI | clock and MOSI on the two channels | which channel is the clock, SPI mode (0-3), word size (4 to 16 bit), bit order | the words of each frame; a pause in the clock starts a new frame; a partial word |
+  | CAN | the bus as one logic signal, or CAN high − CAN low as A − B | bit rate, sample point (75 % unless set), polarity | identifier (11 or 29 bit), remote request, length, data; CRC, acknowledge, stuff error; error frames and overload frames |
+  | WS2812 | the data line | polarity | the colour of every LED; a reset gap (50 µs) starts a new frame |
   | NEC IR | the output of an infrared receiver | polarity | address, command and its check byte; repeat codes |
 
   Their packets are in the Packets table and as boxes under the waveform like those of DMX, with the
   byte or field that is wrong in red: a framing or parity error, a NACK, a wrong CRC or checksum, a
-  stuff error, a partial byte. A baud or bit rate on Auto is measured from the recording and shown
-  under the setting. Polarity Auto tries the other way round when the first reading makes no sense.
+  stuff error, a partial byte, a CAN error frame. A baud or bit rate on Auto is measured from the
+  recording and shown under the setting. Polarity Auto tries the other way round when the first
+  reading makes no sense.
+
+  What the app checks beyond the scope's decoder:
+  - *Modbus RTU*: a silence of 3.5 characters ends a frame (a fixed 1.75 ms above 19200 Bd); the
+    CRC-16; requests and replies paired, with the response time; an exception reply (function code
+    + 0x80) is named with its code ("Illegal Data Address") and counts as a NACK for the hunt, not
+    as an error. Format Auto tries 8E1, 8O1 and 8N1 and keeps the one whose CRCs come out right. A
+    reply sent sooner than the standard allows (many devices do) is still a frame of its own: a
+    pause of 1.5 characters (0.75 ms above 19200 Bd) behind bytes whose CRC is right ends a frame
+    too, and the reply's details say how short the silence was. A pause of more than 1.5
+    characters inside a frame is noted, not called an error. The first frame of a recording that
+    starts in the middle of it is shown as cut off and not checked (unless its CRC is right).
+  - *Autobaud*: the bit time is measured from the shortest common pulse, which is two or three bits
+    long when the data has few single bits. Half and a third of it are tried as well (UART, Modbus,
+    LIN), and the reading with the fewest errors whose pulses fit its bits is kept. When another
+    rate reads the recording just as cleanly, the note under the setting says "unsure: ... read it
+    without an error too": set the baud by hand then.
+  - *UART sync*: a recording that starts in the middle of a stream can take a data bit for a start
+    bit. Until the line has been idle for a whole character, or a break was seen, bytes are drawn
+    dashed with a "?" and the row says "3 bytes unsure"; a framing or parity error among them is
+    not called an error. After a stop bit the next start bit is looked for one sample sooner than
+    the scope does, so a sender a little fast is still read at 4 samples per bit.
+  - *CAN*: a bit is read at 75 % of its time (the setting offers 50 to 87.5 %), which keeps a bus
+    that is slow to let go of dominant readable. Six or more dominant bits in a row (stuffing never
+    allows that) with 8 recessive behind them are a flag: an overload frame when it starts just
+    after a frame's end, otherwise an error frame (an error, red), and the packet says where
+    (inside a frame it broke off, right after a frame nobody acknowledged, in a frame's end).
+  - *WS2812*: a high pulse of 0.55 to 0.65 µs is neither a clear 0 (0.4 µs) nor a clear 1
+    (0.8 µs): its byte gets a "?" and the row says "1 byte unsure". A frame the recording starts
+    or ends in (less than the 50 µs reset in front of it or behind it) is shown as cut off: when
+    the recording starts inside it, its bytes are out of step with the LEDs.
   A recording too coarse for the protocol is not guessed at: the table says what is missing (UART,
   LIN and CAN need 2.5 samples per bit; WS2812 needs 5 MSa/s, so 100 µs/div or faster; an infrared
   code needs a recording of 68 ms, so 10 ms/div). The hunt, the session log and the exports take
   these packets as they take DMX ones. The DMX tab, the RDM tab and the Statistics are for DMX and
   RDM alone: under another mode they say so and take nothing in, and no limit is judged.
 - **Measurements.** For each packet: break and mark-after-break length, gap between slots, bit
-  rate, the delay before an RDM reply, and the high and low voltages. With both wires connected
+  rate, the delay before an RDM reply, and the high and low voltages. A DMX frame also gets its
+  duration (break to the last stop bit, when it is all in the recording), the time from its break
+  to the next break (BREAK-to-BREAK: at least 1196 µs, E1.11; shorter is a timing error), and its
+  refresh rate when the next DMX frame's break is in the recording; more than 512 slots is an
+  error. Two breaks in one 8 ms recording take frames shorter than about 170 slots. With both
+  wires connected
   also the difference A minus B and the common-mode voltage. Values outside the limits are marked.
-  The Statistics tab gives minimum, mean and maximum of each over the session, per sender, and a
-  click on a minimum or maximum opens the recording it came from.
-- **Hunt.** Looks at every recording for something you choose - an RDM NACK, a checksum, framing
-  or timing error, a parameter id, a start code, a device, a break shorter than a given length -
-  and then pins the recording, beeps, or stops the loop.
+  The Statistics tab gives minimum, mean and maximum of each over the session, per sender (for the
+  controller also break to break, refresh rate and DMX packet length), and a click on a minimum or
+  maximum opens the recording it came from.
+- **Spectrum.** The Spectrum tab (beside Readings) shows the spectrum of the recording on show: a
+  windowed FFT of CH1, CH2 or A − B in volts, drawn in dBV (decibels against 1 V rms) or in volts
+  rms. A sine of amplitude A reads A / √2 V rms, 20·log10(A / √2) dBV, under every window: each
+  window's gain is taken out, and a peak's level is the energy of the window's lobe around it, so a
+  tone that falls between two bins still reads its true level (the curve itself, bin by bin, dips
+  up to 1.4 dB there under Hann). The recording's mean (DC) is taken out first and given in the line
+  over the plot, with the number of points, their rate, the window and how many were averaged; the
+  caption beside the tabs gives the recording and the width of a bin.
+  - *Channel*: CH1, CH2 or A − B (A − B needs both channels in the recording).
+  - *Window*: Rect, Hann (the default), Hamming, Blackman, Flat-top. Hann for most things; under
+    Flat-top the curve itself shows a tone's level to 0.01 dB wherever it falls, with the widest
+    peaks; Blackman keeps a weak tone next to a strong one apart; Rect only for a signal that repeats
+    exactly within the recording. (The peak table reads levels right under all but Rect.)
+  - *Average*: 1, 4, 16 or 64 recordings, power averaged: the one on show and those before it in
+    the history, back to the first taken at another sample rate or length. It steadies the noise
+    floor (so a weak tone stands out of it); it does not lower the floor, and tones keep their level.
+    Stepping back in the history averages the recordings before the one stepped to.
+  - *Scale*: dBV or V rms.
+  - The wheel zooms the frequency axis, a drag moves it, a double click shows the whole band again.
+    The frequency and level under the mouse are read out at the top right; a click on a row of the
+    peak table puts the line on that peak.
+  - *Peaks*: the five strongest, numbered on the plot and in the table, each with its frequency
+    refined between bins (a parabola through the log power of the highest bin and its neighbours:
+    within a tenth of a bin under Hann, Hamming and Blackman, a fifth under Rect and Flat-top) and its
+    level. A peak has to stand 15 dB over the median of the spectrum; two closer than two window lobes
+    are one peak and its skirt.
+  - *THD, SINAD, ENOB*: THD adds up H2 to H9 (those under half the sample rate), each as the energy
+    of its lobe less the noise under it, against the fundamental (the strongest peak), in dB and %.
+    SINAD is the fundamental against everything else in the band but DC; ENOB = (SINAD − 1.76 dB) /
+    6.02 dB, for the signal as it is: a sine that does not fill the screen gives fewer bits. Where a
+    figure cannot be trusted it is not given, and the reason stands under it: no tone stands out of
+    the noise; the recording is clipped (more than one sample in 512 at the ADC's limits: use a
+    larger V/div); the window is Rect (it leaks the fundamental into the harmonics); the fundamental
+    is too near 0 Hz (closer than 7 bins under Hann, Hamming and Blackman, 9 under Flat-top: a slower
+    timebase puts more cycles in the recording). THD alone is also refused when H2 lies past half the
+    sample rate (a faster timebase), when the fundamental is under half a division high (a smaller
+    V/div), or when it stands less than 20 dB over the noise.
+  - *Live*: in the live view the tab shows the spectrum of the scope's screen trace, 300 points over
+    the 12 divisions, marked *coarse*; averaging is then over the last frames that came while the
+    tab was open. Where the screen trace is min/max pairs (at most timebases) the middle of each pair
+    is taken, which is no true sampling: no THD or SINAD is given from it.
+  - *Limits*: a recording is 8000 samples, so a bin is the sample rate divided by about 8000 (125 Hz
+    at 1 MSa/s, 500 µs/div) and the band ends at half the sample rate; a slower timebase gives finer
+    bins and a lower top. A window spreads a tone over a few bins (its noise bandwidth, ENBW in the
+    line over the plot: 1.5 bins for Hann, 3.8 for Flat-top). Nothing filters the signal before it
+    is sampled, so what lies above half the sample rate folds back into the band. Averaging is over
+    recordings, which the loop takes a few a second with gaps between them: not one long measurement.
+    The record has 8 bits: a sine that fills the screen reaches a SINAD of about 48 dB at best (ENOB
+    a little under 8).
+- **Hunt.** Looks at every recording for something you choose - an RDM NACK (or a Modbus
+  exception), a checksum, framing or timing error (a short BREAK-to-BREAK and a DMX frame of more
+  than 512 slots among them), a parameter id, a start code, a device, a break shorter than a given
+  length - and then pins the recording, beeps, or stops the loop.
 - **Session log.** While the log runs, every packet is listed with the time; show only the errors
   if you like, and click one to open its recording.
 - **Export.** From the Export button: the waveform of the recording on show as CSV (time, CH1 and
-  CH2 in volts), its decoded packets as CSV (with the positions of flagged bytes), the session log,
+  CH2 in volts), its decoded packets as CSV (with the positions of flagged bytes, and `# key=value`
+  lines in front of the header that say how it was read: mode, signal or wires, polarity as read
+  and as set, sample rate, samples per bit, baud and whether it was fixed, set or measured, format,
+  threshold and noise band in volts, the trigger's position, the app version and the recording's
+  time; the columns are the ones they always were, and pandas reads it with `comment="#"`), the session log,
   the statistics and the RDM transactions as CSV, and a report of the session as one HTML file:
   summary, the limits with pass or fail, the device list, and the worst recordings as small
   pictures. The report has its style and pictures inside it and opens in any browser offline.
@@ -285,15 +383,51 @@ with the sensor's settings, the limit alarm's (`alarm= hi= lo=`), the value and 
 - **HOLD and REL** with their read-back; while HOLD is on, the reading and all numbers stand still.
   The combined reply says that REL is on, not to what: the reference is asked for once, with the
   stock question, when REL comes on.
+- **Hold in the app** (Off, Delayed, Stable, Auto): besides the meter's own HOLD, the page can hold
+  the reading it shows by itself. Nothing is sent to the scope, which goes on measuring; the
+  minimum, average, maximum, the trend, the charge counter and the log go on with every reading.
+  The chip beside HOLD and REL says which is in use: "APP HOLD: STABLE" (or the seconds left of
+  Delayed) while it looks, lit "HELD · STABLE" while it holds; the held reading is drawn in blue,
+  and the line under it says when it was taken. **Release** lets go, and the hold looks for the
+  next reading. **Beep when it holds** makes the PC beep each time it takes one. A digit below is
+  the last place of the reading as the scope's screen shows it (1 mV for `12.345 V`), so the rules
+  fit every range.
+  - *Delayed* holds the first reading that comes 1 to 60 seconds (6 to begin with) after you chose
+    it or let go: time to put the probes on and take your hands away.
+  - *Stable* holds when the readings have stayed within 5 digits of each other for 1 second, with 3
+    readings at least. OL or "0 or OL" starts the second again. It stays held until you let go.
+  - *Auto* holds like Stable, and lets go by itself when the reading moves by more than 20 digits
+    from the one held, or when the probe is taken off: a reading within 50 digits of zero, or OL.
+    Such readings are never held; the next stable one is.
 - **Charge counter** in DC current: ampere-hours, signed, added up between readings that follow
   each other within 2 seconds. Over an overload, a HOLD or a longer gap nothing is added and nothing
   is estimated; the page says when and why the counter stands still.
-- **Log to a file.** A CSV file in `desktop/meterlogs`: one row per reading, or one row per 1 s,
-  10 s or 1 min with count, minimum, maximum and average, plus the charge counter in DC current and
-  a flag where readings were no numbers. Start and Stop, with the elapsed time on show. The file is
-  put on the disk every 5 seconds, so a crash loses at most that. The log keeps running when you
-  look at another page. "Open a log" shows the trend, the numbers and the rows of an earlier file
-  again, also of one that was cut off by a crash.
+- **Log to a file.** A CSV file in `desktop/meterlogs`: one row per reading, one row per 1 s, 10 s
+  or 1 min with count, minimum, maximum and average, or a row **on change**; plus the charge
+  counter in DC current, a flag where readings were no numbers, and a **status** for every row:
+  `ok`; `overload` (OL or "0 or OL" among its readings); `held` (nothing came because the scope's
+  HOLD was on); `no data` (nothing came at all: no link, another mode, the link busy); `other
+  function` (a row of another function than the log's own, which is the function of its first
+  reading; its figures are kept). Silence is one row: in a row per interval one `no data` row stands
+  for a whole run of empty intervals (a PC that slept the night writes one row, not thousands); a
+  row per reading and on change write one after 5 seconds without a reading. Start and Stop, with
+  the elapsed time on show. The file is put on the disk every 5 seconds, so a crash loses at most
+  that. The log keeps running when you look at another page. "Open a log" shows the trend, the
+  numbers and the rows of an earlier file again, also of one that was cut off by a crash; for a log
+  on change the numbers are those of its end line.
+  - *On change* writes a row when a reading leaves the band around the last reading written: ±0.1,
+    0.5, 1 or 5 % of it, and never less than 5 digits (so a reading near zero does not write a row
+    for every last digit). The first reading, a change of function, OL coming or going and the
+    first reading after a silence make a row as well. Each such row is that one reading.
+  - *Stop after* 10 min, 1 h, 8 h or 24 h ends the log by itself; the log line shows the time left,
+    and the closing line of the file says why it stopped.
+  - When the log stops, its last line sums it up: `# end=<time>,t_s=..,count=..,min=..,max=..,avg=..`
+    over every reading of the log's own function that was a number (on change: also the readings no
+    row holds).
+  - *Versions*: the files are version 2 (`# Scope bench multimeter log,2`): the status column, the
+    end line, on change and the duration are new. This version still opens version 1 files (their
+    status is worked out from the flags); an older version of the app does not open version 2
+    files, and this one says so for a version it does not know.
 
 ### Generator
 
@@ -318,6 +452,53 @@ whatever the mode strip says; generator mode only puts the scope's own generator
   the DMX frame with its levels swapped, played in place of the waveform until "Normal waveform".
   Each asks first. The scope has no reply that says what it plays, so the page only knows what it
   sent.
+
+### Bode plot
+
+Gain and phase of a circuit against frequency, measured with the scope's own generator. Wire Gen
+Out to the circuit's input and to CH1, and the circuit's output to CH2 (probes x1 give the finest
+V/div; the page reads the probe setting and works with either). The scope must be in oscilloscope
+mode and run the patched firmware (the page reads both channels' records with `:MEMory?`); the
+mode strip at the top has the switch.
+
+- **Sweep**: start and stop frequency (0.1 Hz to 25 MHz), the number of points on a log grid
+  (2 to 201), the generator's amplitude, and repeats (1 to 16 captures per frequency).
+- **Start the sweep asks first**: the sweep switches the generator output on, and Gen Out then
+  drives the circuit. Nothing is sent before the answer, and the output goes on last, after the
+  other settings. The generator must already play **Sine**: the page never chooses a waveform
+  itself, because on this scope a waveform sent over USB switches the output on. "Choose Sine …"
+  does it the Generator page's way (it asks, and switches the output off again when it was off).
+- **Each point**: the frequency is set and read back (the read-back is the frequency used), the
+  timebase is chosen for at least 8 periods on the screen, the circuit is given 3 periods to settle,
+  V/div is chosen per channel for the trace where the channel's zero line is, and one single shot
+  reads both channels. A trace that runs off or is small gets another V/div and the shot is taken
+  again. Each channel is then measured with a single-bin DFT (Hann window, mean removed) at exactly
+  the frequency played; gain and phase are CH2 against CH1, so the trigger does not matter. Repeats
+  are averaged as complex numbers (CH2/CH1), which keeps noise from raising the gain or wrapping the
+  phase.
+- **CH2 too weak for a phase**: under 2 codes peak (0.08 div at the finest V/div) or under 3 times
+  its own noise. The gain is still shown (hollow on the plot), the phase is not.
+- **Figures** over the plots: the −3 dB corners f1 and f2 (3 dB under the highest gain, either side of
+  the peak, or either side of a notch), a **notch f0** (the lowest gain, inside the sweep and 10 dB
+  or more under both ends, placed where the response passes nearest zero between two points) or a
+  **centre f0** of a band-pass (the geometric middle of f1 and f2), and for a loop gain the **gain
+  margin** (minus the gain where the phase falls through −180°) and the **phase margin** (180° plus
+  the phase where the gain falls through 0 dB). The phase is unwrapped from the lowest frequency.
+  Figures are interpolated between the two points around them in log frequency: use 10 points a
+  decade or more for corners within about 1 %.
+- **Points**: a table of frequency, gain, phase, both amplitudes (Vpp), repeats and a note (no
+  trigger, clipped, too weak). **Export CSV** writes the points and the figures.
+- **What it changes on the scope**, all of it written down first and put back at the end (also after
+  Stop or an error), in this order: the output off first (it drives a circuit), the sweep to Auto
+  (a stopped scope only zooms inside its record), frequency, amplitude, timebase, V/div, a channel
+  that was off, trigger source and level, the memory read-out, the sweep mode, and run or stop as
+  before. The channel positions, couplings and probes are not touched. "On the scope" lists what is
+  changed while the sweep runs. If the USB link is lost in the middle, nothing can be put back: the
+  page says what was left changed, and the output may still be on.
+- While a sweep runs, the Multimeter and the Generator page wait, the mode does not change and the
+  capture loop does not start; a sweep does not start while the capture loop or an update runs.
+- `python -m scopeapp --sim bode` plays a twin-T notch at 1 kHz between the simulated generator and
+  CH2.
 
 ### Themes
 
@@ -373,6 +554,118 @@ active, its build number and date, safe mode), and the things that concern the c
   shows it with the times of the last setting, capture and screen picture of this run.
 - **Update firmware.** Opens the dialog below.
 
+The lower part of the dialog has four pages, chosen with the switch above it: **Command log**
+(the log and the typed line above; the page it opens on), **Scope menus**, **SCPI bridge** and
+**Backup**.
+
+**Scope menus** shows every list menu of the scope as the scope itself shows it: Trigger, the
+channel, Horizontal, Measure, the measurement items, the multimeter lists, Save, References,
+System, About, Decode and the meter's list - each row with its label and its value, a row that does
+not apply now drawn dim, as on the scope. Rows that belong to the one above them (a sensor's
+settings under Sensor) are indented. "Read menus" asks the scope once for each of the twelve lists
+(`:DECode? R <list>`) and nothing else; the page shows when it read them and does not ask again by
+itself. The channel list and the items are those of the channel selected on the scope. Above the
+rows is what the connected build says it has (see "What the app asks the scope" below). It needs
+patch build 29350435 or later; for an older one the page says so and stays empty.
+
+**SCPI bridge** switches the local bridge on and off and chooses its port; see "SCPI bridge" below.
+
+**Backup** copies the scope's internal flash to this PC: OWON's bootloader and program, the settings
+and the scope's factory calibration, the 512 KB that a debug probe would read (docs/RECOVERY.md). Take
+one before you install a firmware. "Back up the scope's flash…" asks for a folder (it starts in
+`Documents\OpenHDS backups`), then reads the whole flash twice over USB (`:MEMory? F`, in pieces of
+32 KB, about 5 seconds on the real scope), checks that both reads are the same and not blank, and
+writes a new folder `usb_<date>_<time>` there with `flash.bin`, `flash.bin.sha256` and `README.txt`:
+the same three files, in the same form, as the command-line tool `tools/usb_backup.py`, so you need
+no Python for it. A bar shows the reading; Cancel stops it. Nothing is written when you cancel, when
+the two reads differ, when the flash reads blank or when the link goes down, and nothing is left
+behind by a write that fails. Only reading: nothing on the scope changes, in any mode, running or
+stopped. The page says plainly, before and after: **it holds OWON's code and your scope's
+calibration and serial number: keep it on your PC, do not share it and do not attach it to an
+issue. Writing it back needs a debug probe (docs/RECOVERY.md part 5).**
+
+It needs OpenHDS build 29354375 or later, and a build that says so: from build 29359584 on the
+scope names it (`flash`) in what it says it has (see below); for a build that does not say what it
+has, the build number tells. Builds 29354375 to 29359583 can read their flash but do not say so; the
+app believes what the scope says and asks you to update first (`tools/usb_backup.py` works on them).
+It does not start in safe mode (the scope does not read its flash out there: switch it off and on),
+on OWON's own firmware, or while the app is busy with something that takes many commands - the same
+list as for the SCPI bridge below: the capture loop, a firmware update, a Bode sweep, the link-speed
+measurement, a screen picture, a sensor setting or a theme on its way, a change of mode. While it
+reads, the live view pauses, the bridge answers `ERR busy` and an update waits. The command log
+shows each of its 32 reads, and a row of its own when it starts, when it is written (with the folder
+and the SHA-256), and when it fails, is cancelled or does not start (with why).
+
+### What the app asks the scope at connect
+
+When it connects, the app asks who is there (`*IDN?`, `:MODel?`) and which firmware runs
+(`:DECode?`, whose report carries the patch's build number). A patch build from 29350435 on is then
+asked once more, `:DECode? C`, and answers with a line of what it has: its model, its modes (in the
+order of the scope's Mode row; from build 29355032 with Modbus after IR), the FFT windows, the
+`:DECode?` letters it answers, and the names of its features (`plog` the packet log, `themes` the own
+themes, `sensors`, `scope` the meter's line on the scope screen, `meter` the multimeter in one line,
+`rows` the menus above, and more). From then on the app asks for a feature by that name - the
+packet log tab, the Themes page, the multimeter's combined reply and the Sensors panel all do -
+instead of comparing build numbers: a later build that leaves something out is believed, and names
+the app does not know are ignored. An older build is not asked (it would answer with its report);
+for it, as before, the build number tells: each feature from the build that brought it.
+
+### SCPI bridge
+
+For pyvisa, LabVIEW and your own scripts: with the bridge on, a program on this PC sends SCPI
+lines to the app, and the app sends them to the scope through the same gate as everything else it
+sends. It is off unless you switch it on (Device dialog, SCPI bridge page, or `--bridge [PORT]` at
+the start), it listens on 127.0.0.1 only - no other computer can reach it, and it cannot be told to
+listen anywhere else - at port 5025 unless you choose another, and it serves one program at a
+time (a second one is told `ERR busy: ...` and let go). The status line says while it is on.
+
+A line ends with LF (CR LF is taken too) and holds one command, spelled as in the app's typed line
+(`:CH1:SCALe 200mV`, `:TRIGger:SWEep?`, `:DECode? M`). What comes back:
+
+- for a question, its reply and LF; a `:DECode?` report is several lines and ends with the line
+  `# end`; a binary reply (a screen frame, `:MEMory?`, `:SNAP?`) comes as an IEEE 488.2 block,
+  `#<digits><length><bytes>` and LF;
+- for a setting, nothing (the app reads it back, as always, but does not pass that on);
+- for a line that is not sent, one line `ERR <what>: <why>`: `refused` (not on the list, or on the
+  do-not-send list), `busy` (see below), `not sent` (no scope, or the link would not send it: a
+  channel that is off, a timebase the model does not have, a firmware without the command), or
+  `failed` (it was sent, but no proper answer came).
+
+```python
+import pyvisa
+rm = pyvisa.ResourceManager("@py")                     # pyvisa-py, the pure-Python backend
+scope = rm.open_resource("TCPIP0::127.0.0.1::5025::SOCKET")
+scope.read_termination = "\n"
+scope.write_termination = "\n"
+print(scope.query("*IDN?"))                            # OWON,HDS2202S,...
+scope.write(":CH1:SCALe 200mV")                        # a setting: nothing comes back
+print(scope.query(":CH1:SCALe?"))                      # 2e-01
+scope.write(":DECode? C")                              # several lines: read up to `# end`
+lines = []
+while not lines or lines[-1] != "# end":
+    lines.append(scope.read())
+head = scope.query_binary_values(":DATa:WAVe:SCReen:HEAD?", datatype="B", header_fmt="ieee",
+                                 container=bytes)      # a binary reply: an IEEE block
+```
+
+**What it refuses, whatever the spelling, case or abbreviation:** everything the app's typed line
+refuses (anything not on the app's list of commands, in any other spelling than the list's), the
+whole do-not-send list (the firmware download, DMM calibration, self-calibration, Auto
+Calibration, the security and serial-number nodes, the factory test commands, `:DECode KEY 9`,
+anything with `#` and more than one command on a line), and everything the app would only send
+after asking you: `*RST`, Autoset, a change of mode, **a waveform (`:FUNCtion SINe` and the like:
+it switches the generator's output on)**, the output on, the Mode, Auto and System keys, deleting
+an own theme, Restart and Update. Such a line gets `ERR refused: <why>` and is shown in the command
+log as `(bridge)`; it never reaches the scope. The generator's other settings, the output off and
+all questions on the list go through. The flash read (`:MEMory? F`) is not on that list: only the
+Device dialog's Backup page sends it.
+
+**It waits for the app.** The link sends one command at a time, the app's and the bridge's in
+turn. While the app is in the middle of something that takes more than one command - the capture
+loop, a Bode sweep, a firmware update, the link-speed measurement, a screen picture, a sensor
+setting or a theme on its way to the scope - each line gets `ERR busy: <what>` and nothing is
+sent; try again when it has ended. The bridge itself never asks the user anything.
+
 ### Firmware update
 
 Installs a firmware package (`Scope.upp`) on the scope without touching its keys: choose the file,
@@ -383,11 +676,11 @@ and compares the build number. The dialog shows each step, and at the end either
 the build number read back from the scope, or "Not confirmed" with what happened and what to try.
 
 **This is the one thing in the app that cannot be undone.** Read the warning in the dialog. The
-app refuses to start an update while a capture loop or a hunt is running, without the tick, with a
-package that is damaged or made for another model or stock version (the model name and the version
-in the package's header are compared with what the scope says it is), and on a scope whose firmware
-has no update command. It takes about a minute: the scope restarts 45 seconds after it is asked,
-whatever the copy takes. Leave the cable in and the scope on.
+app refuses to start an update while a capture loop, a hunt or a flash backup is running, without
+the tick, with a package that is damaged or made for another model or stock version (the model name
+and the version in the package's header are compared with what the scope says it is), and on a
+scope whose firmware has no update command. It takes about a minute: the scope restarts 45 seconds
+after it is asked, whatever the copy takes. Leave the cable in and the scope on.
 
 Installing needs Windows (it finds the scope by its new drive letter and reads the copy back past
 the Windows file cache). On another system the dialog says so and Install stays off. With `--sim`
@@ -471,6 +764,9 @@ update package per model), and the app talks to all of them:
   stock replies do not say (see Multimeter).
 - The multimeter page does not see every reading of the meter chip: the chip has about 7 a second,
   and the page as many as it gets answers. The scope's own numbers, shown beside the page's, do.
+- The Bode page measures what the two channels see: CH1 must be on Gen Out. It needs the patched
+  firmware (`:MEMory?`), a sine already chosen, and oscilloscope mode; corners and the notch are
+  interpolated between points, and margins assume the phase starts between −180° and +180°.
 - The generator's rise time is shown but cannot be set from the app, and a square has no duty cycle
   on this scope.
 - A firmware update cannot be taken back from the app.
@@ -478,9 +774,10 @@ update package per model), and the app talks to all of them:
 
 ## What the app changes on your scope
 
-Nothing, unless you press something. Connecting, the live view, looking through recordings,
-opening sessions, the Remote picture, the Device dialog and "Measure link speed" only read from
-the scope.
+Nothing, unless you press something (or switch the SCPI bridge on and a program sends a setting
+through it). Connecting, the live view, looking through recordings, opening sessions, the Remote
+picture, the Device dialog with its Scope menus and Backup pages and "Measure link speed" only read
+from the scope.
 
 What changes it, each only after a click:
 
@@ -503,6 +800,10 @@ What changes it, each only after a click:
   closing the app does not switch back: the scope stays in the mode you put it in.
 - **A control of the Multimeter page** (function, input, range, HOLD, REL) changes that setting of
   the meter. Reset, the zero tick box, the log and opening a log file change nothing on the scope.
+- **Start the sweep on the Bode page**, after its question: the generator's output, frequency and
+  amplitude, the timebase, V/div, a channel that was off, the trigger and the memory read-out, for
+  as long as the sweep runs; all of it is put back at the end, the output first (see Bode plot).
+  The holds of the Multimeter page's "Hold in the app" send nothing.
 - **A value, the load, the output or a waveform on the Generator page.** A waveform choice also
   sends the output off again when it was off before. **A bus test signal** replaces the waveform
   until "Normal waveform".
@@ -512,6 +813,9 @@ What changes it, each only after a click:
   the PC, theme files and Read again change nothing on the scope.
 - **A typed command** that sets something, and **Restart scope**, after the question where there
   is one.
+- **A setting a program sends through the SCPI bridge**, once you have switched the bridge on: as
+  a typed command would, but never one of those that ask first (see SCPI bridge). Read menus on the
+  Device dialog's Scope menus page only asks.
 - **The firmware update**, after the tick and Install.
 
 ## Tried and not tried
@@ -522,10 +826,13 @@ wrong, a package the bootloader rejects, a scope that does not come back). The d
 measurements were also checked against recordings of a real RDM bus (not published) and recordings
 of the scope's own DMX test signal.
 
-The other protocols (UART, LIN, I2C, SPI, CAN, WS2812, NEC) were run on the simulated scope with
-computed signals only (`--sim uart` and so on: a good recording and one with a fault for each),
-and against the firmware's decoder built for the PC on the same signals. No real UART, LIN, I2C,
-SPI, CAN, LED strip or remote control was ever connected.
+The other protocols (UART, Modbus RTU, LIN, I2C, SPI, CAN, WS2812, NEC) were run on the simulated
+scope with computed signals only (`--sim uart` and so on: a good recording and one with a fault for
+each), and against the firmware's decoder built for the PC on the same signals (not Modbus, which
+the firmware does not decode). The same holds for the checks the app adds (the DMX frame checks,
+autobaud's harmonic check, UART sync, the formats past the scope's, CAN error and overload frames,
+the WS2812 band): computed signals only. No real UART, Modbus device, LIN, I2C, SPI, CAN, LED strip
+or remote control was ever connected.
 
 For the longer windows the simulator plays, at 1 ms/div and slower: two made-up 32 ms recordings
 (a 512-slot frame; a 150-slot universe with RDM between its frames), the scope's own DMX test
@@ -533,8 +840,16 @@ signal really sampled at 500 kSa/s and 250 kSa/s, and, where they are present, r
 thinned 2:1 or 4:1, which then fill the middle of the window with a flat line either side. The recorder was
 run for minutes, not hours.
 
+The Spectrum tab has run on the simulated scope and on computed signals only (tones of known
+amplitude and frequency, known harmonics, known noise): never on a signal a real scope recorded.
+
 The Themes page has run on the simulated scope only: its commands and the reply of `:DECode? T`
 are read from the firmware source (fw/decode_ui.c), not from a scope.
+
+The Bode page has run on the simulated scope only, with circuits of known response between its
+generator and CH2 (an RC low-pass, a twin-T notch, a three-pole loop gain): the measured corners,
+notch and margins are within a few percent of the known values there. It has never driven a real
+circuit, and how fast the real scope settles after a new frequency or timebase is not measured.
 
 The Multimeter and the Generator page have run on the simulated scope only. For the multimeter
 that matters more than elsewhere: what the real meter sends while it changes range or function, and
@@ -546,6 +861,17 @@ units, HOLD, REL, a manual range, the charge, the scope's log, its stock meter s
 the firmware source, and the app's own use of the question - how long the scope takes to answer it
 in multimeter mode, the controls with their read-back from it - has run on the simulator only,
 which takes the question to cost what every other one costs there.
+
+The flash backup of the Backup page has run on the simulated scope only, whose flash is a made-up
+pattern; the command-line tool it follows, `tools/usb_backup.py`, read a real scope's flash with the
+same commands in 4.3 s, and its copy matched byte for byte.
+
+What a build says it has (`:DECode? C`), the Scope menus page (`:DECode? R`) and the SCPI bridge
+have run on the simulated scope only. The two replies are read from the firmware source
+(fw/decode_ui.c caps_report, rows_report), not from a scope; the simulator's lists follow its own
+trigger, channel, horizontal, decoder and meter settings and are made up for the other seven. The
+bridge was tested through a real socket on 127.0.0.1, with every forbidden form sent and seen
+refused; never with pyvisa or LabVIEW themselves.
 
 Tried on a real scope so far: only the read-only link (identity, settings queries, the live
 picture), by the first check tool, `check_real.py`.

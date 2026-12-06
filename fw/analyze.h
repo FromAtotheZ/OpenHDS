@@ -25,6 +25,7 @@
 
 enum { M_MEAS = P_COUNT, M_MATH, M_FFT, M_MASK, M_PULSE, M_END };
 #define ANA_STATE_SIZE 288           /* bytes the caller provides, 4-byte aligned */
+#define ANA_LINES 8                  /* lines ana_line can have: 0 .. 7 (FFT: its five peaks from line 3 on) */
 
 typedef void (*feed_fn)(void *ctx, int8_t s);
 typedef void (*feed2_fn)(void *ctx, int8_t a, int8_t b);
@@ -44,6 +45,11 @@ const char *ana_name(int mode);
 const char *ana_opt(int mode, int opt);                          /* option label */
 int         ana_opts(int mode);                                  /* number of options (>= 1) */
 void        gen_signal(int kind);                                /* GEN_* */
+/* (step 53) a waveform from the PC: gen_clear, then gen_run per run (returns the new table position), then gen_play:
+ * the rest of the table at `code`, one table sample per `ns` nanoseconds (the caller checks 40 .. 1000000) */
+void        gen_clear(void);
+unsigned    gen_run(unsigned at, unsigned code, unsigned n);
+void        gen_play(unsigned at, unsigned code, uint32_t ns);
 int         ana_vratio_q8(void);                                 /* CH2 V/div / CH1 V/div, x256 */
 /* Where sample i of the record is on screen, in 1/16 of a plot column from the left edge of column
  * 0, by the firmware's window (first sample, samples per column); limited to +-32000. The plot has

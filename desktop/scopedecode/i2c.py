@@ -10,6 +10,11 @@ A packet is a START (or repeated START) with the bytes up to the STOP or the nex
 address byte first, then the data. A byte that was not acknowledged carries ByteFlag.NACK. That is
 an error (`NACK`) for the address and for a byte that was written; the NACK behind the last byte of
 a read is how a controller ends it, and is not one. A transfer the record ends in is not complete.
+
+A first byte 11110xx0 starts a 10-bit address: xx are its top two bits and the next byte is the
+rest, so both bytes are the address. A read from a 10-bit address sends only 11110xx1, after a
+repeated START behind the write of the full address: it is named by the last 10-bit address
+written with the same top bits (`2xx` when that is not in the record).
 """
 import numpy as np
 
@@ -59,6 +64,21 @@ def events(scl, sda):
 
 
 _FLAGS = {"": ByteFlag.OK, "N": ByteFlag.NACK, "p": ByteFlag.PARTIAL}
+TEN_BIT = 0xF0                  # 11110xx_ in the first byte: a 10-bit address
+
+
+def _address(data, last10):
+    """(what the address is called, how many bytes it takes, the 10-bit address written or None)."""
+    first = data[0]
+    if first & 0xF8 != TEN_BIT:
+        return f"{first >> 1:02X}", 1, None
+    high = (first >> 1) & 3
+    if not first & 1 and len(data) >= 2:
+        address = high << 8 | data[1]
+        return f"{address:03X} (10 bit)", 2, address
+    if first & 1 and last10 is not None and last10 >> 8 == high:
+        return f"{last10:03X} (10 bit)", 1, None
+    return f"{high}xx (10 bit, low byte not in this transfer)", 1, None
 
 
 def decode_i2c(scl, sda, sample_rate):
@@ -69,6 +89,7 @@ def decode_i2c(scl, sda, sample_rate):
         raise BadSamples(f"the two wires must be equally long, not {len(a)} and {len(b)} samples")
     found = events(a, b)
     out = []
+    last10 = None                                               # the 10-bit address written last
     i, n = 0, len(found)
     while i < n:
         if found[i].kind != "K":
@@ -86,12 +107,15 @@ def decode_i2c(scl, sda, sample_rate):
             continue                                            # a START with nothing behind it
         data = bytes(e.value for e in own)
         flags = [_FLAGS[e.flags] for e in own]
-        address, read = data[0] >> 1, bool(data[0] & 1)
+        read = bool(data[0] & 1)
+        name, head, written = _address(data, last10)
+        last10 = written if written is not None else last10
         nacked = [k for k, f in enumerate(flags) if f is ByteFlag.NACK]
         errors = []
         notes = []
-        refused = [k for k in nacked if k and not (read and k == len(data) - 1)]
-        if 0 in nacked:
+        refused = [k for k in nacked if k >= head and not (read and k == len(data) - 1)]
+        unanswered = any(k < head for k in nacked)
+        if unanswered:
             errors.append("NACK")
             notes.append("no answer")
         elif refused:
@@ -102,20 +126,22 @@ def decode_i2c(scl, sda, sample_rate):
             notes.append("stopped inside a byte")
         if not ended:
             notes.append("the record ends inside")
-        whom = f"{'read from' if read else 'write to'} {address:02X}"
+        whom = f"{'read from' if read else 'write to'} {name}"
         fields = [Span(start.start, max(own[0].start, start.start + 1), "Repeated START" if start.value else "START"),
-                  Span(own[0].start, own[0].end + 1, whom + (", no answer" if 0 in nacked else ""), 0 in nacked)]
-        if len(own) > 1:
-            bad = bool(errors) and 0 not in nacked
-            fields.append(Span(own[1].start, own[-1].end + 1, f"Data, {count(len(own) - 1, 'byte')}", bad))
+                  Span(own[0].start, own[head - 1].end + 1, whom + (", no answer" if unanswered else ""), unanswered)]
+        if len(own) > head:
+            bad = bool(errors) and not unanswered
+            fields.append(Span(own[head].start, own[-1].end + 1, f"Data, {count(len(own) - head, 'byte')}", bad))
         if stop is not None:
             fields.append(Span(min(own[-1].end + 1, stop.start), stop.start + 1, "STOP"))
         summary = whom + (" (repeated start)" if start.value else "")
-        if len(data) > 1:
-            summary += f" · {hex_bytes(data[1:])}"
+        if len(data) > head:
+            summary += f" · {hex_bytes(data[head:])}"
         if notes:
             summary += " · " + ", ".join(notes)
-        details = (("Address", f"{address:02X} (7 bit), {'read' if read else 'write'}, sent as {data[0]:02X}"),
+        sent = data[:head].hex(" ").upper()
+        size = "" if "10 bit" in name else " (7 bit)"
+        details = (("Address", f"{name}{size}, {'read' if read else 'write'}, sent as {sent}"),
                    ("Ends with", "STOP" if stop is not None else "a repeated START" if ended else "the record"))
         out.append(packet("I2C", "I2C read" if read else "I2C write", summary, start.start, data, flags,
                           [(e.start, e.end) for e in own], errors, fields, details, complete=ended))

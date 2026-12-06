@@ -288,6 +288,10 @@ __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(
  * code copies the block to RAM. FUN_08016D8C is the stock test for a generator: an 'S' after the fourth character
  * and before the '_'. */
 #define FW_MODEL          ((const char *)0x20001E8C)                 /* "HDS2202S_LS", at most 20 bytes */
+/* the MCU's internal flash as memory (512 KB): only read, by `:MEMory? F` (decode_ui.c flash_send). Plain loads: no
+ * flash controller register is named anywhere in the patch (tools/check_package.py checks that) */
+#define FW_FLASH          ((const uint8_t *)0x08000000)
+#define FW_FLASH_SIZE     0x80000u
 #define fw_has_generator  FW_FN(0x08016D8C, int (*)(void))
 #define FW_GEN_TABLE_OK   (*(volatile uint32_t *)0x2000F9CC)
 

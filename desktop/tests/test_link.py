@@ -1,5 +1,6 @@
 """The link worker against the simulator: pacing, drain, frames, timeouts, lost link, read-back,
 coalescing, polling, log (analysis/desktop_app.md 5.6, 5.8, 5.10)."""
+import inspect
 import re
 import threading
 import time
@@ -68,7 +69,8 @@ class Basics(helpers.LinkCase):
         link, sim = self.make()
         public = sorted(n for n in dir(link) if not n.startswith("_"))
         self.assertEqual(public, ["close", "connect", "identity", "pause_polling", "poll", "polling_paused", "query",
-                                  "ready", "resume_polling", "set", "state", "subscribe"])
+                                  "read_flash", "ready", "resume_polling", "set", "state", "subscribe"])
+        self.assertEqual(list(inspect.signature(link.read_flash).parameters), ["progress", "cancel"])   # (no command)
 
 
 class Pacing(helpers.LinkCase):

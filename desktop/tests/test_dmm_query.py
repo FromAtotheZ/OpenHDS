@@ -47,10 +47,11 @@ class TheForm(unittest.TestCase):
         self.assertIsNone(command.merge_key)
         self.assertEqual(command.needs, table.PATCH_OR_SAFE)            # as :DECode? (safe mode answers with its own line)
         self.assertEqual(command.requires, ())                          # it answers in every mode
-        self.assertEqual(TABLE[":DECode"].query_args, ("M", "L", "T", "S"))     # L: the packet log, T: the themes, S: the sensors
+        self.assertEqual(TABLE[":DECode"].query_args[:6], ("M", "L", "T", "S", "C", "R"))   # L: the packet log, T: the themes,
+        #                                                   S: the sensors, C: what the build has, R (and R <list>): the menus
         self.assertEqual(TABLE[":DECode"].reply, table.Reply.TEXT)      # read up to the line `# end`
         self.assertEqual(build_query(":DECode").data, b":DECode?")      # the report is asked for as before
-        self.assertEqual(table.query_arguments(TABLE[":DECode"]), [None, "M", "L", "T", "S"])
+        self.assertEqual(table.query_arguments(TABLE[":DECode"])[:7], [None, "M", "L", "T", "S", "C", "R"])
         self.assertEqual(table.query_arguments(TABLE[":CH1:SCALe"]), [None])
         self.assertEqual(table.query_arguments(TABLE[":AUToseton"]), [])
 
@@ -97,7 +98,8 @@ class TheForm(unittest.TestCase):
                 gate.check(data)
 
     def test_the_lexical_stage_alone_lets_one_word_of_letters_through_and_no_more(self):
-        """What may stand behind a query is the table's to say; the shape is: one blank, one word of letters."""
+        """What may stand behind a query is the table's to say; the shape is: one blank, one word of letters (or a
+        letter, a blank and a word of letters, for `:DECode? R TRIGGER`: tests/test_caps.py)."""
         self.assertEqual(gate.lexical(b":CH1:SCALe? M"), (":CH1:SCALe", "query", "M"))      # (the table stage refuses it)
         for data in (b":DECode? 1", b":DECode? M 1", b":DECode?M", b":DECode?  M", b":DECode? M ", b":DECode? M1",
                      b":DECode? M?", b":DECode? ", b":DECode? M.5"):

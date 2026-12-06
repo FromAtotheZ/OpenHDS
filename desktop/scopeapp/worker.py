@@ -5,7 +5,8 @@
                   traffic on the link's own thread, one command at a time.
     ScopeClient   lives in the GUI thread. `query` and `set` return at once with a request number;
                   the result comes back later as a call of the callback you gave (in the GUI
-                  thread) and as the signal `replied`. Nothing here waits.
+                  thread) and as the signal `replied`. `read_flash` hands the link's flash read
+                  (the backup) over the same way, with its progress. Nothing here waits.
 
 A request that can never be sent (unknown path, bad value, a caution command without
 confirmed=True) raises at the call, as scopelink does, before anything is queued. What depends on
@@ -19,14 +20,15 @@ Two things about the link that others need without touching it: `log_path`, the 
 use writes its commands and replies to, and `presence`, which says whether the scope is on the bus
 at all, as a scope or as the drive of a firmware update (links.SimPresence / UsbPresence).
 """
+import threading
 import time
 
 from PySide6 import QtCore
 
 from scopelink import table as command_table
-from scopelink.errors import ConfirmationRequired, LinkClosed, ScopeLinkError
+from scopelink.errors import Cancelled, ConfirmationRequired, LinkClosed, ScopeLinkError
 
-from . import links
+from . import features, links
 from .commandlog import CommandLog
 
 IDLE = "idle"                       # no link yet; the other states are scopelink's LinkState values
@@ -44,6 +46,7 @@ class ScopeWorker(QtCore.QObject):
     """Worker-thread side. Signals are emitted from this thread or from the link's thread."""
     linkEvent = QtCore.Signal(int, str, object, str)          # generation, state, Identity or None, reason
     finished = QtCore.Signal(int, object, object, float)      # request id, value, error or None, seconds
+    progressed = QtCore.Signal(int, int, int)                 # request id, pieces done, pieces in all (read_flash)
     logLine = QtCore.Signal(float, str, str)                  # time.time(), mark, text
     opened = QtCore.Signal(str)                               # the log file of the link just made
 
@@ -103,6 +106,10 @@ class ScopeWorker(QtCore.QObject):
         try:
             if request.kind == "query":
                 future = link.query(request.path, request.value)        # (a query's value is its text, if it has one)
+            elif request.kind == "flash":                               # (its value is the event that cancels it)
+                def progress(done, total, id_=request.id):
+                    self.progressed.emit(id_, done, total)
+                future = link.read_flash(progress=progress, cancel=request.value)
             else:
                 future = link.set(request.path, request.value, confirmed=request.confirmed)
         except ScopeLinkError as e:
@@ -110,7 +117,7 @@ class ScopeWorker(QtCore.QObject):
             return
 
         def done(f, request=request):
-            error = f.exception()
+            error = Cancelled("cancelled") if f.cancelled() else f.exception()
             self.finished.emit(request.id, None if error else f.result(), error, time.perf_counter() - started)
         future.add_done_callback(done)
 
@@ -133,6 +140,7 @@ class ScopeClient(QtCore.QObject):
         self.log = CommandLog(self)
         self.sets = []                          # every set handed to the link: (path, value)
         self._callbacks = {}
+        self._progress = {}                     # request id -> progress(done, total) of a flash read
         self._kinds = {}
         self._next_id = 0
         self._generation = 0
@@ -143,6 +151,7 @@ class ScopeClient(QtCore.QObject):
         self._post.connect(self._worker.handle)
         self._worker.linkEvent.connect(self._on_link_event)
         self._worker.finished.connect(self._on_finished)
+        self._worker.progressed.connect(self._on_progress)
         self._worker.logLine.connect(self.log.append)
         self._worker.opened.connect(self._on_opened)
         self._thread.start()
@@ -157,6 +166,12 @@ class ScopeClient(QtCore.QObject):
     def patch(self):
         """May the patch commands (:MEMory, :DECode) be used?"""
         return self.connected and self.identity is not None and self.identity.patch
+
+    @property
+    def features(self):
+        """What the connected firmware has, asked by name: `client.features.has("plog")` (scopeapp.features: the
+        scope's own `:DECode? C` where it sent it, else its build number). Nothing while not connected."""
+        return features.of(self.identity) if self.connected else features.NONE
 
     def open(self):
         """Look for the scope and connect. The outcome arrives as stateChanged."""
@@ -211,6 +226,17 @@ class ScopeClient(QtCore.QObject):
         self.sets.append((path, value))
         return self._request("set", path, value, confirmed, callback)
 
+    def read_flash(self, callback=None, progress=None):
+        """The scope's whole internal flash, read twice and compared by the link (scopelink Link.read_flash: only
+        `:MEMory? F`, only where the firmware has it): callback(data, error, seconds) in the GUI thread, and
+        progress(done, total) there after each piece. Returns a threading.Event: set it to cancel (the piece on its
+        way is let finish; the callback then gets scopelink's Cancelled). Not a reply of a command: no `replied`."""
+        cancel = threading.Event()
+        request_id = self._request("flash", None, cancel, False, callback)
+        if progress is not None:
+            self._progress[request_id] = progress
+        return cancel
+
     def _request(self, kind, path, value, confirmed, callback):
         self._next_id += 1
         self._callbacks[self._next_id] = callback
@@ -223,12 +249,20 @@ class ScopeClient(QtCore.QObject):
         """Requests that have not been answered yet."""
         return len(self._kinds)
 
+    @QtCore.Slot(int, int, int)
+    def _on_progress(self, request_id, done, total):
+        progress = self._progress.get(request_id)
+        if progress is not None:
+            progress(done, total)
+
     @QtCore.Slot(int, object, object, float)
     def _on_finished(self, request_id, value, error, seconds):
         kind, path = self._kinds.pop(request_id, (None, None))
         callback = self._callbacks.pop(request_id, None)
+        self._progress.pop(request_id, None)
         if kind is None:
             return
-        self.replied.emit(kind, path, value, error, seconds)
+        if kind != "flash":                     # (512 KB of flash is no command's reply)
+            self.replied.emit(kind, path, value, error, seconds)
         if callback is not None:
             callback(value, error, seconds)

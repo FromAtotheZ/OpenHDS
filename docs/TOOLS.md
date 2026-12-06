@@ -13,13 +13,14 @@ the first lines, for its options. Run them from the project folder.
 | `tools/setup_stock.py` | Checks OWON's update file and unpacks it into `extracted/` | OWON's `Scope.upp` |
 | `tools/build_patch.py` | Compiles `fw/`, applies the patch to the stock image, writes `fw/build/usb/Scope.upp` | stock file, Arm toolchain |
 | `tools/stack_check.py` | Deepest stack use of the patch's call chains (limit 520 bytes) | a build |
-| `tools/check_package.py` | Checks the finished image and package independently of the build script | a build |
+| `tools/check_package.py` | Checks the finished image and package independently of the build script; also that the patch's own code holds no way to write the flash (no flash controller register, no unlock key, no stock erase or program routine but keepset's parameter page save) and no system reset | a build |
+| `tools/test_check_package.py` | Tests of those code checks on made-up images; two more on OWON's image and your build when they are there | |
 | `tools/scpi_proof.py` | Runs the reworked SCPI command tree in emulation against the stock one | a build, `unicorn`, `capstone` |
 | `tools/test_ram2.py` | Checks that the linker script places the second RAM region as it says | Arm toolchain |
 | `tools/upp_tool.py` | Unpacks and repacks `.upp` update files | |
 | `tools/keil_rwdata.py` | Works out the firmware's initial RAM contents from the image | stock file |
 | `tools/tc_tables.py` | Writes `fw/tc_tables.h`, the thermocouple tables of the meter's sensors, from NIST's ITS-90 coefficients (`tools/data/its90_tc.json`); `--check` only checks them | |
-| `fw/test/run_tests.py` | Compiles and runs the firmware's host tests on the PC | `gcc` |
+| `fw/test/run_tests.py` | Compiles and runs the firmware's host tests on the PC; `CFLAGS_EXTRA` adds compiler flags (the CI's sanitizer run) | `gcc` |
 
 ## Making a release for other people
 
@@ -30,13 +31,14 @@ the first lines, for its options. Run them from the project folder.
 | `tools/fwpatch.py info` | Says what a patch file needs and makes |
 | `tools/fwpatch.py page` | Puts one or more patches into the patcher page: one HTML file to hand out. With one patch per model the page picks the right one from the OWON file the user chooses; when one OWON file has several patches (the HDS272 V8 file: HDS272, HDS272S, HDS272S way back) the page asks which to make |
 | `tools/model_package.py` | Our package for another model: the same program with that model's name and version, cut to the length of OWON's program. `model_name=` puts another name on it, `rename()` puts another name on OWON's own file |
-| `tools/make_release.py` | One build and a folder of OWON's files: the page with all patches, a table of the OWON files they need (`models.md`), a patch file per model in `patches/` (`<model>_build<N>_needs-OWON-<OWON's entry>.hdspatch`), and `patch-files-for-python_build<N>.zip` of them. Attach the app zip, the page and that zip to a release: GitHub lists a release's files by name, so they show in that order. `DERIVED` lists models made from another model's file (the HDS272S on V8) |
+| `tools/make_release.py` | One build and a folder of OWON's files: the page with all patches, a table of the OWON files they need (`models.md`), a patch file per model in `patches/` (`<model>_build<N>_needs-OWON-<OWON's entry>.hdspatch`), and `patch-files-for-python_build<N>.zip` of them. Attach the app zip, the page and that zip to a release: GitHub lists a release's files by name, so they show in that order. `DERIVED` lists models made from another model's file (the HDS272S on V8). It prints the SHA-256 of every file it writes and puts those of the page and the zip in `sha256_build<N>.md`, a block for the release notes (not a release file); `--sha256 FILE...` makes that block for any files, the app zip with them |
 | `tools/patcher.html` | The patcher page: the same as `apply`, in a browser, with nothing sent anywhere |
 | `tools/patcher_node.js` | Runs the page's code on files with Node; a fifth argument chooses when the OWON file has several patches |
 | `tools/test_fwpatch.py` | Tests of the patch tool and of the page's code |
 | `tools/test_patcher_browser.js` | Drives the page in headless Edge or Chrome and in headless Firefox, and compares the saved file |
 | `tools/test_model_package.py` | Tests of the package tool |
-| `tools/test_make_release.py` | The release tool on the real files (yours; never in the repository): the HDS272S entries and the page's choice |
+| `tools/test_make_release.py` | The release tool on the real files (yours; never in the repository): the HDS272S entries and the page's choice; the SHA-256 block without them |
+| `tools/publish_guard.py` | Before a push: fails on what must never be in the public repository (an update file, a flash image, a file `.gitignore` keeps out, a file over 5 MB, decompiler names, an e-mail address). The CI runs it too |
 
 ## The emulator (no scope needed)
 
@@ -55,6 +57,8 @@ Needs the stock file, `unicorn` and `pillow`. See [tools/emu/README.md](../tools
 | `tools/scope_usb.py` | Sends commands and queries; reads the screen's samples |
 | `tools/decode_remote.py` | Drives the on-scope decoder: set it up, start a hunt, read the report |
 | `tools/usb_update.py` | Installs a package on a scope that runs the patch, without key presses |
+| `tools/usb_backup.py` | A read-only backup of the chip's whole flash without a probe (`:MEMory? F`, build 29354375 on), read twice and compared ([RECOVERY.md](RECOVERY.md) part 1); the app's Device dialog, Backup page, does the same |
+| `tools/gen_protocol_test.py` | Decode tests on a real scope with its own generator as the signal (CH1 wired to Gen Out; build 29362076 on): plays each protocol's signal (`:DECode GEN L`), lets the scope decode it and checks the result; puts every setting it changes back, the generator output off. Run it with the desktop app's Python (numpy, pyusb) |
 | `tools/theme_apply.py` | Sends a colour theme from `themes/` to the scope for a look (it lasts until power-off; the app's Themes page saves themes in the scope's own slots) |
 | `tools/theme_editor.html` | Makes a theme in the browser, with a preview |
 | `tools/bode.py` | Gain and phase against frequency, with the scope's own generator |
@@ -104,6 +108,30 @@ from the `desktop` folder, with PyInstaller installed; see "Running without Pyth
 Pages: Oscilloscope (live view, recordings, DMX / RDM checks), Remote (the scope's screen and keys), Multimeter (with
 the sensor and the limit alarm), Generator, Themes, Device, Update. [desktop/README.md](../desktop/README.md) describes them; `desktop/tools/shoot.py`
 makes screenshots of every page for review.
+
+The Device dialog's Backup page backs up the scope's flash over USB as `tools/usb_backup.py` does (the same three
+files; no Python needed). Keep the file on your PC: it holds OWON's code and your scope's calibration and serial number.
+
+### The app's SCPI bridge (pyvisa, scripts)
+
+With the app running and the bridge switched on (Device dialog, SCPI bridge page, or `python -m scopeapp --bridge
+[PORT]`), programs on the same PC can send SCPI lines to the scope through the app: it listens on 127.0.0.1 only, port
+5025 unless you choose another, one client at a time, and is off by default.
+
+```python
+import pyvisa
+scope = pyvisa.ResourceManager("@py").open_resource("TCPIP0::127.0.0.1::5025::SOCKET")
+scope.read_termination = scope.write_termination = "\n"
+print(scope.query("*IDN?"))
+```
+
+Every line goes through the app's own gate, the same as a command typed in its Device dialog: only commands on the
+app's list, in its spelling, and never the do-not-send list or anything the app would ask you about first (`*RST`,
+Autoset, the mode, a waveform such as `:FUNCtion SINe` - it switches the generator's output on - and the like). A
+refused line gets `ERR refused: <why>` and never reaches the scope; while the app is in the middle of a capture loop,
+a Bode sweep or an update, a line gets `ERR busy: <why>`. A query's reply comes back with LF (a `:DECode?` report ends
+with the line `# end`), a binary reply as an IEEE 488.2 block, a setting answers nothing. The details are under "SCPI
+bridge" in [desktop/README.md](../desktop/README.md).
 
 ## Commands the patch adds to the scope
 

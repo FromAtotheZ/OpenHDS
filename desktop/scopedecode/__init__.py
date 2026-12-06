@@ -56,25 +56,31 @@ The other protocols the scope's firmware decodes (fw/proto.c, fw/decoder.c) are 
 with a function of its own that returns ProtoPackets - a Packet (bytes, a flag and a span per byte,
 complete or not) with `protocol`, `title`, `summary`, `errors`, `fields` and `details` on top:
 
-    decode_uart(samples, sample_rate, baud=None, fmt="8N1", inverted=False)     RS-232 / RS-485 bytes
+    decode_uart(samples, sample_rate, baud=None, fmt="8N1", inverted=False,     RS-232 / RS-485 bytes; any of
+                msb_first=False)                                            5-9 data bits, N E O M S, 1-2 stop
+    decode_modbus(samples, sample_rate, baud=None, fmt="auto", inverted=False)  Modbus RTU frames (RS-485)
     decode_lin(samples, sample_rate, baud=None, inverted=False)                 LIN frames
-    decode_i2c(scl, sda, sample_rate)                                           I2C transfers
-    decode_spi(clock, data, sample_rate)                                        SPI mode 0 frames
-    decode_can(samples, sample_rate, bit_rate=None, inverted=False)             CAN frames, 11 and 29 bit
+    decode_i2c(scl, sda, sample_rate)                                           I2C transfers, 7 and 10 bit
+    decode_spi(clock, data, sample_rate, mode=0, bits=8, msb_first=True)        SPI frames, modes 0-3
+    decode_can(samples, sample_rate, bit_rate=None, inverted=False,             CAN frames, 11 and 29 bit;
+               sample_point=75)                                             error and overload frames
     decode_ws2812(samples, sample_rate, inverted=False)                         WS2812 colour bytes
     decode_nec(samples, sample_rate, inverted=False)                            NEC infrared codes
     decode_protocol(name, samples, sample_rate, second=None, **options)         any of them, by name
 
-A bit rate of None is measured from the record. They raise the same errors as decode(), and
+A bit rate of None is measured from the record (UART, Modbus and LIN also try half and a third of
+it: the packets' `other_rates` say when another rate reads as well). They raise the same errors as decode(), and
 NoBitRate when a bit rate cannot be measured; a sample rate too low for the protocol is an
-UnsupportedRate, never a guess. What each one reads and how is in its module (`uart`, `i2c`,
-`spi`, `can`, `ws2812`, `nec`; `logic` for levels and bit time, `protocol` for the packet). They
-were tried on computed signals only - the ones the firmware's host tests use - not on a real bus.
+UnsupportedRate, never a guess. What each one reads and how is in its module (`uart`, `modbus`,
+`i2c`, `spi`, `can`, `ws2812`, `nec`; `logic` for levels and bit time, `protocol` for the packet).
+They were tried on computed signals only - the ones the firmware's host tests use - not on a real
+bus. Modbus RTU is the app's own: the scope's firmware does not decode it.
 """
-from . import can, core, decoders, i2c, levels, logic, nec, packets, protocol, senders, spi, uart, ws2812
+from . import can, core, decoders, i2c, levels, logic, modbus, nec, packets, protocol, senders, spi, uart, ws2812
 from .can import decode_can
 from .core import BIT_RATE, RATE_TOLERANCE, BadSamples, DecodeError, NoBitRate, NoLevels, UnsupportedRate, decoder_for
 from .i2c import decode_i2c
+from .modbus import decode_modbus
 from .nec import decode_nec
 from .packets import ByteFlag, Packet, PacketKind, RdmHeader
 from .protocol import ProtoPacket, Span
@@ -87,9 +93,10 @@ from .ws2812 import decode_ws2812
 __all__ = ["decode", "decode_senders", "decoder_for", "good_bytes", "doubtful", "bursts", "Packet", "PacketKind",
            "ByteFlag", "RdmHeader", "DecodeError", "UnsupportedRate", "NoLevels", "BadSamples", "BIT_RATE",
            "TAIL_SAMPLES", "core", "decoders", "levels", "packets", "senders",
-           "decode_uart", "decode_lin", "decode_i2c", "decode_spi", "decode_can", "decode_ws2812", "decode_nec",
+           "decode_uart", "decode_modbus", "decode_lin", "decode_i2c", "decode_spi", "decode_can", "decode_ws2812",
+           "decode_nec",
            "decode_protocol", "PROTOCOL_NAMES", "TWO_WIRE", "UART_FORMATS", "ProtoPacket", "Span", "NoBitRate",
-           "logic", "protocol", "uart", "i2c", "spi", "can", "ws2812", "nec"]
+           "logic", "protocol", "uart", "modbus", "i2c", "spi", "can", "ws2812", "nec"]
 
 TAIL_SAMPLES = 32           # samples the experiment cut from the end of a two-channel record (see above)
 
@@ -108,9 +115,10 @@ def decode(samples, sample_rate, inverted=False):
     return core.decode_codes(core.as_codes(samples, inverted), name, spb, sample_rate)
 
 
-PROTOCOL_NAMES = ("uart", "lin", "i2c", "spi", "can", "ws2812", "nec")     # what decode_protocol takes
+PROTOCOL_NAMES = ("uart", "modbus", "lin", "i2c", "spi", "can", "ws2812", "nec")     # what decode_protocol takes
 TWO_WIRE = ("i2c", "spi")                   # ... and which of them read two wires: clock, then data
-_ONE_WIRE = {"uart": decode_uart, "lin": decode_lin, "can": decode_can, "ws2812": decode_ws2812, "nec": decode_nec}
+_ONE_WIRE = {"uart": decode_uart, "modbus": decode_modbus, "lin": decode_lin, "can": decode_can,
+             "ws2812": decode_ws2812, "nec": decode_nec}
 
 
 def decode_protocol(name, samples, sample_rate, second=None, **options):

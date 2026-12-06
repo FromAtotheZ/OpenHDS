@@ -2,12 +2,14 @@
 
 The lines are the link's own log lines (the ones it writes to desktop/logs), handed over through
 scopelink's `observer`: `>` a command sent, `<` its reply, `~` bytes dropped, `!!` a timeout or
-other trouble, `--` a state change. One more kind is added by the app itself and never comes from
-the link: `xx`, a command typed by hand that was not sent (`refuse`, `declined`).
+other trouble, `--` a state change. Two more kinds are added by the app itself and never come from
+the link: `xx`, a command typed by hand, or a line of the local SCPI bridge, that was not sent
+(`refuse`, `declined`), and `==`, the app's own word on one of its actions that takes many
+commands (`action`: the flash backup started, written, cancelled, failed or not started, and why).
 
 `exchanges()` folds the lines into what a person reads: one row per command with its reply and
-how long it took; a set together with its read-back; a row for each refusal, problem and state
-change. The Bench uses `last_exchange` for its status line.
+how long it took; a set together with its read-back; a row for each refusal, problem, state
+change and action. The Bench uses `last_exchange` for its status line.
 
 The model keeps the newest `limit` lines.
 """
@@ -18,8 +20,11 @@ from dataclasses import dataclass
 
 from PySide6 import QtCore
 
-SENT, REPLY, DROPPED, TROUBLE, STATE, NOT_SENT = ">", "<", "~", "!!", "--", "xx"
-WHAT = {SENT: "sent", REPLY: "reply", DROPPED: "dropped", TROUBLE: "problem", STATE: "link", NOT_SENT: "not sent"}
+SENT, REPLY, DROPPED, TROUBLE, STATE, NOT_SENT, ACTION = ">", "<", "~", "!!", "--", "xx", "=="
+WHAT = {SENT: "sent", REPLY: "reply", DROPPED: "dropped", TROUBLE: "problem", STATE: "link", NOT_SENT: "not sent",
+        ACTION: "app"}
+ACTION_STATES = ("ok", "bad", "note")
+_ACTION_SEP = " · "                 # an action's line: `<what> · <state> · <text>`
 COLUMNS = ("Time", "What", "Text")
 POLLING = (":DATa:WAVe:SCReen:HEAD?", ":DATa:WAVe:SCReen:CH1?", ":DATa:WAVe:SCReen:CH2?", ":TRIGger:STATus?",
            # what the Multimeter and the Generator page ask again and again while they are on show
@@ -28,6 +33,7 @@ POLLING = (":DATa:WAVe:SCReen:HEAD?", ":DATa:WAVe:SCReen:CH1?", ":DATa:WAVe:SCRe
     f":FUNCtion:{name}?" for name in ("FREQuency", "PERiod", "AMPLitude", "OFFSet", "HIGHt", "LOW", "SYMMetry", "DTYCycle",
                                       "WIDTh", "RISing", "FALing"))
 TYPED = " (typed) · "
+BRIDGE = " (bridge) · "             # a line of the local SCPI bridge (scopeapp.bridge) that was not sent
 _FRAME = re.compile(r"\[(\d+) bytes\]")
 
 
@@ -98,13 +104,21 @@ class CommandLog(QtCore.QAbstractTableModel):
         self.endResetModel()
         self.version += 1
 
-    def refuse(self, typed, why):
-        """A typed command that is not sent: it shows in the log and never reaches the scope."""
-        self.append(time.time(), NOT_SENT, f"{typed}{TYPED}refused: {why}")
+    def refuse(self, typed, why, via=TYPED):
+        """A typed command that is not sent: it shows in the log and never reaches the scope. via: TYPED (the
+        Device dialog's line) or BRIDGE (a line of the local SCPI bridge)."""
+        self.append(time.time(), NOT_SENT, f"{typed}{via}refused: {why}")
 
     def declined(self, typed):
         """A typed command the user did not confirm."""
         self.append(time.time(), NOT_SENT, f"{typed}{TYPED}not sent: you chose Cancel")
+
+    def action(self, what, text, state="note"):
+        """The app's own word on one of its actions (`Flash backup`): a row of its own, `what` where a command stands
+        and `text` as its reply. state: ok (green), bad (red: it failed or did not start), note."""
+        if state not in ACTION_STATES:
+            raise ValueError(f"state {state!r} is not one of {', '.join(ACTION_STATES)}")
+        self.append(time.time(), ACTION, _ACTION_SEP.join((what, state, text)))
 
     # ---- reading ----
 
@@ -162,8 +176,13 @@ class CommandLog(QtCore.QAbstractTableModel):
                 close(text, "bad", duration(stamp - pending[0]))
             elif mark == NOT_SENT:
                 unanswered()
-                typed, _, reply = text.partition(TYPED)
-                out.append(Exchange(stamp, f"{typed} (typed)", reply, "not sent", "bad"))
+                via = max((TYPED, BRIDGE), key=text.rfind)          # (the marker the app put there is the last one)
+                typed, _, reply = text.rpartition(via)
+                out.append(Exchange(stamp, f"{typed} ({via.strip(' ·()')})", reply, "not sent", "bad"))
+            elif mark == ACTION:
+                unanswered()
+                what, state, reply = text.split(_ACTION_SEP, 2)
+                out.append(Exchange(stamp, what, reply, "", state))
             else:                                           # dropped bytes, a state change, trouble on its own
                 unanswered()
                 out.append(Exchange(stamp, "", text, "", "bad" if mark == TROUBLE else "note"))

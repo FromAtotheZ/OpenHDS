@@ -4,6 +4,8 @@ OpenHDS installs over USB through OWON's own bootloader, which an update never t
 undone without opening the scope (part 2). The one that cannot is a scope that stays dark after an install: its
 program then has to be written back with a debug probe. If you have a probe, **take a backup before your first
 install** (part 4). With it, everything OpenHDS or an update can change can be put back exactly as it was.
+Without a probe, take the same backup over USB once OpenHDS runs (part 1, `tools/usb_backup.py`), before the
+next install.
 
 Everything here was done on one HDS2202S. The other models run the same program, but their boards have not been
 looked at: check the header and the pads on yours before you connect anything.
@@ -14,6 +16,13 @@ looked at: check the header and the pads on yours before you connect anything.
   folder `system` holds the settings and the calibration the scope works with, and OpenHDS keeps its own files
   and logs there too. Set USB back to HID. Some failures (and OWON's factory reset) format this drive; with the
   copy you put the files back the same way.
+- **The internal flash, over USB** (OpenHDS build 29354375 on, not in safe mode): `python tools/usb_backup.py`
+  reads the chip's whole flash twice over the same USB link as `tools/scope_usb.py`, checks that both reads are the
+  same, and writes `backups/usb_<date>_<time>/flash.bin`, the same file the probe backup of part 4 makes. The scope
+  keeps running and nothing on it changes. Writing it back still needs a probe (part 5), but you have the file before
+  anything goes wrong. It holds OWON's code and your scope's calibration and serial number: keep it on your PC and
+  never attach it to an issue. The desktop app does the same without Python: Device dialog, Backup page, "Back up the
+  scope's flash..." writes the same three files into `usb_<date>_<time>` in a folder you choose.
 - **OWON's update file** for your model, from OWON's site ([release/INSTALL.md](../release/INSTALL.md) says which
   one). Keep it on the PC: the scope deletes the copy on its drive after every install.
 - **The OpenHDS release** you installed.

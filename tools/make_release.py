@@ -2,6 +2,7 @@
 """Release files for every model: one patch file per model and one patcher page that holds them all.
 
     python tools/make_release.py BUILD.upp OWON_FOLDER OUT_FOLDER
+    python tools/make_release.py --sha256 FILE...      only the release notes' SHA-256 block for these files
 
 BUILD.upp      our patched package for the HDS2202S (fw/build/usb/Scope.upp of tools/build_patch.py)
 OWON_FOLDER    OWON's own update files, each `Scope.upp` in a folder of its own (as OWON's zips unpack); files whose
@@ -11,7 +12,10 @@ OUT_FOLDER     gets OpenHDS_patcher_build<N>.html (all patches inside: the one f
                model as it is sold, the entry of OWON's download page whose file it needs, e.g.
                HDS3202S_build<N>_needs-OWON-HDS3202S_V2.hdspatch), and patch-files-for-python_build<N>.zip (patches/,
                models.md, a README) to attach to a release in their place. GitHub lists a release's files by name, case
-               ignored: OpenHDS-Desktop-windows.zip, the page, then this zip.
+               ignored: OpenHDS-Desktop-windows.zip, the page, then this zip. Last, sha256_build<N>.md: the SHA-256 of
+               the page and the zip as a block for the release notes (not a release file: a release has exactly three).
+               The SHA-256 of every file written is printed at the end. `--sha256` makes the same block for any files:
+               the app zip is made after this, and the notes list all three of a release's files.
 
 The HDS2202S package is used as it is (the one installed on the scope this project is developed on); every other
 model's package comes from tools/model_package.py (the same program, that model's name and version, cut to the
@@ -55,7 +59,33 @@ def tier(model):
     return "not tested: older board generation, other FPGA design"
 
 
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sha256_block(paths):
+    """The release notes' block: each file's SHA-256 in sha256sum's format (file names only, no folders), in a code
+    block, and how to check a download."""
+    lines = "\n".join(f"{sha256_file(p)}  {os.path.basename(p)}" for p in paths)
+    return ("**Check your download.** The SHA-256 of each file of this release is below. To see a file's: on Windows "
+            "`certutil -hashfile <file> SHA256` in a Command Prompt, on macOS `shasum -a 256 <file>`, on Linux "
+            "`sha256sum <file>`. The long number it prints must be the one here (upper or lower case does not matter); "
+            "if it is not, the file is not the one released: do not use it.\n\n"
+            f"```\n{lines}\n```\n")
+
+
 def main(argv):
+    if argv[:1] == ["--sha256"]:
+        missing = [p for p in argv[1:] if not os.path.isfile(p)]
+        if missing or len(argv) < 2:
+            print("Not done. No such file: " + ", ".join(missing) if missing else "Not done. Name the files.")
+            return 1
+        print(sha256_block(argv[1:]), end="")
+        return 0
     if len(argv) != 3:
         print(__doc__)
         return 2
@@ -134,8 +164,17 @@ def main(argv):
         for f in sorted(os.listdir(os.path.join(out, "patches"))):
             z.write(os.path.join(out, "patches", f), "patches/" + f)
     print(f"  {os.path.basename(pzip)}  {os.path.getsize(pzip):,} bytes")
+    sums = os.path.join(out, f"sha256_build{n}.md")
+    with open(sums, "w", encoding="utf-8", newline="\n") as f:
+        f.write(sha256_block([page, pzip]))
+    print(f"  {os.path.basename(sums)}  the SHA-256 block for the release notes (the page and the zip; add the app zip's"
+          f" with --sha256)")
     for x in left_out:
         print(f"  left out: {x}")
+    print("SHA-256 of the files written:")
+    for p in [page, os.path.join(out, "models.md")] + \
+            [os.path.join(out, "patches", f) for f in sorted(os.listdir(os.path.join(out, "patches")))] + [pzip]:
+        print(f"  {sha256_file(p)}  {os.path.relpath(p, out).replace(os.sep, '/')}")
     return 0
 
 

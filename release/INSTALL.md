@@ -86,6 +86,16 @@ error 4" and starts as before, unchanged. A scope only takes files of its own fi
   need it with the page.
 - **A USB cable and a charged battery.**
 
+**Check the page you downloaded.** The release notes end with the SHA-256 of each file of the release, a long number
+that only that exact file has (releases after build-29300615). On Windows, open a Command Prompt in the folder of the download and type
+
+    certutil -hashfile OpenHDS_patcher_build<N>.html SHA256
+
+(with the build number of your file). On macOS it is `shasum -a 256 <file>`, on Linux `sha256sum <file>`. The number
+it prints must be the one in the notes' line for `OpenHDS_patcher_build<N>.html` (upper or lower case does not matter).
+If it is not, the file is not the one we released: do not use it, download it again from the release page. The same
+works for the other two files of a release.
+
 ## 1. Bring the scope to OWON's current version first
 
 The patched file replaces the scope's main program and nothing else. The other part of an OWON update, the one for

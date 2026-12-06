@@ -10,6 +10,7 @@ refuses anything that is not V2.5.1 underneath.
 """
 import hashlib
 import os
+import re
 import struct
 import zlib
 
@@ -132,12 +133,10 @@ class Image:
                 self.bytes_at(0x08047EC9, 1) == b"\x02")
 
     def build_id(self):
-        """The patch's build number (the text after ` build=` in its report), or None."""
-        at = self.data.find(b" build=")
-        if at < 0:
-            return None
-        digits = self.data[at + 7:at + 20].split(b"\n")[0].split(b"\0")[0]
-        return digits.decode("ascii", "replace") if digits.isdigit() else None
+        """The patch's build number (the digits after the first ` build=` that has some: the report's, or since
+        step 47 the capability line's `# caps build=<N> model=...`), or None."""
+        m = re.search(rb" build=(\d{1,12})(?!\d)", self.data)
+        return m.group(1).decode("ascii") if m else None
 
     def check(self):
         """Raise ImageError unless this is firmware V2.5.1 (stock or patched)."""

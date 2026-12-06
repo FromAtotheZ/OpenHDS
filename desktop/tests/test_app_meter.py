@@ -513,7 +513,51 @@ class ChargeAndLog(MeterCase):
         self.assertEqual((full[0].lo, full[0].hi, full[0].unit), (1.2345, 1.2345, "V"))
         self.assertGreaterEqual(sum(r.marks for r in got.rows), 12)
         self.assertTrue(any("0/OL" in r.flags for r in got.rows))
+        self.assertEqual({r.status for r in got.rows}, {"ok", "overload"})
+        self.assertEqual((got.summary.function, got.summary.unit), ("DCV", "V"))
+        self.assertEqual(got.summary.count, sum(r.n for r in got.rows))
         self.assertEqual(sets(sim), [])                                 # logging only asks
+
+    def test_a_log_on_change_that_ends_by_itself(self):
+        meter, client, sim = self.clocked()
+        path = os.path.join(self.folder, "change.csv")
+        self.assertTrue(meter.start_log(path, "event", band=1.0, duration=3.0))
+        self.assertEqual((meter.log.interval, meter.log.band, meter.log.duration), ("event", 1.0, 3.0))
+        ah.pump(lambda: meter.log.readings >= 5, "readings")
+        self.input[2] = 1.3
+        ah.pump(lambda: not meter.log.running, "the end of the set duration")
+        self.assertIn("the set duration of 3 s is over", self.said[-1])
+        self.assertTrue(meter.polling)                                  # the panel is on show: the readings go on
+        got = meterlog.load(path)
+        self.assertEqual([r.mean for r in got.rows], [1.2345, 1.3])
+        self.assertEqual({r.status for r in got.rows}, {"ok"})
+        self.assertEqual(got.stop_why, "the set duration of 3 s is over")
+        self.assertGreaterEqual(got.summary.count, 25)
+        self.assertEqual(sets(sim), [])
+
+    def test_the_log_takes_the_panels_choices(self):
+        meter, client, sim = self.clocked()
+        meter.log_interval, meter.log_band, meter.log_duration = "event", 5.0, "10min"
+        self.assertTrue(meter.start_log(os.path.join(self.folder, "choices.csv")))
+        self.assertEqual((meter.log.interval, meter.log.band, meter.log.duration), ("event", 5.0, 600.0))
+        self.assertAlmostEqual(meter.log.left(meter.clock()), 600.0, delta=0.5)
+        meter.stop_log()
+        self.assertEqual(meter.log.ended, "")
+
+    def test_while_the_scopes_hold_is_on_the_log_says_held(self):
+        meter, client, sim = self.clocked()
+        path = os.path.join(self.folder, "held.csv")
+        meter.start_log(path, "1s")
+        ah.pump(lambda: meter.log.rows >= 2, "rows")
+        meter.set_hold(True)
+        self.settled(meter, client)
+        rows = meter.log.rows
+        self.now += 5.0                                                 # five seconds of HOLD (this clock moves with the
+        ah.pump(lambda: meter.log.rows > rows and meter.log.recent[-1].status == "held", "a held row")    # readings)
+        meter.set_hold(False)
+        self.settled(meter, client)
+        meter.stop_log()
+        self.assertIn("held", [r.status for r in meterlog.load(path).rows])
 
     def test_the_log_keeps_the_readings_going_when_the_panel_is_left(self):
         meter, client, sim = self.clocked()

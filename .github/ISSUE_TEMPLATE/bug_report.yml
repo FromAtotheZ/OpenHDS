@@ -7,7 +7,15 @@ body:
       value: |
         If a menu or a key misbehaves on the scope, safe mode turns OpenHDS off until the next power-off:
         hold **Back** while switching on and keep it down for 10 seconds.
-        Please do not post your scope's serial number.
+
+        **Please do not attach or paste:**
+        - OWON's firmware files (`Scope.upp`, patched or not) or anything unpacked from them
+        - flash dumps or backups of your scope
+        - recordings of a real bus that hold device IDs (a DMX / RDM UID, a CAN or I2C address of your equipment)
+        - your scope's serial number: the About page shows it, so cover it in a picture
+
+        A fault that could damage a scope (it switches off, its flash or calibration changes) goes privately to the
+        Security tab instead: see SECURITY.md.
   - type: dropdown
     id: where
     attributes:

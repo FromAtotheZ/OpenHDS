@@ -22,7 +22,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Optional, Tuple
+from typing import FrozenSet, Optional, Tuple
 
 from .errors import ScopeLinkError
 
@@ -529,3 +529,131 @@ def parse_theme_list(text):
         else:
             slots.append(OwnTheme(number, True, tuple(int(v, 16) for v in used.group(2).split(",")), used.group(3)))
     return ThemeList(current, tuple(slots), text)
+
+
+# ---- :DECode? C ----
+
+CAPS_BUILD = 29350435        # the first build that answers `:DECode? C` (and `:DECode? R`); an older one sends its report
+CAPS_PREFIX = "# caps"       # the first words of the reply (fw/decode_ui.c caps_report)
+
+
+@dataclass(frozen=True)
+class Caps:
+    """The reply to `:DECode? C`: what this build has (builds from CAPS_BUILD on). One line, then `# end`:
+
+        # caps build=29350435 model=HDS2202S_LS modes=DMX,UART,...,Pulse fft=Hann,Rect,Blackman queries=C,L,M,R,S,T
+          has=strips,lane,plog,themes,sensors,scope,meter,hv,keypad,guard,glitch,dmxtimes,lowrate,rows
+
+    A word that is missing is empty here (None for the build); names nobody knows are kept: a later build adds them."""
+    build: Optional[int]
+    model: str                   # as the report names it (`HDS2202S_LS`)
+    modes: Tuple[str, ...]       # the Mode row's choices, in the order of `:DECode PROTO`
+    fft: Tuple[str, ...]         # the FFT's windows, in the order of `:DECode OPT`
+    queries: Tuple[str, ...]     # the letters `:DECode?` answers
+    has: FrozenSet[str]          # what the build can do (docs/SCPI.md lists the names)
+    fields: dict = field(compare=False, repr=False, default_factory=dict)   # every `name=value` word, as text
+    text: str = field(compare=False, repr=False, default="")
+    ended: bool = False          # the line `# end` followed
+
+
+def parse_caps(text):
+    """The `:DECode? C` reply, or None when it is none: the report of a build from before the query (`# proto=...`),
+    the safe-mode line, nothing. ParseError only for what is not text at all."""
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text).decode("ascii", "replace")
+    if not isinstance(text, str):
+        raise ParseError(f"not a :DECode? C reply: {text!r}")
+    lines = [ln.strip() for ln in text.strip().splitlines()]
+    words = lines[0].split() if lines else []
+    if words[:2] != CAPS_PREFIX.split():
+        return None
+    fields = {}
+    for word in words[2:]:
+        name, equals, value = word.partition("=")
+        if equals and name:
+            fields.setdefault(name, value)
+
+    def listed(name):
+        return tuple(v for v in fields.get(name, "").split(",") if v)
+    build = fields.get("build", "")
+    return Caps(int(build) if build.isascii() and build.isdigit() else None, fields.get("model", ""), listed("modes"),
+                listed("fft"), listed("queries"), frozenset(listed("has")), fields, text, END_LINE in lines[1:])
+
+
+# ---- :DECode? R <list> ----
+
+ROWS_PREFIX, LISTS_PREFIX = "# rows", "# lists"   # the first words of the replies (fw/decode_ui.c rows_report)
+_ROWS_HEAD = re.compile(r"# rows list=(\S+) n=(\d{1,4})(?: ch=([12]))? title=(.*)")
+
+
+@dataclass(frozen=True)
+class MenuRow:
+    """One row of a list menu as the scope shows it."""
+    index: int                   # 0, 1, ... from the top
+    label: str                   # as shown; a row that belongs to the one above it starts with two blanks
+    value: str                   # as shown: `on` / `off` for a switch, `>` for a row that opens or does something,
+    #                              `deg` for the degree ring (`130 degC`); may be empty
+    grey: bool                   # the row does not apply now: the scope draws it dim
+
+
+@dataclass(frozen=True)
+class MenuRows:
+    """The reply to `:DECode? R <list>`: a list menu's rows (builds from 29350435 on).
+
+        # rows list=TRIGGER n=7 title=TRIGGER
+        0|Level|0.00pV
+        ...
+        6|Force trigger|>|grey
+        # end"""
+    name: str                    # the list: TRIGGER CH HORIZONTAL MEASURE ITEMS MULTIMETER SAVE REFERENCES SYSTEM ABOUT
+    #                              DECODE METER
+    ch: Optional[int]            # CH and ITEMS: the channel whose list it is (the one selected on the scope); else None
+    title: str                   # the list's title as the scope shows it (may hold blanks: `ITEMS CH1`)
+    rows: Tuple[MenuRow, ...]
+    text: str = field(default="", repr=False, compare=False)
+
+    def value(self, label):
+        """The value of the first row with this label (as shown, blanks included), or None."""
+        return next((row.value for row in self.rows if row.label == label), None)
+
+
+def parse_rows(text):
+    """The `:DECode? R <list>` reply. Raises ParseError for anything that is not one list's rows, whole: the
+    `# lists` reply (no list, or one the scope does not offer: parse_list_names), the report of a build from before
+    the query, a reply cut short (no `# end`, fewer rows than n), a row that is not `<n>|<label>|<value>[|grey]`.
+    A label keeps its leading blanks."""
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text).decode("ascii", "replace")
+    if not isinstance(text, str):
+        raise ParseError(f"not a :DECode? R reply: {text!r}")
+    lines = [ln.rstrip("\r") for ln in text.replace("\r\n", "\n").split("\n")]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    head = _ROWS_HEAD.fullmatch(lines[0].strip()) if lines else None
+    if not head:
+        raise ParseError(f"not a :DECode? R reply: {(lines[0] if lines else '')[:40]!r}")
+    name, count, ch, title = head.group(1), int(head.group(2)), head.group(3), head.group(4)
+    if len(lines) != count + 2 or lines[-1].strip() != END_LINE:
+        raise ParseError(f"the list {name} says n={count} and has {len(lines) - 2} lines between its head and "
+                         f"`# end`, or no `# end`")
+    rows = []
+    for index, line in enumerate(lines[1:-1]):
+        parts = line.split("|")              # (the scope writes a `|` inside a label or value as `/`)
+        if len(parts) not in (3, 4) or parts[0] != str(index) or (len(parts) == 4 and parts[3] != "grey"):
+            raise ParseError(f"not row {index} of the list {name}: {line[:60]!r}")
+        rows.append(MenuRow(index, parts[1], parts[2], len(parts) == 4))
+    return MenuRows(name, int(ch) if ch else None, title, tuple(rows), text)
+
+
+def parse_list_names(text):
+    """The names of the lists in the `# lists ...` reply (to `:DECode? R` alone, or to a list the scope does not
+    offer), or None for any other text."""
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text).decode("ascii", "replace")
+    if not isinstance(text, str):
+        return None
+    lines = text.strip().splitlines()
+    words = lines[0].split() if lines else []
+    if words[:2] != LISTS_PREFIX.split():
+        return None
+    return tuple(words[2:])

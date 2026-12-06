@@ -17,7 +17,8 @@ static proto_t p;
 
 int main(int argc, char **argv)
 {
-    static const char *names[] = {"dmx", "uart", "lin", "i2c", "spi", "can", "ws2812", "ir"};
+    static const char *names[] = {"dmx", "uart", "lin", "i2c", "spi", "can", "ws2812", "ir", "modbus"};
+    _Static_assert(sizeof names / sizeof names[0] == P_COUNT, "a name for every P_* of proto.h");
     int proto = -1;
     for (int i = 0; i < P_COUNT; i++)
         if (argc > 1 && !strcmp(argv[1], names[i]))

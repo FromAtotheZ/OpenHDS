@@ -14,7 +14,8 @@ from html.parser import HTMLParser
 import app_helpers as ah
 import helpers
 
-from scopeapp import decoding, export, recorder as rec, report, simbench
+import scopeapp
+from scopeapp import decoding, export, recorder as rec, report, simbench, simproto, synthproto as sp
 from scopeapp.analysis import analyse
 from scopeapp.capture import Capture
 from scopeapp.sessionlog import SessionLog
@@ -142,7 +143,7 @@ class PacketsCsv(unittest.TestCase):
     def test_the_columns_and_the_bytes_last(self):
         capture = ah.sim_capture("sim ok transaction", number=31)
         capture.time = T0
-        lines = export.packets_csv(capture, analyse(capture)).split("\r\n")
+        meta, lines = metadata(export.packets_csv(capture, analyse(capture)))
         self.assertEqual(lines[0], "capture,capture_time,packet,time_ms,check,kind,route,content,measured,samples_per_bit,"
                                    "uncertain_bytes,bytes")
         self.assertEqual(lines[1], "31,2026-12-01T14:03:05.204,1,0.400,ok,RDM GET,→ 7FF1:00000101,DEVICE_INFO (0060),"
@@ -155,12 +156,70 @@ class PacketsCsv(unittest.TestCase):
         raw = ah.real_codes("bus_rdm_1M_1")[0::4]
         capture = Capture.from_codes(raw, sample_rate=250_000, number=2, time=T0)
         result = analyse(capture, decoding.DecoderSettings("A", "auto"))
-        lines = export.packets_csv(capture, result).split("\r\n")
+        meta, lines = metadata(export.packets_csv(capture, result))
         request = lines[1].split(",")
         flags = result.decoded.packets[0].packet.flags
         self.assertEqual(request[4], "4 bytes uncertain")
         self.assertEqual((request[9], request[10]), ("1", " ".join(str(k) for k, f in enumerate(flags) if f.value != "ok")))
         self.assertEqual(len(request[10].split()), 4)
+
+
+def metadata(text):
+    """The `# key=value` lines in front of the header of a packet CSV, as a dict, and the lines after them."""
+    lines = text.split("\r\n")
+    meta = [line for line in lines if line.startswith("# ")]
+    assert lines[:len(meta)] == meta, "the metadata lines come first"
+    return dict(line[2:].split("=", 1) for line in meta), lines[len(meta):]
+
+
+class PacketsCsvMetadata(unittest.TestCase):
+    def test_dmx(self):
+        capture = ah.sim_capture("sim ok transaction", number=31)
+        capture.time = T0
+        meta, rest = metadata(export.packets_csv(capture, analyse(capture)))
+        self.assertEqual(rest[0], ",".join(export.PACKET_COLUMNS))          # the columns as they were
+        self.assertEqual(list(meta)[0], "file")
+        self.assertEqual(meta["app"], f"OpenHDS Desktop {scopeapp.__version__}")
+        self.assertEqual((meta["capture"], meta["capture_time"]), ("31", "2026-12-01T14:03:05.204"))
+        self.assertEqual((meta["protocol"], meta["mode"]), ("dmx", "DMX / RDM"))
+        self.assertEqual((meta["signal"], meta["polarity"], meta["polarity_setting"]), ("A-B", "normal", "auto"))
+        self.assertEqual((meta["sample_rate_Hz"], meta["samples_per_bit"]), ("1000000", "4"))
+        self.assertEqual((meta["baud"], meta["baud_source"], meta["format"]), ("250000", "fixed", "8N2"))
+        self.assertEqual(meta["band_V"], "none")
+        self.assertLess(abs(float(meta["threshold_V"])), 1.5)
+        self.assertEqual((meta["trigger_sample"], meta["trigger_source"], meta["trigger_edge"]), ("3936", "CH1", "rising"))
+        self.assertEqual(meta["trigger_s"], "0.003936")
+
+    def test_uart_measured_and_set(self):
+        name, a, b, rate = simproto.records("uart")[0]
+        capture = Capture.from_codes(a, b, sample_rate=rate, offset=simproto.A_ZERO, offset2=simproto.B_ZERO, time=T0)
+        meta, rest = metadata(export.packets_csv(capture, analyse(capture, decoding.DecoderSettings(protocol="uart"))))
+        self.assertEqual((meta["protocol"], meta["baud_source"], meta["format"], meta["bit_order"]),
+                         ("uart", "measured", "8N1", "LSB first"))
+        self.assertLess(abs(int(meta["baud"]) - 115_200), 3000)
+        self.assertLess(abs(float(meta["samples_per_bit"]) - 8.68), 0.2)
+        self.assertGreater(float(meta["band_V"]), 0.0)
+        self.assertLess(abs(float(meta["threshold_V"])), 0.5)              # A − B of the pair: decided at 0 V
+        settings = decoding.DecoderSettings(protocol="uart", baud=115_200, polarity="normal")
+        meta, _ = metadata(export.packets_csv(capture, analyse(capture, settings)))
+        self.assertEqual((meta["baud"], meta["baud_source"], meta["polarity_setting"]), ("115200", "set", "normal"))
+
+    def test_two_wires_and_words(self):
+        clock, mosi = sp.spi(((0xABC, 0x123),), bits=12, tail=80)
+        capture = Capture.from_codes(sp.codes(clock), sp.codes(mosi), offset=0, offset2=0, time=T0)
+        settings = decoding.DecoderSettings(protocol="spi", spi_bits=12)
+        meta, rest = metadata(export.packets_csv(capture, analyse(capture, settings)))
+        self.assertEqual((meta["clock"], meta["data"], meta["spi_mode"], meta["word_bits"]), ("CH1", "CH2", "0", "12"))
+        self.assertIn("threshold_ch1_V", meta)
+        self.assertIn("band_ch2_V", meta)
+        self.assertNotIn("baud", meta)
+        self.assertTrue(rest[1].endswith(",ABC 123"), rest[1])
+
+    def test_modbus_format_found(self):
+        name, a, b, rate = simproto.records("modbus")[0]
+        capture = Capture.from_codes(a, b, sample_rate=rate, offset=simproto.A_ZERO, offset2=simproto.B_ZERO, time=T0)
+        meta, _ = metadata(export.packets_csv(capture, analyse(capture, decoding.DecoderSettings(protocol="modbus"))))
+        self.assertEqual((meta["format"], meta["format_setting"]), ("8E1", "auto"))
 
 
 class SessionReport(unittest.TestCase):

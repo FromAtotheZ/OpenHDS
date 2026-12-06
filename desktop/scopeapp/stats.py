@@ -5,6 +5,11 @@ capture that holds each extreme and how many values broke the limit.
 statistics view shows come from `timing_rows` and `level_cards`. Everything counts what was
 captured, not all traffic: `coverage` says how much of the time that is.
 
+The controller's DMX frames add three rows: break to break (to the next break in the capture,
+held to 1196 µs or more), the refresh rate (to the next DMX frame), and the length of a frame that
+is all in the capture (not judged). The first two need two breaks in one capture: at 8 ms that
+takes frames shorter than about 170 slots.
+
 Captures read at 2 or 1 samples per bit (the 16 ms and 32 ms windows): a packet with doubts
 (measure) is counted in `uncertain`, its marked bytes in `flagged`, and nothing else of it is kept -
 no timing value, no level, no sender made from a header that may be misread. At 1 sample per bit no
@@ -19,9 +24,14 @@ CONTROLLER = "controller"
 IDLE = "idle"
 
 _WORDS = {"break": ("too short", "too long"), "mab": ("too short", "too long"), "delay": ("too early", "too late"),
-          "bit_rate": ("too slow", "too fast")}
-_NAMES = {"break": "Break", "mab": "Mark after break", "bit_rate": "Bit rate", "delay": "Response delay"}
-CONTROLLER_MEASURES = (("break", limits.CONTROLLER_BREAK), ("mab", limits.CONTROLLER_MAB), ("bit_rate", limits.BIT_RATE))
+          "bit_rate": ("too slow", "too fast"), "break_to_break": ("too short", "too long"),
+          "refresh": ("too slow", "too fast"), "duration": ("too short", "too long")}
+_NAMES = {"break": "Break", "mab": "Mark after break", "bit_rate": "Bit rate", "delay": "Response delay",
+          "break_to_break": "Break to break", "refresh": "Refresh rate", "duration": "DMX packet length"}
+NOT_JUDGED = limits.Limit(None, None, "–")
+FRAME_KEYS = ("break_to_break", "refresh", "duration")
+CONTROLLER_MEASURES = (("break", limits.CONTROLLER_BREAK), ("mab", limits.CONTROLLER_MAB), ("bit_rate", limits.BIT_RATE),
+                       ("break_to_break", limits.BREAK_TO_BREAK), ("refresh", limits.REFRESH), ("duration", NOT_JUDGED))
 RESPONDER_MEASURES = (("delay", limits.RESPONSE_DELAY), ("break", limits.RESPONDER_BREAK), ("mab", limits.RESPONDER_MAB))
 LEVEL_KEYS = ("a_high", "a_low", "b_high", "b_low", "diff_mark", "diff_space", "common")
 
@@ -105,6 +115,8 @@ class LevelCard:
 def _value(key, value):
     if value is None:
         return "–"
+    if key == "refresh":
+        return units.hertz(value)
     return units.thousands(round(value, -1)) if key == "bit_rate" else units.micros(value)
 
 
@@ -150,10 +162,17 @@ class SessionStats:
             sender = self._sender(m.sender if responder else CONTROLLER, m.uid)
             sender.packets += 1
             sender.dmx += m.role == "dmx"
-            values = {"break": m.break_us, "mab": m.mab_us, "bit_rate": m.bit_rate, "delay": m.response_delay_us}
+            frame = m.role == "dmx"         # break to break, refresh and length: of the DMX frames
+            values = {"break": m.break_us, "mab": m.mab_us, "bit_rate": m.bit_rate, "delay": m.response_delay_us,
+                      "break_to_break": m.break_to_break_us if frame else None, "refresh": m.refresh_hz if frame else None,
+                      "duration": m.duration_us if frame else None}
             for key, limit in (RESPONDER_MEASURES if responder else CONTROLLER_MEASURES) if judged else ():
+                if values[key] is None and key in FRAME_KEYS and key not in sender.timing:
+                    continue                # no empty entry for a sender that never had a frame to measure
                 stat = sender.timing.setdefault(key, Stat())
-                stat.add(values[key], number, limit.judge(values[key], 0.0 if key == "bit_rate" else tolerance))
+                slack = 0.0 if key == "bit_rate" or values[key] is None else \
+                    values[key] ** 2 * tolerance / 1e6 if key == "refresh" else tolerance      # one sample, in Hz
+                stat.add(values[key], number, limit.judge(values[key], slack))
             for key in LEVEL_KEYS:
                 sender.levels.setdefault(key, Stat()).add(getattr(m.levels, key), number)
         for key, stat in self.idle.items():
@@ -198,9 +217,10 @@ class SessionStats:
                 continue
             low_word, high_word = _WORDS[name]
             parts = ([f"{stat.low} {low_word}"] if stat.low else []) + ([f"{stat.high} {high_word}"] if stat.high else [])
+            unlimited = limit.lo is None and limit.hi is None
             out.append(StatRow(name, _NAMES[name], _value(name, stat.lo), _value(name, stat.mean), _value(name, stat.hi),
-                               limit.text, not parts, ", ".join(parts) or "in limits", bool(stat.low), bool(stat.high),
-                               stat.lo_capture, stat.hi_capture, stat.n))
+                               limit.text, not parts, ", ".join(parts) or ("not judged" if unlimited else "in limits"),
+                               bool(stat.low), bool(stat.high), stat.lo_capture, stat.hi_capture, stat.n))
         return out
 
     def level_cards(self):

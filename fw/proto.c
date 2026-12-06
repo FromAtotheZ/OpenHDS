@@ -196,13 +196,14 @@ static void can_feed(proto_t *p, dec_t *d, uint8_t lvl)
             p->can.spb_q8 = spb;
             p->can.i = i + 1;
             p->can.state = 1;
-            p->can.next_q8 = (i << 8) - 128 + (spb >> 1);
+            p->can.next_q8 = (i << 8) - 128 + (spb >> 1) + (spb >> 2);
         } else {
             p->can.idle = 0;
             return;
         }
-    } else if (edge) {                             /* resynchronise on every falling edge */
-        p->can.next_q8 = (i << 8) - 128 + (p->can.spb_q8 >> 1);
+    } else if (edge) {                             /* resynchronise on every falling edge; the bit is sampled at 75 % of it (a
+                                                    * recessive edge is slow and may cross the threshold late: 2026-12-06) */
+        p->can.next_q8 = (i << 8) - 128 + (p->can.spb_q8 >> 1) + (p->can.spb_q8 >> 2);
     }
     if (i == (p->can.next_q8 + 128) >> 8) {
         p->can.next_q8 += p->can.spb_q8;
@@ -210,7 +211,9 @@ static void can_feed(proto_t *p, dec_t *d, uint8_t lvl)
     }
 }
 
-/* ---- WS2812 (high-pulse width: > 0.6 us = 1) ------------------------------------------------- */
+/* ---- WS2812 (high-pulse width: > 0.6 us = 1; a new frame after a reset gap of 50 us) ---------------------------------
+ * A 0 is 0.25 .. 0.55 us high, a 1 0.65 .. 0.95 us: a high time between the two is neither, and its byte carries EV_WEAK
+ * (the "?", long list only; 2026-12-06, from the OpenOSC comparison). */
 
 static void ws_feed(proto_t *p, dec_t *d, uint8_t lvl)
 {
@@ -223,14 +226,17 @@ static void ws_feed(proto_t *p, dec_t *d, uint8_t lvl)
             dec_emit(d, EV_BREAK, 0);
             p->ws.bits = 0;
             p->ws.byte = 0;
+            p->ws.weak = 0;
             p->ws.started = 1;
         }
     } else if (p->ws.started) {                    /* falling: the high pulse was one bit */
         p->ws.byte = (uint8_t)(p->ws.byte << 1 | (p->ws.run >= p->ws.one_min));
+        p->ws.weak |= (uint8_t)(p->ws.run > p->ws.amb_lo && p->ws.run < p->ws.amb_hi);
         if (++p->ws.bits == 8) {
-            dec_emit(d, EV_BYTE, p->ws.byte);
+            dec_emit(d, (uint8_t)(EV_BYTE | (p->ws.weak ? EV_WEAK : 0)), p->ws.byte);
             p->ws.bits = 0;
             p->ws.byte = 0;
+            p->ws.weak = 0;
         }
     }
     p->ws.lvl = lvl;
@@ -306,7 +312,9 @@ void proto_init(proto_t *p, int proto, uint32_t rate_hz, uint16_t spb_q8)
         break;
     case P_WS2812:
         p->ws.one_min = rate_hz / 1666667u;                     /* 0.6 us */
-        p->ws.gap = rate_hz / 50000u > 8 ? rate_hz / 50000u : 8; /* 20 us */
+        p->ws.gap = rate_hz / 20000u > 8 ? rate_hz / 20000u : 8; /* 50 us */
+        p->ws.amb_lo = rate_hz / 1818182u;                      /* 0.55 us */
+        p->ws.amb_hi = rate_hz / 1538462u;                      /* 0.65 us */
         break;
     case P_IR:
         p->ir.lvl = 1;
@@ -346,7 +354,7 @@ void proto_finish(proto_t *p, int proto, dec_t *d)
 
 const char *proto_name(int proto)
 {
-    static const char *const n[] = {"DMX", "UART", "LIN", "I2C", "SPI", "CAN", "WS2812", "IR"};
+    static const char *const n[] = {"DMX", "UART", "LIN", "I2C", "SPI", "CAN", "WS2812", "IR", "Modbus"};
     return proto >= 0 && proto < P_COUNT ? n[proto] : "?";
 }
 

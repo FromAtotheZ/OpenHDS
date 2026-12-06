@@ -2,9 +2,13 @@
 
 Three stages, in this order (analysis/desktop_app.md section 5, items 2 and 3):
   1. lexical()      the shape the firmware's queue, lexer and parser accept (scpi.md 1.2, 1.3, 6.5); a
-                    query may carry one word of letters behind one blank, the form of `:DECode? M`
-                    (fw/decode_ui.c: the stock lexer hands a query's text to the handler)
-  2. table_check()  the (path, direction, argument) read back out of the bytes must be in the table
+                    query may carry one word of letters behind one blank, the form of `:DECode? M`, or one
+                    letter, one blank and one word of letters, the form of `:DECode? R TRIGGER`, or F and two
+                    numbers, the form of `:MEMory? F 0 32768` (fw/decode_ui.c: the stock lexer hands a
+                    query's text to the handler)
+  2. table_check()  the (path, direction, argument) read back out of the bytes must be in the table; a query's
+                    text one of the entry's query_args, or the one text with numbers its app_query takes, in
+                    the form it would build (`F <start> <count>` of :MEMory only)
   3. deny_check()   the do-not-send list of scpi.md section 4, hard-coded here and checked last;
                     with it the one argument of the patch that must never go out, `:DECode KEY 9`
 
@@ -23,7 +27,9 @@ MAX_LEVELS, MAX_TOKEN = 6, 13       # path depth; characters kept per node token
 _STAR = re.compile(rb"\*[A-Z]{3}\??")
 _TOKEN = re.compile(rb"[A-Za-z123]+")
 _ARGUMENT = re.compile(rb"[A-Za-z0-9.+-]+(?: +[A-Za-z0-9.+-]+)*")     # words of plain characters, no outer spaces
-_QUERY_TEXT = re.compile(rb"[A-Za-z]+")             # the text of a query: one word of letters (the table says which)
+# the text of a query: one word of letters, a letter, one blank and a word of letters (`R TRIGGER`), or F and two
+# numbers of at most 6 and 5 digits (`F 0 32768`, the flash read); the table says which
+_QUERY_TEXT = re.compile(rb"[A-Za-z]+|[A-Za-z] [A-Za-z]+|F [0-9]{1,6} [0-9]{1,5}")
 
 
 def lexical(data):
@@ -47,7 +53,8 @@ def lexical(data):
     if space and head.endswith(b"?"):               # a query with a text behind one blank (`:DECode? M`)
         path, kind, text = head[:-1], _table.QUERY, argument
         if not _QUERY_TEXT.fullmatch(argument):
-            raise GateError(f"lexical: behind a query at most one blank and one word of letters: {data!r}")
+            raise GateError(f"lexical: behind a query one blank and one word of letters, a letter, a blank and a "
+                            f"word of letters, or F and two numbers: {data!r}")
     elif space:
         path, kind, text = head, _table.SET, argument
         if not _ARGUMENT.fullmatch(argument):
@@ -77,8 +84,16 @@ def table_check(parsed, table=None):
     if kind == _table.QUERY:
         if not entry.can_query:
             raise GateError(f"table: {path} has no query (the scope would crash)")
-        if argument is not None and argument not in entry.query_args:
+        if argument is None or argument in entry.query_args:
+            return
+        if entry.app_query is None:
             raise GateError(f"table: {path}? takes no text {argument!r} behind it")
+        try:
+            canonical = entry.app_query(argument)
+        except BadArgument as e:
+            raise GateError(f"table: {path}? {argument!r}: {e}") from None
+        if canonical != argument:
+            raise GateError(f"table: {path}? {argument!r} is not in the form to send ({canonical!r})")
         return
     if not entry.can_set:
         raise GateError(f"table: {path} cannot be set (the scope would crash)")

@@ -5,12 +5,16 @@ Everything here is text built from data that is handed in - no Qt, no clock, no 
 `write` is told to write - so that a given input gives the same bytes every time.
 
     waveform_csv(capture)             time_s, ch1_V, ch2_V: one line per sample of the record
-    packets_csv(capture, analysis)    one line per decoded packet, its bytes last
+    packets_csv(capture, analysis)    one line per decoded packet, its bytes last; in front of the
+                                      header `# key=value` lines on how it was read
+                                      (packet_metadata)
     report_html(report)               the session report: summary, limits with pass / fail, device
                                       list, the worst captures as small pictures (`Report`,
                                       `picture_svg`)
 
-The CSV files have a header line, commas, CRLF line ends (RFC 4180) and UTF-8. The report is one
+The CSV files have a header line, commas, CRLF line ends (RFC 4180) and UTF-8. The packet CSV has
+comment lines in front of its header (`# key=value`; pandas reads it with comment="#"); its
+columns are the ones it always had. The report is one
 file with nothing to fetch: its style is in it, its pictures are inline SVG, so it opens in any
 browser without a network and can be mailed or archived as it is.
 """
@@ -22,9 +26,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+import scopedecode
 from scopedecode import ByteFlag
 
-from . import limits, units
+from . import __version__, limits, units
 
 CH1, CH2, PLOT, GRID = "#F8E400", "#68C4F0", "#020406", "#222d38"
 BOXES = {"bad": ("#ff6b6b", "#3b1519", "#ffdede"), "rdm": ("#8f7be0", "#1d1838", "#e6dfff"),
@@ -60,20 +65,125 @@ def waveform_csv(capture):
 
 PACKET_COLUMNS = ("capture", "capture_time", "packet", "time_ms", "check", "kind", "route", "content", "measured",
                   "samples_per_bit", "uncertain_bytes", "bytes")
+APP_NAME = "OpenHDS Desktop"
+EDGES = {"RISe": "rising", "FALL": "falling"}
+
+
+def _volts_text(value):
+    return "none" if value is None else f"{value:.3f}"
+
+
+def _levels(capture, decoded):
+    """[(key, threshold or band in volts)] of what the decoder sliced the signal at (module text of
+    scopedecode.logic): one line each for the signal, or per wire for I2C and SPI. DMX has no band;
+    its threshold is the mark threshold of the whole record (a bus with two senders is read with the
+    levels of each sender's stretch as well)."""
+    settings = decoded.settings
+    if decoded.protocol in scopedecode.TWO_WIRE:
+        out = []
+        for channel in (1, 2):
+            codes = capture.codes(channel)
+            try:
+                threshold, band = scopedecode.logic.find_threshold(scopedecode.core.as_codes(codes[:capture.valid]))
+            except (scopedecode.DecodeError, TypeError):
+                threshold = band = None
+            setup = capture.channels[channel - 1]
+            out += [(f"threshold_ch{channel}_V", None if threshold is None else float(setup.volts([threshold])[0])),
+                    (f"band_ch{channel}_V", None if band is None else band * setup.volts_per_code)]
+        return out
+    if decoded.codes is None:
+        return [("threshold_V", None), ("band_V", None)]
+
+    def volts(code):
+        if decoded.signal == "A-B":
+            return code * decoded.volts_per_code
+        return float(capture.channels[0 if decoded.signal == "A" else 1].volts([code])[0])
+
+    try:
+        if decoded.protocol == "dmx":
+            marked = scopedecode.core.as_codes(decoded.codes, decoded.inverted)
+            found = (scopedecode.levels.cluster_levels(marked) if decoded.decoder == "reference"
+                     else scopedecode.levels.peak_levels(marked))
+            if found is None:
+                return [("threshold_V", None), ("band_V", "none")]
+            threshold = -found.mark_threshold if decoded.inverted else found.mark_threshold
+            return [("threshold_V", volts(threshold)), ("band_V", "none")]
+        threshold, band = scopedecode.logic.find_threshold(scopedecode.core.as_codes(decoded.codes),
+                                                           differential=decoded.signal == "A-B")
+    except scopedecode.DecodeError:
+        return [("threshold_V", None), ("band_V", None)]
+    return [("threshold_V", volts(threshold)), ("band_V", band * decoded.volts_per_code)]
+
+
+def packet_metadata(capture, analysis):
+    """(key, value) pairs that say how a capture's packets were read, for the `# key=value` lines of
+    the packet CSV: the app, the capture and its time, the protocol, the signal or wires and the
+    polarity (as read, and as set), the sample rate, samples per bit, the bit rate (fixed, set or
+    measured), the format, the threshold and band in volts, and where the trigger was."""
+    decoded = analysis.decoded
+    settings = decoded.settings
+    protocol = decoded.protocol
+    from . import protocols
+    out = [("file", "OpenHDS packet export"), ("app", f"{APP_NAME} {__version__}"), ("capture", capture.number),
+           ("capture_time", capture.time.isoformat(timespec="milliseconds")), ("protocol", protocol),
+           ("mode", protocols.NAMES.get(protocol, protocol))]
+    if protocol in scopedecode.TWO_WIRE:
+        clock = 1 if settings is None or settings.clock == "A" else 2
+        out += [("clock", f"CH{clock}"), ("data", f"CH{3 - clock}")]
+    else:
+        out += [("signal", decoded.signal), ("polarity", "inverted" if decoded.inverted else "normal")]
+        if settings is not None:
+            out.append(("polarity_setting", settings.polarity))
+    rate = decoded.sample_rate
+    out.append(("sample_rate_Hz", int(rate) if float(rate).is_integer() else f"{rate:g}"))
+    if protocol == "dmx":
+        if decoded.samples_per_bit:
+            out.append(("samples_per_bit", decoded.samples_per_bit))
+        out += [("baud", scopedecode.BIT_RATE), ("baud_source", "fixed"), ("format", "8N2")]
+    elif decoded.bit_rate:
+        out += [("samples_per_bit", f"{rate / decoded.bit_rate:.4g}"), ("baud", int(round(decoded.bit_rate))),
+                ("baud_source", "set" if settings is not None and settings.baud else "measured")]
+    if settings is not None and protocol == "uart":
+        out += [("format", protocols.format_of(settings)), ("bit_order", dict(protocols.ORDERS)[settings.bit_order])]
+    elif settings is not None and protocol == "modbus":
+        found = next((dict(p.packet.details).get("Format", "") for p in decoded.packets), "")
+        out += [("format", found.split()[0] if found else protocols.format_of(settings)),
+                ("format_setting", protocols.format_of(settings))]
+    elif settings is not None and protocol == "spi":
+        out += [("spi_mode", settings.spi_mode), ("word_bits", settings.spi_bits),
+                ("bit_order", dict(protocols.ORDERS)[settings.spi_order])]
+    elif settings is not None and protocol == "can":
+        out.append(("sample_point_percent", f"{settings.sample_point:g}"))
+    out += [(key, _volts_text(value) if not isinstance(value, str) else value) for key, value in _levels(capture, decoded)]
+    out += [("trigger_sample", capture.trigger_index), ("trigger_s", f"{capture.trigger_index / capture.sample_rate:.6g}"),
+            ("trigger_source", capture.trigger_channel), ("trigger_edge", EDGES.get(capture.trigger_edge, capture.trigger_edge))]
+    if capture.trigger_level is not None:
+        out.append(("trigger_level_V", f"{capture.trigger_level:g}"))
+    if decoded.note:
+        out.append(("note", decoded.note))
+    if decoded.error:
+        out.append(("error", decoded.error))
+    return [(key, str(value).replace("\r", " ").replace("\n", " ")) for key, value in out]
 
 
 def packets_csv(capture, analysis):
-    """The decoded packets of one capture (an analysis.Analysis of it). `uncertain_bytes` lists the
-    positions (0 = the start code) of the bytes a 2 or 1 sample-per-bit decoder marked."""
+    """The decoded packets of one capture (an analysis.Analysis of it), behind `# key=value` lines
+    (packet_metadata). `uncertain_bytes` lists the positions (0 = the start code) of the bytes a 2
+    or 1 sample-per-bit decoder marked. `bytes` holds words in as many hex digits as they need (UART
+    with 9 data bits, SPI words other than 8 bits)."""
     out = io.StringIO(newline="")
+    for key, value in packet_metadata(capture, analysis):
+        out.write(f"# {key}={value}\r\n")
     table = csv.writer(out)
     table.writerow(PACKET_COLUMNS)
     spb = analysis.decoded.samples_per_bit
     for row, p in zip(analysis.rows, analysis.decoded.packets):
         marked = " ".join(str(k) for k, flag in enumerate(p.packet.flags) if flag is not ByteFlag.OK) if 0 < spb < 4 else ""
+        words = getattr(p.packet, "words", ())
+        shown = scopedecode.protocol.hex_words(words, p.packet.word_bits, len(words)) if words else \
+            p.packet.data.hex(" ").upper()
         table.writerow([capture.number, capture.time.isoformat(timespec="milliseconds"), row.n, row.time.replace(" ms", ""),
-                        row.check, row.kind, row.route, row.content, row.measured, spb or "", marked,
-                        p.packet.data.hex(" ").upper()])
+                        row.check, row.kind, row.route, row.content, row.measured, spb or "", marked, shown])
     return out.getvalue()
 
 

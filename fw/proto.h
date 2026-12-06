@@ -17,7 +17,7 @@
 #include <stdint.h>
 #include "decoder.h"
 
-enum { P_DMX, P_UART, P_LIN, P_I2C, P_SPI, P_CAN, P_WS2812, P_IR, P_COUNT };
+enum { P_DMX, P_UART, P_LIN, P_I2C, P_SPI, P_CAN, P_WS2812, P_IR, P_MODBUS, P_COUNT };   /* (P_MODBUS: step 51; UART bytes, frames by silence) */
 
 typedef union {
     struct { uint8_t scl, sda, bits, byte, inframe; } i2c;
@@ -30,7 +30,8 @@ typedef union {
         uint8_t  field, ack;
         uint8_t  data[8];
     } can;
-    struct { uint8_t lvl, bits, byte, started; uint32_t run, one_min, gap; } ws;
+    struct { uint8_t lvl, bits, byte, started, weak; uint32_t run, one_min, gap, amb_lo, amb_hi; } ws;   /* weak: the byte has a
+                                                                                               * high time in the ambiguous band */
     struct { uint8_t lvl, state, bits; uint32_t run, code, low_us, us_q16; } ir;
 } proto_t;
 

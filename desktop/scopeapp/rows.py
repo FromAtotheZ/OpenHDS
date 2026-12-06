@@ -18,7 +18,8 @@ from . import limits, rdm, units, window
 
 OK, BAD, PART = "ok", "bad", "part"            # the state of a check: tick, cross, dash
 DOUBT_WORDS = {"checksum": "checksum unsure", "framing": "stop bit unsure", "break": "break unsure", "mab": "MAB unsure",
-               "delay": "delay unsure", "no_reply": "reply unsure"}
+               "delay": "delay unsure", "no_reply": "reply unsure", "break_to_break": "break to break unsure",
+               "slots": "slot count unsure"}
 
 
 @dataclass
@@ -205,6 +206,27 @@ def _timing_text(m, tolerance, judged=True):
     return " · ".join(parts)
 
 
+def _frame_fields(m):
+    """Duration, break to break and refresh rate of a DMX frame, as detail fields."""
+    out = []
+    if m.duration_us is not None:
+        out.append(("Duration", f"{units.micros(m.duration_us)}, break to the last stop bit"))
+    elif m.break_us is None:
+        out.append(("Duration", "not known: its break began before the record"))
+    else:
+        out.append(("Duration", "not known: the record ends inside the frame"))
+    if m.break_to_break_us is not None:
+        bad = [q for q in m.problems if q.code == "break_to_break"]
+        unsure = [q for q in m.doubts if q.code == "break_to_break"]
+        verdict = f"limit {limits.BREAK_TO_BREAK.text}" if bad else "not judged" if unsure else "ok"
+        out.append(("Break to break", f"{units.micros(m.break_to_break_us)} to packet {m.next_break} · {verdict}"))
+    elif m.break_us is not None:
+        out.append(("Break to break", "no break after it in this capture"))
+    if m.refresh_hz is not None:
+        out.append(("Refresh rate", f"{units.hertz(m.refresh_hz)}: the next DMX frame is packet {m.next_frame}"))
+    return out
+
+
 def detail(decoded, measured, index):
     if _other(decoded):
         return _other(decoded).detail(decoded, measured, index)
@@ -238,11 +260,15 @@ def detail(decoded, measured, index):
             checksum, state = "checksum unsure", PART
     elif m.role == "dmx":
         fields.append(("Start code", "00"))
-        fields.append(("Slots", f"{_slots(packet)}" + ("" if packet.complete else " seen, the record ends inside the frame")))
+        many = _slots(packet) > limits.DMX_SLOTS
+        fields.append(("Slots", f"{_slots(packet)}" + ("" if packet.complete else " seen, the record ends inside the frame")
+                       + (f": more than the {limits.DMX_SLOTS} DMX512 allows" if many else "")))
         fields.append(("Values", " ".join(str(v) for v in packet.data[1:17]) + (" …" if _slots(packet) > 16 else "")))
     else:
         fields.append(("Bytes", f"{len(packet.data)}" + ("" if packet.complete else ", the record ends inside")))
     fields.append(("Timing", _timing_text(m, measured.tolerance_us, measured.samples_per_bit != 1)))
+    if m.role == "dmx":
+        fields += _frame_fields(m)
     fields.append(("Levels", _levels_text(m.levels)))
     if measured.reduced:                    # what the low-rate decoder made of it (the rate stands above the table)
         if m.flagged:

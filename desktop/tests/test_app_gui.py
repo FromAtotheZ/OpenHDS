@@ -579,7 +579,7 @@ class Sessions(BenchCase):
         self.assertEqual(lines[0], "time_s,ch1_V,ch2_V")
         self.assertEqual(len(lines), 1 + bench.history.current.valid)
         with open(paths["packets"], encoding="utf-8") as f:
-            packets = f.read().splitlines()
+            packets = [line for line in f.read().splitlines() if not line.startswith("# ")]     # the metadata lines
         self.assertEqual(len(packets), 4)
         self.assertIn("RDM GET", packets[1])
         self.assertTrue(packets[1].endswith("04 D2"))

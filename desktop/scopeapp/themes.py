@@ -42,6 +42,8 @@ from . import builds, scopethemes as st, themescreens
 NO_SCOPE = "No scope connected."
 TOO_OLD = (f"This firmware has no own themes: they came with build {builds.text(st.THEME_BUILD)}. Install a newer "
            f"build from the Update dialog. Theme files on the PC still open and save.")
+SAYS_NONE = ("The scope's OpenHDS build says it has no own themes (`:DECode? C`). Theme files on the PC still open "
+             "and save.")
 SAFE = "The scope is in safe mode: the patch is off until it restarts, and the themes with it."
 NO_PATCH = (f"This firmware has no own themes: they come with the patched firmware, build {st.THEME_BUILD} or later. "
             f"Theme files on the PC still open and save.")
@@ -94,7 +96,7 @@ class Themes(QtCore.QObject):
         if not ident.patch:
             return NO_PATCH
         if not st.has_themes(ident):
-            return TOO_OLD
+            return SAYS_NONE if getattr(ident, "caps", None) is not None else TOO_OLD
         return self._blocked()
 
     def why_busy(self):

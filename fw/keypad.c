@@ -57,7 +57,9 @@ static const struct { uint8_t key, len, ints, decs, sign; const char *title, *ru
     {SK_LOOP_LO, SEN_NUM_MAX, 9, 4, 1, "Range low", "9 digits . 4 decimals"},
     {SK_LOOP_HI, SEN_NUM_MAX, 9, 4, 1, "Range high", "9 digits . 4 decimals"},
     {SK_CJ, 2, 2, 0, 0, "Cold junction, \1C", "0 to 50 \1C"},
-    {SK_SUNIT, 4, 0, 0, 0, "Unit", "Unit"},
+    {SK_HVDC, 4, 4, 0, 0, "DC above, V", "10 to 1000 V"},
+    {SK_HVAC, 4, 4, 0, 0, "AC above, V", "10 to 1000 V"},
+    {SK_SUNIT, 4, 0, 0, 0, "Unit", "Unit"},       /* (last: kp_rule's fallback) */
 };
 
 static unsigned kp_rule(void)

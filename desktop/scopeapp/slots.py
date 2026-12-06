@@ -12,14 +12,15 @@ is claimed about them.
     view.lines          what to say about it, most important first
 
 A slot the 2 or 1 sample-per-bit decoder marked is `flagged`: its value is shown and is not to be
-trusted. No Qt.
+trusted. With the measurements at hand the lines also give the frame's refresh rate (when the next
+DMX frame's break is in the record) and say so when it has more slots than the 512 of DMX512. No Qt.
 """
 from dataclasses import dataclass, field
 from typing import Optional
 
 from scopedecode import ByteFlag, PacketKind
 
-from . import units, window
+from . import limits, units, window
 
 FLAG_WORDS = {ByteFlag.OK: "", ByteFlag.UNCERTAIN: "uncertain", ByteFlag.FRAMING_ERROR: "stop bit low"}
 
@@ -90,7 +91,8 @@ def frame_of(p, seconds=0.0):
 
 
 def view(decoded, measured=None):
-    """The SlotView of a decoded capture (decoding.Decoded; `measured` is not needed and may be left out)."""
+    """The SlotView of a decoded capture (decoding.Decoded; `measured`, its measure.CaptureMeasure, adds
+    the refresh rate and may be left out)."""
     out = SlotView()
     seconds = len(decoded.codes) / decoded.sample_rate if decoded.codes is not None and decoded.sample_rate else 0.0
     seconds = _nominal(seconds)
@@ -127,6 +129,12 @@ def view(decoded, measured=None):
         out.lines.append(text + ".")
     if out.before:
         out.lines.append(before)
+    chosen = measured.packets[out.chosen.packet - 1] if measured is not None else None
+    if chosen is not None and chosen.refresh_hz is not None:
+        out.lines.append(f"Refresh rate {units.hertz(chosen.refresh_hz)}: {units.micros(1e6 / chosen.refresh_hz)} from this "
+                         "frame's break to the next frame's.")
+    if out.chosen.slots > limits.DMX_SLOTS:
+        out.lines.append(f"This frame has {out.chosen.slots} slots: DMX512 allows {limits.DMX_SLOTS}.")
     spb = decoded.samples_per_bit
     if 0 < spb < 4:
         marked = [r.slot for r in out.chosen.rows if r.flagged]

@@ -10,16 +10,22 @@ With the combined reply of a newer firmware (`meter.combined`) the page has less
 reading is the scope's own text, `OL` is an overload and 0 a zero, so the "Numbers" section with its
 tick box is not there; the AUTO / MANUAL chip is what the scope reports; and under the tiles stands
 what the scope's own meter screen has counted ("on the scope: ...").
+
+The app's own hold (meter.app_hold: Delayed, Stable, Auto; section "Hold in the app") has a chip of
+its own beside the scope's HOLD: "APP HOLD: STABLE" (or the seconds left of Delayed) while it looks,
+lit "HELD · STABLE" while it holds; the held reading is drawn in another colour, and the line under
+it says when it was taken and that the numbers go on.
 """
 import datetime
+import math
 import os
 import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .. import instmode, meterlog, meterread as mr, meterstats, theme, units
-from ..widgets.basic import Check, Dot, Toggle, button, frame, hbox, heading, label, set_button_icon, vbox
-from ..widgets.controls import Segmented
+from .. import instmode, meterhold as mh, meterlog, meterread as mr, meterstats, theme, units
+from ..widgets.basic import Check, Dot, Toggle, button, frame, hbox, heading, label, set_button_icon, spin_box, vbox
+from ..widgets.controls import Dropdown, Segmented
 from ..widgets.section import Note, Section
 from ..widgets.table import Cell, Column, FlatTable
 from .chrome import StatusLine
@@ -35,11 +41,13 @@ ZERO_COUNTED = "The scope sends 0 for an overload as well; you have said that he
 OVERLOAD = "OL on the scope's screen: over the range, or open leads. It is no number and stays out of the numbers."
 NO_NUMBER = "What the scope shows is no number. It stays out of the numbers."
 CARD_HEIGHT, CARD_HEIGHT_SCOPE = 214, 252       # the reading card, without and with the line of the scope's own numbers
+HELD_COLOUR = theme.CH2                         # a reading the app holds
 FUNCTION_ROWS = ((("dcv", "DC V"), ("acv", "AC V"), ("dca", "DC A"), ("aca", "AC A")),
                  (("res", "Ω"), ("cont", "Cont"), ("diode", "Diode"), ("cap", "Cap")))
-LOG_COLUMNS = [Column("Time", 92), Column("t", 78, True), Column("Function", 74), Column("Range", 72), Column("n", 52, True),
-               Column("Min", 104, True), Column("Max", 104, True), Column("Avg", 112, True), Column("Charge", 108, True),
-               Column("Flags")]
+LOG_COLUMNS = [Column("Time", 80), Column("t", 66, True), Column("Function", 74), Column("Range", 60), Column("n", 44, True),
+               Column("Min", 92, True), Column("Max", 92, True), Column("Avg", 100, True), Column("Charge", 92, True),
+               Column("Flags", 90), Column("Status")]
+INTERVAL_NAMES = {"every reading": "Every", "on change": "Change"}     # the log's choices, short for the buttons
 
 
 def reading_texts(reading, function, label, zero_counts=False):
@@ -92,10 +100,11 @@ class BigReading(QtWidgets.QWidget):
         super().__init__(parent)
         self.setMinimumHeight(96)
         self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        self._state = ("–", "", "none", False)
+        self._state = ("–", "", "none", False, False)
 
-    def set(self, number, unit, kind, dim=False):
-        state = (number, unit, kind, dim)
+    def set(self, number, unit, kind, dim=False, held=False):
+        """held: the app holds this reading (drawn in the colour of a held reading)."""
+        state = (number, unit, kind, dim, held)
         if state != self._state:
             self._state = state
             self.update()
@@ -103,8 +112,12 @@ class BigReading(QtWidgets.QWidget):
     def texts(self):
         return self._state[0], self._state[1], self._state[2]
 
+    @property
+    def held(self):
+        return self._state[4]
+
     def paintEvent(self, event):
-        number, unit, kind, dim = self._state
+        number, unit, kind, dim, held = self._state
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         if kind == "none":
@@ -112,7 +125,8 @@ class BigReading(QtWidgets.QWidget):
             p.setPen(QtGui.QColor(theme.DISABLED))
             p.drawText(self.rect().adjusted(4, 0, -4, 0), QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft, "no reading")
             return
-        colour = theme.MUTED if dim or kind == "none" else theme.RED if kind == "overload" else theme.TEXT
+        colour = (theme.MUTED if dim or kind == "none" else theme.RED if kind == "overload" else HELD_COLOUR if held
+                  else theme.TEXT)
         size = min(self.height() * 0.86, 104.0)
         unit_font = theme.ui_font(max(18, size * 0.36), 500)
         unit_width = QtGui.QFontMetrics(unit_font).horizontalAdvance(unit) + 14 if unit else 0
@@ -192,6 +206,12 @@ class MeterView(QtWidgets.QWidget):
     zeroCountsAsked = QtCore.Signal(bool)
     resetAsked = QtCore.Signal()
     intervalChosen = QtCore.Signal(str)
+    bandChosen = QtCore.Signal(float)               # percent, for a log on change
+    durationChosen = QtCore.Signal(str)             # a key of meterlog.DURATIONS
+    appHoldAsked = QtCore.Signal(str)               # meterhold.OFF / DELAYED / STABLE / AUTO
+    appDelayChosen = QtCore.Signal(int)
+    holdBeepAsked = QtCore.Signal(bool)
+    appReleaseAsked = QtCore.Signal()
     logStartAsked = QtCore.Signal()
     logStopAsked = QtCore.Signal()
     openAsked = QtCore.Signal()
@@ -242,7 +262,8 @@ class MeterView(QtWidgets.QWidget):
         self.function.setFont(theme.ui_font(13, 600, 0.05))
         head.addWidget(self.function)
         head.addStretch(1)
-        self.chips = {name: Chip() for name in ("range", "ranging", "hold", "rel")}
+        self.chips = {name: Chip() for name in ("range", "ranging", "hold", "rel", "app")}
+        self.chips["app"].hide()
         for chip in self.chips.values():
             head.addWidget(chip)
         left.addLayout(head)
@@ -408,6 +429,26 @@ class MeterView(QtWidgets.QWidget):
             self.toggles[key], self.toggle_texts[key] = toggle, text
         controls.addWidget(section)
 
+        section = Section("Hold in the app")
+        self.app_hold = Segmented(list(mh.MODES), tip="The app holds the reading on show by itself; the scope is not "
+                                                      "told and goes on measuring")
+        self.app_hold.chosen.connect(lambda mode: self.appHoldAsked.emit(str(mode)))
+        section.add(self.app_hold)
+        self.delay = spin_box(mh.DELAY_MIN, mh.DELAY_MAX, mh.DELAY_DEFAULT, " s",
+                              "Delayed holds the first reading this many seconds after it was chosen or let go")
+        self.delay.valueChanged.connect(lambda v: self.appDelayChosen.emit(int(v)))
+        self.delay_row = section.add_row("After", self.delay)
+        self.beep = Check("Beep when it holds")
+        self.beep.toggled.connect(self.holdBeepAsked)
+        section.add(self.beep)
+        self.app_rule = label("", 11.5, theme.MUTED)
+        self.app_rule.setWordWrap(True)
+        section.add(self.app_rule)
+        self.release = button("Release", "small", tip="Let go of the held reading; the hold looks for the next one")
+        self.release.clicked.connect(self.appReleaseAsked)
+        section.add(self.release)
+        controls.addWidget(section)
+
         section = self.numbers_section = Section("Numbers")
         self.zero = Check("A reading of exactly 0 is zero")
         self.zero.toggled.connect(self.zeroCountsAsked)
@@ -421,10 +462,20 @@ class MeterView(QtWidgets.QWidget):
         layout.addWidget(self.sensor_box)
 
         section = Section("Log to a file")
-        self.interval = Segmented([(key, title.replace("every reading", "Every")) for key, title, _ in meterlog.INTERVALS],
-                                  tip="One row per reading, or one row per interval with count, min, max and average")
+        self.interval = Segmented([(key, INTERVAL_NAMES.get(title, title)) for key, title, _ in meterlog.INTERVALS],
+                                  px=12, pad=4, tip="One row per reading, one row per interval with count, min, max and average, or a "
+                                      "row when the reading changes by more than the band")
         self.interval.chosen.connect(lambda key: self.intervalChosen.emit(str(key)))
         section.add_row("A row per", self.interval)
+        self.band = Segmented([(band, meterlog.band_text(band)) for band in meterlog.BANDS], px=12, pad=4,
+                              tip=f"On change: a row when the reading leaves this band around the last one written "
+                                  f"(never narrower than {meterlog.EVENT_FLOOR} digits)")
+        self.band.chosen.connect(lambda band: self.bandChosen.emit(float(band)))
+        self.band_row = section.add_row("Band ±", self.band)
+        self.duration = Dropdown([(key, title) for key, title, _ in meterlog.DURATIONS],
+                                 tip="The log ends by itself after this long")
+        self.duration.chosen.connect(lambda key: self.durationChosen.emit(str(key)))
+        section.add_row("Stop after", self.duration)
         self.log_switch = button("Start the log", "primary", "run", tip="Write the readings to a new CSV file")
         self.log_switch.clicked.connect(lambda: (self.logStopAsked if self._logging else self.logStartAsked).emit())
         section.add(self.log_switch)
@@ -559,6 +610,7 @@ class MeterView(QtWidgets.QWidget):
             self.toggles[key].setEnabled(usable and key not in pending)
             self.toggle_texts[key].setText(text if (meter.hold is not None if key == "hold" else meter.rel_known) else "–")
             self._note(key, meter, now)
+        self._show_app_controls(meter)
         if self.zero.isChecked() != meter.zero_counts:
             self.zero.blockSignals(True)
             self.zero.setChecked(meter.zero_counts)
@@ -568,6 +620,40 @@ class MeterView(QtWidgets.QWidget):
         self._show_log(meter)
         self._show_trend(meter)
         self.status.set_texts(link_text, self._last_text(meter), note)
+
+    def _show_app_controls(self, meter):
+        hold = meter.app_hold
+        self.app_hold.set_value(hold.mode)
+        self.delay_row.setVisible(hold.mode == mh.DELAYED)
+        if self.delay.value() != hold.delay:
+            self.delay.blockSignals(True)
+            self.delay.setValue(hold.delay)
+            self.delay.blockSignals(False)
+        if self.beep.isChecked() != meter.hold_beep:
+            self.beep.blockSignals(True)
+            self.beep.setChecked(meter.hold_beep)
+            self.beep.blockSignals(False)
+        rule = hold.rule()
+        if hold.mode != mh.OFF and hold.why and not hold.held:
+            rule += f" Last let go: {hold.why}."
+        self.app_rule.setText(rule)
+        self.release.setVisible(hold.mode != mh.OFF)
+        self.release.setEnabled(hold.held)
+
+    def _show_app_chip(self, meter):
+        hold, chip = meter.app_hold, self.chips["app"]
+        chip.setVisible(hold.mode != mh.OFF)
+        if hold.mode == mh.OFF:
+            return
+        name = mh.NAMES[hold.mode].upper()
+        if hold.held:
+            when = units.clock(datetime.datetime.fromtimestamp(hold.held_at)) if hold.held_at else ""
+            chip.set(f"HELD · {name}", True, tip=f"The app holds this reading ({mh.NAMES[hold.mode]}, taken {when}); "
+                                                f"the scope goes on measuring")
+        else:
+            left = hold.left(meter.clock())
+            text = f"APP HOLD: {math.ceil(left - 1e-9):.0f} s" if left is not None else f"APP HOLD: {name}"
+            chip.set(text, False, tip=hold.rule())
 
     def _note(self, key, meter, now, hidden=False):
         note = self.notes[key]
@@ -590,14 +676,21 @@ class MeterView(QtWidgets.QWidget):
 
     def show_reading(self, meter):
         """The reading alone (called for every new one)."""
-        shown = meter.shown
+        held = meter.app_hold.held
+        shown = meter.on_show()
         idle = meter.why_idle()
         function = shown.function if shown is not None and shown.function is not None else meter.function
-        label_ = (shown.label if shown is not None and shown.label else meter.label) if meter.label_known else ""
+        label_ = (shown.label if shown is not None and shown.label else meter.label) if meter.label_known or held else ""
         number, unit, kind = reading_texts(shown.reading if shown is not None else None, function, label_, meter.zero_counts)
-        stale = meter.stale()
-        self.big.set(number, unit, kind, dim=bool(idle) or stale)
-        if idle:
+        stale = meter.stale() and not held
+        self.big.set(number, unit, kind, dim=(bool(idle) or stale) and not held, held=held)
+        self._show_app_chip(meter)
+        if held:
+            when = units.clock(datetime.datetime.fromtimestamp(shown.time)) if shown is not None else ""
+            self.sub.setText(f"Held by the app ({mh.NAMES[meter.app_hold.mode]}) at {when}. The scope goes on measuring, "
+                             f"and the numbers, the trend and the log go on with every reading. Release lets go."
+                             + (f" {idle}" if idle else ""))
+        elif idle:
             when = f" The reading is from {units.clock(datetime.datetime.fromtimestamp(shown.time))}." if shown is not None else ""
             self.sub.setText(idle + when)
         elif meter.hold:
@@ -712,14 +805,19 @@ class MeterView(QtWidgets.QWidget):
         now = meter.clock()
         if log.running:
             saved = f"saved {max(0, now - log.saved_at):.0f} s ago" if log.saved_at else "not saved yet"
+            per = (f"on change ±{meterlog.band_text(log.band)}" if log.interval == meterlog.EVENT else
+                   f"a row per {meterlog.TITLES[log.interval]}")
+            left = log.left(now)
+            ends = f" · ends in {units.elapsed(left)}" if left is not None else ""
             self.log_status.setText(f"logging {units.elapsed(log.elapsed(now))} · {units.thousands(log.rows)} rows · "
-                                    f"a row per {meterlog.TITLES[log.interval]} · {saved}")
+                                    f"{per}{ends} · {saved}")
             lit = True
         elif log.error:
             self.log_status.setText(log.error)
             lit = False
         elif log.stopped is not None:
-            self.log_status.setText(f"ended after {units.elapsed(log.elapsed(now))} · {units.thousands(log.rows)} rows · saved")
+            self.log_status.setText(f"ended after {units.elapsed(log.elapsed(now))} · {units.thousands(log.rows)} rows · saved"
+                                    + (f" · {log.ended}" if log.ended else ""))
             lit = False
         else:
             self.log_status.setText("off")
@@ -729,8 +827,16 @@ class MeterView(QtWidgets.QWidget):
         self.log_switch.setText("Stop the log" if log.running else "Start the log")
         set_button_icon(self.log_switch, "stop" if log.running else "run")
         self.log_switch.setEnabled(log.running or not meter.why_idle())
-        self.interval.set_value(log.interval if log.running else meter.log_interval)
+        interval = log.interval if log.running else meter.log_interval
+        self.interval.set_value(interval)
         self.interval.setEnabled(not log.running)
+        self.band.set_value(log.band if log.running else meter.log_band)
+        self.band.setEnabled(not log.running)
+        self.band_row.setVisible(interval == meterlog.EVENT)
+        duration = next((key for key, _, s in meterlog.DURATIONS if s == log.duration), "none") if log.running \
+            else meter.log_duration
+        self.duration.set_value(duration)
+        self.duration.setEnabled(not log.running)
         where = log.path if log.path else f"new files go to {meter.log_dir}"
         metrics = QtGui.QFontMetrics(self.log_file.font())
         self.log_file.setText(metrics.elidedText(where, QtCore.Qt.ElideLeft, max(60, self.log_file.width() - 4)))
@@ -751,7 +857,8 @@ class MeterView(QtWidgets.QWidget):
                           Cell(mr.range_text(label_) if label_.strip() else "–", theme.MUTED), Cell(str(row.n), right=True),
                           Cell(value(row.lo), right=True), Cell(value(row.hi), right=True), Cell(value(row.mean, 1), right=True),
                           Cell(meterstats.charge_text(row.charge) if row.charge is not None else "", right=True),
-                          Cell(row.flags, theme.MUTED)])
+                          Cell(row.flags, theme.MUTED),
+                          Cell(row.status, theme.RED if row.status == meterlog.OVERLOAD else theme.MUTED)])
         self.table.set_rows(cells)
         self.table.setVisible(bool(cells))
         self.table_empty.setVisible(not cells)

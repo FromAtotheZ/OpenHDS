@@ -16,7 +16,9 @@ Connect (both return a started Link at once; `link.ready` is a Future of the Ide
     ident = link.ready.result(5)                   # Identity: idn, model, firmware (PATCHED / SAFE_MODE /
                                                    #   STOCK / UNKNOWN), build, patch, safe, foreign, and spec:
                                                    #   the models.Model (model_name `HDS2102S_LS`, display_name
-                                                   #   `HDS2102S`, its timebases, whether it has a generator)
+                                                   #   `HDS2102S`, its timebases, whether it has a generator);
+                                                   #   caps: what a build from 29350435 on says it has
+                                                   #   (`:DECode? C`, asked once at connect; else None)
 
 Use (any thread; every call returns a concurrent.futures.Future at once):
 
@@ -26,6 +28,9 @@ Use (any thread; every call returns a concurrent.futures.Future at once):
     link.set(":DECode", "KEY 11")                  # a key press through the patch: 1..18, never 9 (System)
     link.query(":DECode", "M").result(2)           # `:DECode? M`, the one query with a text: the multimeter in one
                                                    #   line (builds from 28899978 on) -> parsers.parse_dmm_line
+                                                   #   (also L, T, S, C, R and `R <list>`: table.py)
+    menus.read_rows(link, "TRIGGER")               # a list menu's rows as the scope shows them (`:DECode? R`,
+    menus.read_all_rows(link)                      #   builds from 29350435 on), one list or all twelve
     handle = link.poll(":TRIGger:STATus", 0.2, callback)    # callback(path, value, error); handle.cancel()
     link.pause_polling(); link.resume_polling()    # e.g. around a screenshot or an export
 
@@ -116,8 +121,24 @@ word), and `:DECode? T` -> parsers.parse_theme_list. The four slot words are nev
 queue. An older build takes THEme 0..4 only and answers `:DECode? T` with its report, and one from
 before THEme reads every T word as TEST: scopeapp.scopethemes.has_themes decides by the build. All of
 it has run against the simulator only.
+
+What a build has (build 29350435 on, fw/decode_ui.c caps_report): `:DECode? C` -> parsers.parse_caps, a Caps
+with the build, the model, the modes in the order of PROTO (Modbus after IR from 29355032 on), the FFT windows,
+the query letters and `has`, the feature names. The link asks it once at connect, only of a patched build that
+can answer it (an older one would send its report; parse_caps gives None for that), and keeps it as
+Identity.caps; scopeapp.features asks for a name with it, and by the build number where there is none.
+`:DECode? R <list>` (the same builds, rows_report) -> parsers.parse_rows: a list menu's rows as the scope
+shows them; `menus` reads one list or all. Both are read from the firmware source and have run against the
+simulator only.
+The flash read (build 29354375 on, fw/decode_ui.c flash_send; named `flash` in `:DECode? C` from 29359584 on):
+`:MEMory? F <start> <count>` answers framed with `count` bytes (1..32768) of the scope's 512 KB internal flash, the
+length 0 for anything else and in safe mode, in any mode. Only Link.read_flash sends it (table.build_flash_read;
+build_query never makes it, so no typed line or bridge line can): the whole flash in pieces of 32 KB, twice, compared
+and checked for blank, only where link.flash_refusal finds nothing against it; cancellable, with progress per piece.
+The same reads as tools/usb_backup.py, which was run on the scope; this package's own run has been against the
+simulator (its flash is a made-up pattern) only.
 """
-from . import errors, gate, models, parsers, table
+from . import errors, gate, menus, models, parsers, table
 from .link import Event, Firmware, Identity, Link, LinkState, Poll
 from .sim import Record, SimScope, SimTransport
 from .table import TABLE, Reply

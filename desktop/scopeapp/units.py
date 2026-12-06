@@ -75,6 +75,21 @@ def sample_rate(value):
     return f"{value:g} Sa/s"
 
 
+def hertz(value, digits=3):
+    """A frequency with `digits` significant digits and its natural unit: `125 Hz`, `10.0 kHz`,
+    `1.00 MHz`; hertz(10002.3, 5) is `10.002 kHz`. A dash for None."""
+    if value is None or not math.isfinite(value):
+        return "–"
+    if value == 0:
+        return "0 Hz"
+    rounded = float(f"{abs(value):.{digits}g}")         # first to the digits, so 999.96 Hz becomes 1.00 kHz
+    for factor, unit in ((1e6, "MHz"), (1e3, "kHz"), (1.0, "Hz")):
+        if rounded >= factor or unit == "Hz":
+            x = rounded / factor
+            places = max(0, digits - 1 - int(math.floor(math.log10(x))))
+            return f"{MINUS if value < 0 else ''}{x:.{places}f} {unit}"
+
+
 def divisions(value):
     """`+1.00 div`, `−1.33 div`."""
     return f"{MINUS if value < 0 else '+'}{abs(value):.2f} div"

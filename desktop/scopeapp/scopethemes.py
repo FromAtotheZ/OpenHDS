@@ -434,10 +434,10 @@ def warnings_by_entry(checks):
 
 def has_themes(identity):
     """Has the connected firmware the own slots, the 16 theme numbers and `:DECode? T`? The patch in
-    use (not stock, not safe mode) and build THEME_BUILD or later. identity: scopelink's Identity or None."""
-    build = getattr(identity, "build", None)
-    return bool(getattr(identity, "patch", False) and isinstance(build, int) and not isinstance(build, bool)
-                and build >= THEME_BUILD)
+    use (not stock, not safe mode) saying it has `themes` (`:DECode? C`), or - a build that does not
+    say - of build THEME_BUILD or later. identity: scopelink's Identity or None."""
+    from . import features                      # (features reads THEME_BUILD from here)
+    return features.has(identity, "themes")
 
 
 def use_word(number):

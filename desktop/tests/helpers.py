@@ -1,4 +1,5 @@
 """Shared by the tests: puts `desktop/` on the import path and builds fast links to the simulator."""
+import faulthandler
 import os
 import sys
 import tempfile
@@ -10,6 +11,10 @@ PROJECT = os.path.dirname(DESKTOP)
 SCPI_MD = os.path.join(PROJECT, "analysis", "device", "scpi.md")
 if DESKTOP not in sys.path:
     sys.path.insert(0, DESKTOP)
+
+# A crash of the test process (a segmentation fault in Qt or numpy) prints every thread's Python traceback to
+# stderr, so the log says which test it was in (2026-12-06: one such crash in a full run, not seen again).
+faulthandler.enable(all_threads=True)
 
 WAIT = 10.0          # upper bound for any Future in a test; real waits are milliseconds
 

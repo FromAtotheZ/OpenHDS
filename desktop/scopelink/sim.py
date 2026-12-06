@@ -53,6 +53,13 @@ MIN / AVG / MAX; `# dmm off mode=<n>` outside multimeter mode. An older build gi
 it, as for any text behind `:DECode?`. With realistic timing a reply in multimeter mode starts
 `dmm_latency` after its command (0.2 s: every query takes about 220 ms there on the real scope).
 
+A circuit between the generator and the inputs, for a Bode plot: `circuit` = a callable(frequency
+in Hz) -> complex gain. While it is set, CH1 is the generator's own output (its sine: amplitude,
+offset and frequency as set, nothing while the output is OFF) and CH2 that signal through the
+circuit - gain and phase at the generator's frequency, the offset through the gain at 0 Hz - in
+place of records and test signals, with the usual count or two of noise. It plays every waveform as
+a sine (a Bode plot uses nothing else).
+
 Capture records in place of the test signals: `load_records([Record(ch1, ch2, ...), ...])`. Every
 capture that completes (a single shot, :RUNNing STOP, the Run/Stop key) then holds the record
 `plan(shot)` chooses - by default one after the other - and the running screen shows the record
@@ -74,8 +81,16 @@ For a firmware update: after :DECode UPDATE the scope is in `drive_mode` until i
 `on_restart(scope, updating)` - if set - runs when it comes back, before it answers anything: the
 place for a test's bootloader to install a package (set `scope.build`). `restart()` brings a scope
 that is off the bus back at once (switched off and on). `screen` replaces the colour bars of :SNAP?.
+
+The flash read (fw/decode_ui.c flash_send): a build from FLASH_BUILD on answers `:MEMory? F <start> <count>` with
+`count` bytes of `flash` from byte `start` - in any mode, running or not -, and with the length 0 for a range it does
+not take (count 1..32768, all inside the 512 KB) and in safe mode; from FLASH_CAPS_BUILD on its `:DECode? C` names
+it (`flash`). An older build answers the query as plain `:MEMory?`, as the firmware did then. `flash` is made up
+(sim_flash): never bytes of a real scope; a test may put other bytes there.
 """
+import cmath
 import collections
+import functools
 import json
 import math
 import random
@@ -87,6 +102,7 @@ from typing import Optional, Tuple
 
 from . import models, sensors, simgen, simmeter
 from .errors import TransportError
+from .parsers import CAPS_BUILD as _CAPS_BUILD
 from .transport import Transport
 
 _TOKEN_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz123")
@@ -108,11 +124,28 @@ DMM_LINE_BUILD = 28899978                # the first build whose :DECode? answer
 STRIPS_BUILD = 28892151                  # the first build that can draw the screen in strips: st= in the report, `:DECode X n`
 PLOG_BUILD = 28915367                    # the first build with the packet log: `:DECode? L`, `:DECode LOG CLEAR`
 PULSE_BUILD = 28921840                   # the first build with the mode Pulse, the software pulse trigger
+MODBUS_BUILD = 29355032                  # the first build with the mode Modbus (Modbus RTU), between IR and Meas
 TEST_GONE_BUILD = 29194953               # the first build without `:DECode TEST` (the colour swatches, taken out 2026-12-04)
 THEME_BUILD = 29184522                   # the first build with 8 built-in themes and 8 own slots: THEme 0..15,
 #                                          THEme P / N / SAVE / DEL, `:DECode? T`
+CAPS_BUILD = _CAPS_BUILD                 # the first build that answers `:DECode? C` (what it has) and `:DECode? R <list>`
+# fw/decode_ui.c CAPS_HAS: what every build from CAPS_BUILD on says it has, in its order (SimScope.caps_has)
+CAPS_HAS = ("strips", "lane", "plog", "themes", "sensors", "scope", "meter", "hv", "keypad", "guard", "glitch", "dmxtimes",
+            "lowrate", "rows")
+FFT_WINDOWS = ("Hann", "Rect", "Blackman")    # the FFT's options in the order of `:DECode OPT` (caps_report fft=)
+FLASH_BUILD = 29354375                   # the first build that answers `:MEMory? F <start> <count>` (the flash read)
+FLASH_CAPS_BUILD = 29359584              # the first build whose `:DECode? C` names it: `flash` behind CAPS_HAS
+FLASH_SIZE = 0x80000                     # the chip's internal flash, 512 KB (fw FW_FLASH_SIZE)
+FLASH_MARK = b"OpenHDS simulator: made up flash, no bytes of a real scope\n\0\0\0\0\0"    # 64 bytes
+# the list menus `:DECode? R` reads (rows_report LIST_NAME), and words their rows show
+ROW_LISTS = ("TRIGGER", "CH", "HORIZONTAL", "MEASURE", "ITEMS", "MULTIMETER", "SAVE", "REFERENCES", "SYSTEM", "ABOUT",
+             "DECODE", "METER")
+ANALYSIS_MODES = ("Meas", "Math", "FFT", "Mask", "Pulse")      # the modes whose Format row is their Option
+THEME_NAMES = ("Stock", "Matrix", "Synthwave", "Vaporwave", "Game Boy", "Amber", "Ice", "High contrast")   # fw/theme.c
+SENSOR_NAMES = dict(zip(sensors.KINDS, ("Off", "Thermocouple", "Clamp / shunt", "Scale", "RTD", "dB", "4-20 mA")))
+ALARM_NAMES = dict(zip(sensors.ALARMS, ("Off", "Above", "Below", "Outside")))
 THEME_OWN = 8
-THEME_STOCK = (0x3A0C, 0x10A3, 0xFF20, 0x6E3E, 0x07E0, 0xCE9B, 0xF8E0, 0x4A69, 0x2187, 0x7431, 0xFBE4, 0x17DE,
+THEME_STOCK =(0x3A0C, 0x10A3, 0xFF20, 0x6E3E, 0x07E0, 0xCE9B, 0xF8E0, 0x4A69, 0x2187, 0x7431, 0xFBE4, 0x17DE,
                0xB9F7)                   # fw/theme.c PALETTE[0]: what an empty slot starts as
 PLOG_RING = 128                          # entries the scope keeps (fw/packets.h)
 PLOG_REPLY = 4000                        # characters of entry lines one reply holds (fw/decode_ui.c plog_report)
@@ -123,8 +156,21 @@ RATE_TEXTS = ("1GSa/s 500MSa/s 250MSa/s 125MSa/s 100MSa/s 62.5MSa/s 50MSa/s 25MS
               "1.25KSa/s 1KSa/s 500Sa/s 250Sa/s 125Sa/s 100Sa/s 50Sa/s 25Sa/s 12.5Sa/s 10Sa/s 5Sa/s 2.5Sa/s 1.25Sa/s "
               "1Sa/s 0.5Sa/s 0.25Sa/s 0.125Sa/s 0.1Sa/s 0.05Sa/s 0.025Sa/s").split()
 RATE_VALUES = [float(re.match(r"[\d.]+", t).group()) * {"G": 1e9, "M": 1e6, "K": 1e3}.get(t[-5], 1.0) for t in RATE_TEXTS]
+# a Modbus RTU request and its reply (the example of the Modbus specification), as a Modbus decode lists them
+MODBUS_LINES = ("Modbus 1 Read Holding Registers CRC OK : 01 03 00 6B 00 03 74 17",
+                "Modbus 1 Read Holding Registers CRC OK : 01 03 06 02 2B 00 00 00 64 05 7A")
 PACKET_LINES = ("RDM GET 7FF2:00000045>7FF1:00000101 tn=C6 port/resp=1 sub=0 pid=AFFF(manufacturer) pd=12020824 cs=OK",
                 "DMX 513 slots 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15")
+
+
+@functools.lru_cache(maxsize=1)
+def sim_flash():
+    """The simulator's internal flash: 512 KB of a made-up pattern, never bytes of a real scope. FLASH_MARK, then every
+    32-bit word its own address in the chip's memory map (0x08000000 + offset, little-endian), and the last 64 KB
+    erased (0xFF) as unused flash reads. The same every time."""
+    used = FLASH_SIZE - 0x10000
+    words = struct.pack("<%dI" % (used // 4), *range(0x08000000, 0x08000000 + used, 4))
+    return FLASH_MARK + words[len(FLASH_MARK):] + b"\xff" * (FLASH_SIZE - used)
 
 
 def _forms(pattern):
@@ -172,6 +218,20 @@ def _si3(v, unit):
             x = v / mult
             digits = 2 if abs(x) < 9.995 else 1 if abs(x) < 99.95 else 0
             return "%.*f%s%s" % (digits, x, prefix, unit)
+
+
+def _divisions(counts):
+    """A position in divisions as the scope's lists show it (fw/scope_lists.c sm_divisions): `-1.00 div`."""
+    v = abs(counts) * 4                                           # hundredths of a division (25 counts each)
+    return "%s%d.%02d div" % ("-" if counts < 0 else "", v // 100, v % 100)
+
+
+def _seconds(value):
+    """A time with three decimals and an SI prefix: `1.200ms`, `0.000s`."""
+    a = abs(value)
+    for mult, prefix in ((1.0, ""), (1e-3, "m"), (1e-6, "u"), (1e-9, "n")):
+        if a >= mult or prefix == "n":
+            return "%.3f%ss" % (value / mult, prefix) if a else "0.000s"
 
 
 def _word2(arg):
@@ -316,6 +376,10 @@ class SimScope:
         #                              DEL); kept through a restart (builds from THEME_BUILD on)
         self.theme_slots = [None] * THEME_OWN   # the own slots in RAM, slot 1 first: None or {"c": [...], "name": ...}
         self.sensor = dict(sensors.DEFAULTS)    # the meter's sensor settings (builds from sensors.SENSOR_BUILD on)
+        self._caps_has = None        # caps_has as a test set it; None: by the build
+        self.flash = sim_flash()     # what `:MEMory? F` reads (builds from FLASH_BUILD on): made up; a test may change it
+        self.sel_ch = 0              # the channel the scope's CH key selected (0 CH1, 1 CH2): `:DECode? R CH` reads its list
+        self.items_ch = 0            # the measurements' source channel: `:DECode? R ITEMS` reads its items
         self.decode_status = "ok"    # what :DECode RUN finds in a capture: ok, no-levels, no-baud, no-packet
         self.hunt_seconds = 1.0
         self.dmm_input = None        # callable(function 1..8, seconds) -> V, A, ohm or F on the meter's input
@@ -331,6 +395,8 @@ class SimScope:
         self.packet_size = None      # set to 64 to hand a reply out one USB packet per read
         self.signals = [dict(kind="sine", freq=1000.0, vpp=2.0, dc=0.0),
                         dict(kind="square", freq=1000.0, vpp=3.0, dc=1.5)]
+        self.circuit = None          # callable(frequency in Hz) -> complex gain from Gen Out to CH2 (CH1 on Gen Out);
+        #                              None: the test signals or records play
         self.loaded = ()             # capture records to play instead of the signals (load_records)
         self._codes = ()             # their channels as arrays
         self.triggers = True         # with records: False = nothing on the line, a single shot never fires
@@ -354,6 +420,18 @@ class SimScope:
         self._root = self._tree()
 
     # ---- test controls ----
+
+    @property
+    def caps_has(self):
+        """The names `:DECode? C` says the build has (builds from CAPS_BUILD on): CAPS_HAS, and `flash` behind them
+        from FLASH_CAPS_BUILD on. A test may set it, taking one out to play a later build without it."""
+        if self._caps_has is not None:
+            return self._caps_has
+        return CAPS_HAS + (("flash",) if self.build is not None and self.build >= FLASH_CAPS_BUILD else ())
+
+    @caps_has.setter
+    def caps_has(self, names):
+        self._caps_has = tuple(names)
 
     def go_silent(self):
         """Take every packet, answer nothing (a hung scope)."""
@@ -506,15 +584,27 @@ class SimScope:
     def _roll(self):
         return self.s["tb"] >= 24 and self.s["sweep"] == "AUTo"
 
+    def _signal(self, n):
+        """What is on channel n: its test signal, or with a `circuit` the generator's sine (CH1) and
+        that sine through the circuit (CH2): dict(kind, freq, vpp, dc, phase in radians)."""
+        if self.circuit is None:
+            return self.signals[n]
+        g = self.s["gen"]
+        if g["out"] != "ON":
+            return dict(kind="dc", freq=g["freq"], vpp=0.0, dc=0.0)
+        h = complex(self.circuit(g["freq"])) if n == 1 else 1.0 + 0j
+        dc = g["offset"] * (complex(self.circuit(0.0)).real if n == 1 else 1.0)
+        return dict(kind="sine", freq=g["freq"], vpp=g["amp"] * abs(h), dc=dc, phase=cmath.phase(h))
+
     def _wave(self, n, t):
         """Volts at the probe tip of channel n at time t, after the input coupling."""
-        sig, c = self.signals[n], self.s["ch"][n]
+        sig, c = self._signal(n), self.s["ch"][n]
         if c["coupling"] == "GND":
             return 0.0
         dc = 0.0 if c["coupling"] == "AC" else sig["dc"]
         phase = (t * sig["freq"]) % 1.0
         if sig["kind"] == "sine":
-            return dc + sig["vpp"] / 2 * math.sin(2 * math.pi * phase)
+            return dc + sig["vpp"] / 2 * math.sin(2 * math.pi * phase + sig.get("phase", 0.0))
         if sig["kind"] == "square":
             return dc + (sig["vpp"] / 2 if phase < 0.5 else -sig["vpp"] / 2)
         return dc
@@ -527,10 +617,10 @@ class SimScope:
     def _trigger_time(self):
         """Time at which the source crosses the level in the chosen direction, or None (no trigger)."""
         n = int(self.s["trig_src"][2]) - 1
-        if self.loaded:                                          # a record: its middle is the trigger
+        if self.loaded and self.circuit is None:                 # a record: its middle is the trigger
             return 0.0 if self.triggers and self.s["ch"][n]["display"] == "ON" else None
-        sig, c = self.signals[n], self.s["ch"][n]
-        if c["display"] == "OFF" or c["coupling"] == "GND" or sig["kind"] not in ("sine", "square"):
+        sig, c = self._signal(n), self.s["ch"][n]
+        if c["display"] == "OFF" or c["coupling"] == "GND" or sig["kind"] not in ("sine", "square") or not sig["vpp"]:
             return None
         x = (self._level_volts() - (0.0 if c["coupling"] == "AC" else sig["dc"])) / (sig["vpp"] / 2)
         if not -1.0 < x < 1.0:
@@ -539,7 +629,7 @@ class SimScope:
         if sig["kind"] == "square":
             return (0.0 if rising else 0.5) / sig["freq"]
         phase = math.asin(x) / (2 * math.pi)
-        return (phase if rising else 0.5 - phase) / sig["freq"]
+        return ((phase if rising else 0.5 - phase) - sig.get("phase", 0.0) / (2 * math.pi)) / sig["freq"]
 
     def _status_word(self):
         if self.s["stopped"]:
@@ -998,13 +1088,13 @@ class SimScope:
     def _samples(self, n, times, seed):
         """Counts of channel n at the given times (relative to the trigger)."""
         c = self.s["ch"][n]
-        playing = self._record()
+        playing = self._record() if self.circuit is None else None
         if playing is not None:
             return self._record_samples(n, times, *playing)
         rng = random.Random(seed * 2 + n)
         shift = self._trigger_time()
         if shift is None:
-            shift = random.Random(seed).random() / max(self.signals[n]["freq"], 1e-9)       # untriggered: any phase
+            shift = random.Random(seed).random() / max(self._signal(n)["freq"], 1e-9)       # untriggered: any phase
         scale = 25 / self._tip(n)
         return [max(-128, min(127, round(self._wave(n, t + shift) * scale + c["offset"] + rng.gauss(0, 0.6))))
                 for t in times]                                  # a count or two of noise, as on the real trace
@@ -1177,8 +1267,7 @@ class SimScope:
                 else:
                     d["logging"] = arg[-1:].lower() == "n"
         elif first == "p":
-            modes = MODES + ("Pulse",) if self.build is not None and self.build >= PULSE_BUILD else MODES
-            for name in modes:                                   # the first three letters decide
+            for name in self._modes():                                   # the first three letters decide
                 j = 0
                 while j < 3 and j < len(name) and j < len(w) and w[j].lower() == name[j].lower():
                     j += 1
@@ -1309,6 +1398,192 @@ class SimScope:
         for i in range(0, len(data), 63):                        # flushed 63 characters at a time, as the report
             self._out(data[i:i + 63])
 
+    # ---- what the build has, and the list menus' rows (fw/decode_ui.c caps_report, rows_report; step 47) ----
+
+    def _modes(self):
+        """The Mode row's choices of this build, in the order of `:DECode PROTO`: Modbus after IR from MODBUS_BUILD on,
+        Pulse last from PULSE_BUILD on."""
+        newer = self.build is not None
+        modes = MODES[:8] + ("Modbus",) + MODES[8:] if newer and self.build >= MODBUS_BUILD else MODES
+        return modes + ("Pulse",) if newer and self.build >= PULSE_BUILD else modes
+
+    def _has_caps(self):
+        return self.build is not None and self.build >= CAPS_BUILD
+
+    def _caps_report(self):
+        """`:DECode? C`: one line of what the build has, `# end`."""
+        text = ("# caps build=%d model=%s modes=%s fft=%s queries=C,L,M,R,S,T has=%s"
+                % (self.build, self.model, ",".join(self._modes()), ",".join(FFT_WINDOWS), ",".join(self.caps_has)))
+        data = (text + "\n# end\n").encode("ascii")
+        for i in range(0, len(data), 63):
+            self._out(data[i:i + 63])
+
+    def _row_list(self, arg):
+        """The list `R <arg>` names as rows_report reads it: blanks skipped, then the first three letters (CH: two)
+        of the word that follows, in either case; None for a word under two characters or no list."""
+        word = re.match(r"[!-~]*", arg.lstrip(" ")).group()
+        if len(word) < 2:
+            return None
+        for name in ROW_LISTS:
+            i = 0
+            while i < 3 and i < len(name) and i < len(word) and word[i].lower() == name[i].lower():
+                i += 1
+            if i == 3 or i == len(name):
+                return name
+        return None
+
+    def _rows_report(self, arg):
+        """`:DECode? R <list>`: `# rows list=<name> n=<rows> [ch=<1|2>] title=<title>`, a line per row
+        `<n>|<label>|<value>[|grey]`, `# end`; without a list, or with one not offered, `# lists <names>`, `# end`.
+        TRIGGER, CH, HORIZONTAL, DECODE and METER follow the simulated scope; the other lists are plausible and fixed.
+        Reading changes nothing."""
+        name = self._row_list(arg)
+        if name is None:
+            text = "# lists " + " ".join(ROW_LISTS)
+        else:
+            title, ch, rows = getattr(self, "_rows_" + name.lower())()
+            head = "# rows list=%s n=%d%s title=%s" % (name, len(rows), "" if ch is None else " ch=%d" % ch, title)
+            lines = [head] + ["%d|%s|%s%s" % (k, label.replace("|", "/"), value.replace("|", "/"), "|grey" if grey else "")
+                              for k, (label, value, grey) in enumerate(rows)]
+            text = "\n".join(lines)
+        data = (text + "\n# end\n").encode("ascii", "replace")
+        for i in range(0, len(data), 63):
+            self._out(data[i:i + 63])
+
+    # the rows of each list: (title, ch or None, [(label, value, grey), ...]); fw/scope_lists.c, decode_ui.c, meter.c
+
+    def _rows_trigger(self):
+        s = self.s
+        return "TRIGGER", None, [
+            ("Level", _si3(self._level_volts(), "V"), False), ("Set level to 50 %", ">", False),
+            ("Source", s["trig_src"], False), ("Slope", "Rising" if s["trig_edge"] == "RISe" else "Falling", False),
+            ("Sweep", {"AUTo": "Auto", "NORMal": "Normal", "SINGle": "Single"}[s["sweep"]], False),
+            ("Coupling", s["trig_coup"], False), ("Force trigger", ">", s["stopped"])]      # it acts only while running
+
+    def _rows_ch(self):
+        n = self.sel_ch & 1
+        c = self.s["ch"][n]
+        off = c["display"] == "OFF"
+        fixed = self.s["xy"] == "ON"                                 # (stock refuses the channel switch in XY mode)
+        return "CH%d" % (n + 1), n + 1, [
+            ("V/div", _si3(self._tip(n), c["unit"]), off), ("Position", _divisions(c["offset"]), off),
+            ("Position to 0", ">", off), ("Coupling", c["coupling"], False), ("Probe unit", c["unit"], False),
+            ("Probe ratio", c["probe"], False), ("User ratio", "-", True), ("User digit", "-", True),
+            ("Bandwidth limit", "20MHz" if c["bw"] == "ON" else "Full", False),
+            ("Channel", "on" if not off else "off", fixed)]
+
+    def _rows_horizontal(self):
+        s = self.s
+        tb = TB_SECONDS[s["tb"]]
+        held = self._roll() and not s["stopped"]                     # roll mode holds the position while it runs
+        return "HORIZONTAL", None, [
+            ("Timebase", TIMEBASES[s["tb"]], False), ("Position", _seconds(s["hoffset"] * tb / 25), held),
+            ("Position to centre", ">", held), ("Acquire", "Peak detect" if s["acq"] == "PEAK" else "Sample", False),
+            ("Memory depth", s["depth"], s["stopped"]), ("XY mode", "on" if s["xy"] == "ON" else "off", False),
+            ("Refresh rate", "Low" if s["refresh"] == "LOW" else "High", False),
+            ("Counter", "off" if s["counter"] == "OFF" else "on", False)]
+
+    def _rows_measure(self):
+        return "MEASURE", None, [
+            ("Multimeter", ">", False), ("Measurements", "on" if self.s["meas"] == "ON" else "off", False),
+            ("Items CH1", ">", False), ("Items CH2", ">", False), ("Cursor", "None", False), ("Active cursor", "A", True),
+            ("Cursor A", "-", True), ("Cursor B", "-", True), ("Both (delta)", "-", True)]
+
+    def _rows_items(self):
+        n = self.items_ch & 1
+        names = ("Frequency", "Period", "Amplitude", "Minimum", "Maximum", "Peak-peak", "Mean", "RMS", "Rise time",
+                 "Fall time", "+ Pulse width", "- Pulse width")
+        return "ITEMS CH%d" % (n + 1), n + 1, [(item, "off", False) for item in names]
+
+    def _rows_multimeter(self):
+        show = self.sensor.get("scope") == "on"
+        return "MULTIMETER", None, [
+            ("Show on screen", "on" if show else "off", False), ("Function", "-", True), ("Input", "-", True),
+            ("Range", "-", True), ("Hold", "off", True), ("Relative", "off", True), ("Reset statistics", ">", False),
+            ("Sensor", SENSOR_NAMES[self.sensor["kind"]], False), ("Limit alarm", ALARM_NAMES[self.sensor["alarm"]], False),
+            ("Voltage warning", "off", False)]
+
+    def _rows_save(self):
+        return "SAVE", None, [
+            ("Decode menu", ">", False), ("File type", "Image", False), ("File name", "Auto", False),
+            ("Wave source", "-", True), ("Save file", ">", False), ("References", ">", False), ("Setup slot", "1", False),
+            ("Save setup", ">", False), ("Recall setup", ">", False)]
+
+    def _rows_references(self):
+        return "REFERENCES", None, [("Source", "CH1", False), ("Slot", "R1", False), ("Save reference", ">", False)] + [
+            ("Show R%d" % k, "empty", True) for k in range(1, 5)]
+
+    def _rows_system(self):
+        s = self.s
+
+        def timed(value, unit):
+            return "Unlimited" if value == "U" else value + unit
+        return "SYSTEM", None, [
+            ("Brightness", s["bright"] + "%", False), ("Backlight", timed(s["backlight"], "s"), False),
+            ("Menu time", s["menutime"] + "s", False), ("Shutdown time", timed(s["shutdown"], " min"), False),
+            ("USB", "HID: commands", False), ("Menu style", "Side", False), ("Theme", self._theme_name(), False),
+            ("Menus", "List", False), ("About", ">", False), ("Service", ">", False), ("Meter screen", "New", False),
+            ("Screen memory", "Strips" if self.dec["strips"] else "Full", False), ("Grid", "Dots", False)]
+
+    def _rows_about(self):
+        fields = [f.strip() for f in self.idn.split(",")]
+        return "ABOUT", None, [
+            ("Model", fields[1] if len(fields) > 1 else self.model, False),
+            ("SN", fields[2] if len(fields) > 2 else "-", False), ("Ver", fields[3] if len(fields) > 3 else "-", False),
+            ("Checksum", "-", False), ("Build", str(self.build), False), ("Language", "English", False),
+            ("Turned on", "%d s" % (time.perf_counter() - self._t0), False)]
+
+    def _rows_decode(self):
+        d = self.dec
+        analysis = d["proto"] in ANALYSIS_MODES
+        if analysis:
+            option = FFT_WINDOWS[d["opt"] % 3] if d["proto"] == "FFT" else str(d["opt"])
+            fmt_row = ("Option", option, False)
+        else:
+            fmt_row = ("Format", d["fmt"][:3] + (" inv" if d["fmt"][3:] == "I" else ""), False)
+        return "DECODE", None, [
+            ("Mode", d["proto"], False), ("Source", ("CH1", "CH2", "CH1-CH2")[d["src"]], False),
+            ("Baud", "-" if analysis else str(d["baud"]) if d["baud"] else "Auto", False), fmt_row,
+            ("Stop on", d["filter"], False), ("View", "List", False), ("Result text", "Bottom", False),
+            ("Log to file", "on" if d["logging"] else "off", False), ("Serial out", "off", False),
+            ("Menu style", "Side", False), ("Theme", self._theme_name(), False), ("Menus", "List", False),
+            ("Packet log", ">", False)]
+
+    def _rows_meter(self):
+        """The multimeter's list: each setting with the rows of its own under it (indented by two blanks) as the
+        sensor and the alarm make them."""
+        sen = self.sensor
+        unit = {"C": "degC", "F": "degF", "K": "K"}[sen["tunit"]]
+        rows = [("Reset statistics", ">", False), ("Sensor", SENSOR_NAMES[sen["kind"]], False)]
+        if sen["kind"] == "tc":
+            rows += [("  Type", sen["type"], False), ("  Cold junction", "%d %s" % (sen["cj"], unit), False),
+                     ("  Unit", unit, False)]
+        elif sen["kind"] == "clamp":
+            rows += [("  Factor", sen["mva"] + " mV/A >", False)]
+        elif sen["kind"] == "scale":
+            rows += [("  m", sen["m"] + " >", False), ("  b", sen["b"] + " >", False), ("  Unit", (sen["sunit"] or "-") + " >", False)]
+        elif sen["kind"] == "rtd":
+            rows += [("  Type", "PT1000" if sen["rtd"] == "1000" else "PT100", False), ("  Unit", unit, False)]
+        rows.append(("Limit alarm", ALARM_NAMES[sen["alarm"]], False))
+        limit_unit = unit if sen["kind"] in ("tc", "rtd") else "V"
+        if sen["alarm"] in ("above", "outside"):
+            rows += [("  High", "%s %s >" % (sen["hi"], limit_unit), False), ("  High = reading", ">", False)]
+        if sen["alarm"] in ("below", "outside"):
+            rows += [("  Low", "%s %s >" % (sen["lo"], limit_unit), False), ("  Low = reading", ">", False)]
+        rows += [("Voltage warning", "off", False), ("Log to file", "on" if self.dec["logging"] else "off", False),
+                 ("Log interval", "1 s", False), ("Trend span", "1 min", False),
+                 ("Meter screen", "New" if self.meter.screen_new else "Stock", False), ("Range", "Measure key", False),
+                 ("Auto range", "Auto key", False), ("Relative", "Trigger key", False), ("Hold", "Run/Stop key", False),
+                 ("Log on / off", "Save key", False)]
+        return "METER", None, rows
+
+    def _theme_name(self):
+        n = self.dec["theme"]
+        if n < len(THEME_NAMES):
+            return THEME_NAMES[n]
+        slot = self.theme_slots[n - len(THEME_NAMES)] if n - len(THEME_NAMES) < THEME_OWN else None
+        return slot["name"] if slot else "Own %d" % (n - len(THEME_NAMES) + 1)
+
     def _decode_query(self):
         if self.firmware == "safe":
             text = "# safe mode: patch off until power-off" + ("" if self.build is None else f" build={self.build}")
@@ -1320,6 +1595,10 @@ class SimScope:
             return self._theme_report()
         elif self._query_text[:1].lower() == "s" and self.build is not None and self.build >= sensors.SENSOR_BUILD:
             text = sensors.report(self.sensor, build=self.build)
+        elif self._query_text[:1].lower() == "c" and self._has_caps():
+            return self._caps_report()
+        elif self._query_text[:1].lower() == "r" and self._has_caps():
+            return self._rows_report(self._query_text[1:])
         else:
             d = self.dec
             done = d["status"] == "ok"
@@ -1332,7 +1611,7 @@ class SimScope:
                          % ((time.perf_counter() - self._t0) * 1000, ("CH1", "CH2", "CH1-CH2")[d["src"]], d["warn"],
                             " theme=%d" % d["theme"] if self.report_end else "", strips, self.build))
             if done:
-                text += "\n" + "\n".join(PACKET_LINES[:d["packets"]])
+                text += "\n" + "\n".join((MODBUS_LINES if d["proto"] == "Modbus" else PACKET_LINES)[:d["packets"]])
         if self.report_end:
             text += "\n# end"                                    # the host can stop reading here
         data = (text + "\n").encode("ascii")
@@ -1350,6 +1629,8 @@ class SimScope:
         return 0
 
     def _memory(self):
+        if self.firmware == "patched" and self._query_text[:1].lower() == "f" and self._has_flash():
+            return self._flash_read(self._query_text)
         ready = self.firmware == "patched" and self.s["stopped"] and self.s["mode"] == "OSC" and not self.dec["hunt"]
         if not ready:
             return self._frame(b"", split=True)
@@ -1365,6 +1646,18 @@ class SimScope:
         else:
             counts = self._samples(src, times, seed)
         self._frame(bytes(v & 0xFF for v in counts), split=True)
+
+    def _has_flash(self):
+        return self.build is not None and self.build >= FLASH_BUILD
+
+    def _flash_read(self, text):
+        """`:MEMory? F <start> <count>` as fw/decode_ui.c flash_send reads it: the second word, up to 6 digits, blanks,
+        up to 5 digits, nothing after them; count 1..32768, all inside the flash, else the length 0. Any mode."""
+        start, rest = _arg_num(_word2(text), 6)
+        count, rest = _arg_num(rest.lstrip(" "), 5)
+        if start < 0 or not 1 <= count <= 32768 or rest or start + count > FLASH_SIZE:
+            return self._frame(b"", split=True)
+        self._frame(bytes(self.flash[start:start + count]), split=True)
 
     def _snap(self):
         picture = self.screen(self) if callable(self.screen) else self.screen

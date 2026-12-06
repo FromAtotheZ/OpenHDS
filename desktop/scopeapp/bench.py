@@ -2,13 +2,15 @@
 (history, decode, hunt, session log, statistics, session file) to the views. It also owns the
 controllers of the other screens (Remote, Device, the firmware update, Themes) and settles who may use the
 link when: the live view runs unless somebody holds it (`hold_live`), Remote and the update stay
-off while the capture loop runs, and the connection policy decides when the scope is looked for.
+off while the capture loop runs, the local SCPI bridge (off unless switched on) waits while anything
+that takes more than one command runs, and the connection policy decides when the scope is looked for.
 
 Rules it keeps:
   - it writes to the scope only from the handlers of user actions (the `*_clicked` / `*_chosen`
     methods): through ScopeState.request for a setting, through the capture loop for a run of
     captures, through Remote for a key, through Device for a typed command or a restart, through
-    the Updater for an update, through Themes for the colours of the scope's own screen. Connecting,
+    the Updater for an update, through Themes for the colours of the scope's own screen; and what a
+    program on this PC sends through the SCPI bridge, once the user switched it on. Connecting,
     watching, browsing and opening sessions only ask or send nothing;
   - what the capture loop holds changed is on show while it runs (status line, under Sweep), and
     what a lost link left changed is said and logged, never repaired behind the user's back;
@@ -34,6 +36,7 @@ from .benchfiles import BenchFiles
 from .benchpanels import InstrumentPanels
 from .benchscreens import OtherScreens, alive
 from .benchthemes import ThemePage
+from .bridge import HOST as bridge_host, Bridge
 from .captureloop import READING, WAITING, CaptureLoop
 from .connection import MANUAL, ConnectionPolicy
 from .device import Device
@@ -47,6 +50,7 @@ from .scopelog import ScopeLog
 from .remote import Remote
 from .scopestate import STATUS_WORDS, ScopeState
 from .sessionlog import SessionLog
+from .spectrumbench import SpectrumBench
 from .stats import SessionStats
 from .views.historybar import Mark
 from .views.shell import MainWindow
@@ -105,15 +109,19 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
         self.ask_text = self._ask_text
         self.ask_open = self._ask_open
         self.ask_save = self._ask_save
+        self.ask_folder = self._ask_folder
         self.beep = QtWidgets.QApplication.beep
         # the other screens: Remote (a page), Device and the firmware update (dialogs)
         self.remote = Remote(client, confirm=lambda title, text: self.confirm(title, text),
                              hold=lambda: self.hold_live("remote"), release=lambda: self.release_live("remote"),
                              blocked=self._remote_blocked, parent=self)
+        self.bridge = Bridge(client, blocked=self._bridge_blocked, parent=self)     # the local SCPI bridge, off
+        self.bridge.changed.connect(self.refresh_chrome)
         self.device = Device(self)
         self.rdm = RdmBench(self)
         self.recording = RecorderBench(self)
         self.scopelog = ScopeLog(self)
+        self.spectrum = SpectrumBench(self)
         self.updater = None
         self.update_dialog = None
         self.update_timing = None               # an updater.Timing other than the real one (tests, screenshots)
@@ -393,6 +401,9 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
             self.tab_chosen("readings")
 
     def _start_loop(self, single=False):
+        if self.bode.running:                   # (benchpanels) a Bode sweep has the channels and the trigger
+            self.say("A Bode sweep is running: the capture loop can start when it has ended.")
+            return
         self.live.stop()
         self.loop.next_number = self.history.taken + 1
         self.history.following = True
@@ -645,7 +656,7 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
                 pick = pick or m
                 if [q for q in m.problems if q.code == "delay"]:
                     pick = m
-            elif measure_key in ("break", "mab") and [q for q in m.problems if q.code == measure_key]:
+            elif measure_key in ("break", "mab", "break_to_break") and [q for q in m.problems if q.code == measure_key]:
                 pick = m
         if pick is not None:
             self.selected = pick.index
@@ -696,6 +707,8 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
             self.recording.refresh()
         if name == "scopelog":
             self.scopelog.read()
+        if name == "spectrum":
+            self.spectrum.refresh()
         self._caption()
         self.refresh_tables()
         self.refresh_chrome()
@@ -742,6 +755,7 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
             for plot in (v.plot, self.compact.plot):
                 plot.show_live(self._frame)
             v.results.readings.set_readings(readings.live(self._levels))
+            self.spectrum.refresh()
             return
         self._showing = self.mode if self.online or self.mode == "loop" else "offline"
         capture = self.history.current if self.mode == "loop" else None
@@ -793,6 +807,7 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
                     plot.show_empty(message)
                 v.results.readings.set_readings([])
                 self.compact.set_summary(None, "no scope" if offline else "")
+        self.spectrum.refresh()
         self._show_hint()
         self._caption()
 
@@ -819,6 +834,8 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
             r.set_caption("keeps what matters · counts everything")
         elif r.tab == "scopelog":
             r.set_caption("kept by the scope, PC or no PC")
+        elif r.tab == "spectrum":
+            r.set_caption(self.spectrum.caption())
         else:
             r.set_caption("what was captured, not all traffic")
 
@@ -938,6 +955,8 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
             link_text = f"{wire} · link: {what}"
         else:
             link_text = f"{wire} · link: {'live trace' if self.live.running and self.mode == 'live' else 'idle'}"
+        if self.bridge.running:
+            link_text += f" · SCPI bridge {bridge_host}:{self.bridge.port}"
         last = self._last_exchange
         if self.state.pending and self.state.requests:
             path, value = self.state.requests[-1]
@@ -999,11 +1018,33 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
     def _ask_save(self, title, path, pattern):
         return QtWidgets.QFileDialog.getSaveFileName(self.window, title, path, pattern)[0]
 
+    def _ask_folder(self, title, folder):
+        """A folder the user chooses, or "". The question starts in `folder`; if that is not there yet (the flash
+        backup's Documents/OpenHDS backups before the first backup) it is made for the question and taken away again
+        when it is still empty afterwards."""
+        made = False
+        if not os.path.isdir(folder) and os.path.isdir(os.path.dirname(folder)):
+            try:
+                os.mkdir(folder)
+                made = True
+            except OSError:
+                pass
+        try:
+            parent = QtWidgets.QApplication.activeModalWidget() or self.window
+            return QtWidgets.QFileDialog.getExistingDirectory(parent, title, folder)
+        finally:
+            if made:
+                try:
+                    os.rmdir(folder)                    # only when nothing went into it
+                except OSError:
+                    pass
+
     def shutdown(self):
         """The window is closing: stop asking, close the link. Settings on the scope are left as the
         user last saw them; a running loop is asked to put its changes back first."""
         if self._closed:
             return
+        self.bridge.stop()
         self._tick.stop()
         self._panels_shutdown()
         self._themes_shutdown()

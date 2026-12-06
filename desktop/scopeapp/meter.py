@@ -54,6 +54,12 @@ with these differences:
 A scope that answers `:DECode? M` with anything else than a multimeter line is read with the stock
 questions until it connects again, and the panel says so once. With an older build, the stock
 firmware or safe mode nothing of this is used.
+
+The app's own holds (`app_hold`, scopeapp.meterhold: Delayed, Stable, Auto) hold the reading on show
+here and nothing else: the scope is not told, and the statistics, the trend, the charge counter and
+the log go on with every reading. `on_show()` is the reading the panel shows: the held one, or the
+newest. Every new reading (one that is shown, not the same `seq` again) goes to the hold; with
+`hold_beep` the PC beeps when it takes one.
 """
 import collections
 import datetime
@@ -65,12 +71,14 @@ from PySide6 import QtCore
 from scopelink import parsers
 from scopelink.errors import ForeignDevice, LinkClosed, LinkLost, ScopeLinkError
 
-from . import instmode, meterlog, meterread as mr, meterstats, metertrend
+from . import instmode, meterhold, meterlog, meterread as mr, meterstats, metertrend
 
 PERIOD = 0.1                    # seconds from one reading to the next, at the fastest
 SETTLE = 1.0                    # seconds after a change of function in which readings are shown but not counted
 STALE = 1.5                     # a reading older than this is shown as old
 LOG_LAG = 1.0                   # the log closes a row this long after its interval: readings wait for their confirmation
+STOCK_LOG_LAG = 3.0             # ... with the stock questions, where a reading counts after four more rounds (about
+#                                 2 s on the real scope): else its interval would be closed empty, as `no data`
 STATE_KINDS = ("function", "rel", "range", "hold")
 CURRENT_QUESTION = ("Current is measured through the meter: the red lead goes to the current socket (10 A) and the "
                     "meter in series with the load. With the leads still across a voltage source that is a short "
@@ -101,12 +109,13 @@ class Meter(QtCore.QObject):
     said = QtCore.Signal(str)
 
     def __init__(self, client, mode, confirm, blocked=None, hold=None, release=None, parent=None, period=PERIOD,
-                 log_dir=None, settle=SETTLE, clock=time.time):
+                 log_dir=None, settle=SETTLE, clock=time.time, beep=None):
         super().__init__(parent)
         self.client, self.mode, self.confirm = client, mode, confirm
         self._blocked = blocked or (lambda: "")
         self._hold_link, self._release_link = hold or (lambda: None), release or (lambda: None)
         self.period, self.settle, self.clock = period, settle, clock
+        self._beep = beep or (lambda: None)
         self.log_dir = log_dir or meterlog.DEFAULT_DIR
         self.wanted = False                 # the panel is on show
         self.polling = False                # questions are going out
@@ -123,13 +132,17 @@ class Meter(QtCore.QObject):
         self.scope = None                   # combined: the scope's own numbers of the last reply (meterread.ScopeNumbers)
         self.shown = None                   # Shown: the reading on show (frozen while HOLD is on)
         self.zero_counts = False            # the user says: a reading of exactly 0 is zero, not an overload
+        self.app_hold = meterhold.AppHold()  # the app's own hold of the reading on show (Delayed, Stable, Auto)
+        self.hold_beep = False              # the PC beeps when the app's hold takes a reading
         self.stats = meterstats.Stats()
         self.trend = metertrend.Trend()
         self.charge = meterstats.Charge()
         self.since = None                   # when the numbers last started again (the PC's clock)
         self.since_why = ""
         self.log = meterlog.MeterLog()
-        self.log_interval = "1s"
+        self.log_interval = "1s"            # the log's choices for the next start: a row per ...
+        self.log_band = meterlog.BAND_DEFAULT   # ... the band of on change (percent) ...
+        self.log_duration = "none"          # ... and when it ends by itself (meterlog.DURATIONS)
         self.replay = None                  # a log file opened for looking at (meterlog.Replay)
         self.replay_file = None
         self.pending = {}                   # control -> what was asked for, until the read-back is in
@@ -312,6 +325,7 @@ class Meter(QtCore.QObject):
                 self._waiting.append((seq, shown))
             else:
                 shown.counted = "not counted: the meter is settling" if self.function is not None else ""
+            self._feed_hold(shown)
             self.reading.emit()
         self._next_state_question()
 
@@ -382,6 +396,8 @@ class Meter(QtCore.QObject):
             else:
                 self._count(shown)
                 changed = True
+            if new or said.seq is None:
+                self._feed_hold(shown)
             self.reading.emit()
         else:
             self.shown.time = now                           # the same reading again: it is still what the scope shows
@@ -532,6 +548,7 @@ class Meter(QtCore.QObject):
 
     def _restart(self, why):
         """The numbers start again: what comes now is another quantity."""
+        self.app_hold.new_quantity()
         self._waiting.clear()
         self._confirmed = dict.fromkeys(STATE_KINDS, 0)
         self.stats.reset()
@@ -574,22 +591,62 @@ class Meter(QtCore.QObject):
             self.charge.gap(pause)
             shown.counted = "left out: " + why
         if self.log.running and t >= self.log.started:      # (a reading from before the log began is not its)
+            label = shown.label or self.label
             self.log.set_charge(self.charge.amp_hours if counts_charge else None)
-            self.log.take(t, function, shown.label or self.label, value, "" if value is not None else flag)
+            self.log.take(t, function, label, value, "" if value is not None else flag,
+                          digit=mr.digit(reading, function, label))
 
     def _housekeeping(self):
         now = self.clock()
         self.charge.idle(now)
         if self.log.running:
-            self.log.tick(now - LOG_LAG)
-            if not self.log.running:                # it gave up (the disk)
-                self.said.emit(self.log.error)
+            self.log.set_held(bool(self.hold) and self.polling)     # an empty interval is `held`, not `no data`
+            self.log.tick(now - (LOG_LAG if self.combined else STOCK_LOG_LAG))
+            if not self.log.running:                # it gave up (the disk), or its set duration is over
+                self.said.emit(self.log.error or f"The log ended: {self.log.ended}.")
                 self._sync()
                 self.changed.emit()
 
     def stale(self):
         """Is the reading on show older than it should be while readings are being taken?"""
         return self.shown is not None and not self.hold and self.clock() - self.shown.time > STALE
+
+    # ---- the app's own hold ----
+
+    def on_show(self):
+        """The reading the panel shows: the one the app holds, or the newest (Shown or None)."""
+        return self.app_hold.item if self.app_hold.held else self.shown
+
+    def _feed_hold(self, shown):
+        digit = mr.digit(shown.reading, shown.function, shown.label)
+        event = self.app_hold.feed(shown.time, shown.reading, shown, digit)
+        if event == "held" and self.hold_beep:
+            self._beep()
+        if event:
+            self.changed.emit()
+
+    def set_app_hold(self, mode, delay=None):
+        """User: the app's hold (meterhold.OFF, DELAYED, STABLE, AUTO). Nothing is sent."""
+        self.app_hold.set_mode(mode, self.clock(), delay)
+        self.changed.emit()
+
+    def set_app_delay(self, seconds):
+        """User: the seconds of Delayed (1 to 60); a hold that is Delayed counts down afresh."""
+        if self.app_hold.mode == meterhold.DELAYED:
+            self.app_hold.set_mode(meterhold.DELAYED, self.clock(), seconds)
+        else:
+            self.app_hold.delay = int(min(meterhold.DELAY_MAX, max(meterhold.DELAY_MIN, round(seconds))))
+        self.changed.emit()
+
+    def release_app_hold(self):
+        """User: let go of the reading the app holds; it looks for the next one."""
+        self.app_hold.release(self.clock())
+        self.changed.emit()
+
+    def set_hold_beep(self, on):
+        if bool(on) != self.hold_beep:
+            self.hold_beep = bool(on)
+            self.changed.emit()
 
     # ---- the user's settings ----
 
@@ -770,8 +827,10 @@ class Meter(QtCore.QObject):
 
     # ---- the log ----
 
-    def start_log(self, path=None, interval=None):
-        """User: start writing readings to a new CSV file. False when it could not be started."""
+    def start_log(self, path=None, interval=None, band=None, duration=None):
+        """User: start writing readings to a new CSV file. False when it could not be started.
+        interval, band, duration: the log's choices (meterlog), else the panel's (log_interval,
+        log_band, log_duration); duration a key of meterlog.DURATIONS or seconds."""
         if self.log.running:
             return False
         why = self.why_idle()
@@ -780,11 +839,14 @@ class Meter(QtCore.QObject):
             return False
         now = self.clock()
         path = path or meterlog.default_path(datetime.datetime.fromtimestamp(now), self.log_dir)
-        if not self.log.start(path, interval or self.log_interval, now, self.zero_counts or self.combined):
+        duration = self.log_duration if duration is None else duration
+        seconds = meterlog.DURATION_SECONDS[duration] if isinstance(duration, str) else float(duration)
+        if not self.log.start(path, interval or self.log_interval, now, self.zero_counts or self.combined,
+                              band=band or self.log_band, duration=seconds):
             self.said.emit(self.log.error)
             self.changed.emit()
             return False
-        self.log_interval = self.log.interval
+        self.log_interval, self.log_band = self.log.interval, self.log.band
         self._house.start()
         self.changed.emit()
         return True

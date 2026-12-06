@@ -158,8 +158,10 @@ class Dropdown(QtWidgets.QPushButton):
         self.clicked.connect(self._open)
 
     def set_options(self, options):
-        """options: (value, text) or (value, text, enabled)."""
+        """options: (value, text) or (value, text, enabled), or (value, text, enabled, list): an entry
+        in a list of its own (a submenu by that name, in the order the lists first come)."""
         self._options = [(o[0], o[1], o[2] if len(o) > 2 else True) for o in options]
+        self._groups = {o[0]: o[3] for o in options if len(o) > 3 and o[3]}
 
     def set_value(self, value, waiting=False):
         if (value, waiting) == (self._value, self._waiting) and self.text():
@@ -179,8 +181,12 @@ class Dropdown(QtWidgets.QPushButton):
     def _open(self):
         menu = QtWidgets.QMenu(self)
         menu.setMinimumWidth(self.width())
+        lists = {}
         for value, text, enabled in self._options:
-            action = menu.addAction(text)
+            group = self._groups.get(value)
+            if group and group not in lists:
+                lists[group] = menu.addMenu(group)
+            action = (lists[group] if group else menu).addAction(text)
             action.setEnabled(enabled)
             action.setCheckable(True)
             action.setChecked(value == self._value)

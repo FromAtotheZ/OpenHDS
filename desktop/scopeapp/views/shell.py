@@ -1,7 +1,7 @@
 """The main window: the navigation rail, the screens, and compact mode.
 
-Screens: the Bench (shown as Oscilloscope), Remote, the scope's two other instruments, Multimeter and Generator, and Themes
-(the colours of the scope's own screen): pages of the window. Device is a dialog over whatever page is on show (the rail's Device button asks for
+Screens: the Bench (shown as Oscilloscope), Remote, the scope's two other instruments, Multimeter and Generator, the Bode
+plot (made with the generator and both channels), and Themes (the colours of the scope's own screen): pages of the window. Device is a dialog over whatever page is on show (the rail's Device button asks for
 it with `deviceAsked`; the firmware update opens from there). Compact mode swaps the whole window
 content for the compact view and makes the window small; leaving it brings the old size back.
 """
@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..widgets.basic import button, hbox, vbox
 from .benchview import BenchView
+from .bodepage import BodePage
 from .chrome import NavRail
 from .compact import CompactView
 from .generatorview import GeneratorView
@@ -18,7 +19,7 @@ from .themesview import ThemesView
 
 FULL_SIZE = (1360, 860)
 COMPACT_SIZE = (760, 520)
-PAGES = ("bench", "remote", "meter", "generator", "themes")
+PAGES = ("bench", "remote", "meter", "generator", "bode", "themes")
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -43,8 +44,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.remote = RemoteView()
         self.meter = MeterView()
         self.generator = GeneratorView()
+        self.bode = BodePage()
         self.themes = ThemesView()
-        for page in (self.bench, self.remote, self.meter, self.generator, self.themes):
+        for page in (self.bench, self.remote, self.meter, self.generator, self.bode, self.themes):
             self.pages.addWidget(page)
         holder = QtWidgets.QWidget()
         column = vbox(holder, 0)
@@ -81,7 +83,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.page = name
         self.nav.set_page(name)
         page = {"bench": self.bench, "remote": self.remote, "meter": self.meter, "generator": self.generator,
-                "themes": self.themes}[name]
+                "bode": self.bode, "themes": self.themes}[name]
         self.pages.setCurrentWidget(page)
         if name == "remote":
             page.setFocus()                     # its keyboard keys (F1 to F4, Esc, Space)

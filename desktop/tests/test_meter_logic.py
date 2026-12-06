@@ -387,9 +387,9 @@ class LogCase(unittest.TestCase):
         with open(path or self.path, encoding="utf-8") as f:
             return f.read().splitlines()
 
-    def log(self, interval="1s", **kw):
+    def log(self, interval="1s", band=None, duration=0.0, **kw):
         log = meterlog.MeterLog(sync=False, **kw)
-        self.assertTrue(log.start(self.path, interval, self.t0))
+        self.assertTrue(log.start(self.path, interval, self.t0, band=band, duration=duration))
         self.addCleanup(lambda: log.stop(self.t0 + 10 ** 6))
         return log
 
@@ -403,15 +403,16 @@ class LogWriting(LogCase):
         log.take(self.t0 + 2.1, F["dcv"], "20V", 12.5)
         log.stop(self.t0 + 2.4)
         self.assertEqual(self.lines(), [
-            "# Scope bench multimeter log,1",
+            "# Scope bench multimeter log,2",
             "# started,2026-12-01T14:03:05.204",
             "# interval,1 s",
             "# exact zero,left out",
-            "time,t_s,function,range,n,min,max,avg,unit,charge_Ah,flags",
-            "2026-12-01T14:03:06.204,1.000,DCV,20V,3,12.3,12.38,12.34,V,,",
-            "2026-12-01T14:03:07.204,2.000,DCV,20V,2,12.29,12.31,12.3,V,,",
-            "2026-12-01T14:03:07.604,2.400,DCV,20V,1,12.5,12.5,12.5,V,,part",
-            "# stopped,2026-12-01T14:03:07.604,rows,3"])
+            "time,t_s,function,range,n,min,max,avg,unit,charge_Ah,flags,status",
+            "2026-12-01T14:03:06.204,1.000,DCV,20V,3,12.3,12.38,12.34,V,,,ok",
+            "2026-12-01T14:03:07.204,2.000,DCV,20V,2,12.29,12.31,12.3,V,,,ok",
+            "2026-12-01T14:03:07.604,2.400,DCV,20V,1,12.5,12.5,12.5,V,,part,ok",
+            "# stopped,2026-12-01T14:03:07.604,rows,3",
+            "# end=2026-12-01T14:03:07.604,t_s=2.400,count=6,min=12.29,max=12.5,avg=12.3533333,unit=V,function=DCV"])
         self.assertEqual((log.running, log.rows, log.readings, log.error), (False, 3, 6, ""))
         self.assertAlmostEqual(log.elapsed(self.t0 + 99), 2.4, places=6)
 
@@ -423,9 +424,9 @@ class LogWriting(LogCase):
         log.stop(self.t0 + 1.0)
         self.assertEqual(self.lines()[2], "# interval,every reading")
         self.assertEqual(self.lines()[5:8], [
-            "2026-12-01T14:03:05.308,0.104,R,20k" + OHM + ",1,9980,9980,9980,Ohm,,",
-            "2026-12-01T14:03:05.415,0.211,R,20k" + OHM + ",0,,,,Ohm,,0/OL",
-            "2026-12-01T14:03:05.521,0.317,R,100M" + OHM + ",1,47000000,47000000,47000000,Ohm,,"])
+            "2026-12-01T14:03:05.308,0.104,R,20k" + OHM + ",1,9980,9980,9980,Ohm,,,ok",
+            "2026-12-01T14:03:05.415,0.211,R,20k" + OHM + ",0,,,,Ohm,,0/OL,overload",
+            "2026-12-01T14:03:05.521,0.317,R,100M" + OHM + ",1,47000000,47000000,47000000,Ohm,,,ok"])
 
     def test_what_is_no_number_is_flagged_with_its_count_and_stays_out_of_the_figures(self):
         log = self.log("10s")
@@ -438,22 +439,45 @@ class LogWriting(LogCase):
         self.assertEqual(log.rows, 0)                           # the interval is not over
         log.tick(self.t0 + 10.05)
         self.assertEqual(log.rows, 1)
-        self.assertEqual(self.lines_after_save(log)[5], "2026-12-01T14:03:15.204,10.000,DCV,2V,5,1,1.4,1.2,V,,0/OL x3 hold")
+        self.assertEqual(self.lines_after_save(log)[5], "2026-12-01T14:03:15.204,10.000,DCV,2V,5,1,1.4,1.2,V,,0/OL x3 hold,overload")
 
     def lines_after_save(self, log):
         log._save(self.t0)
         return self.lines()
 
-    def test_a_row_of_nothing_but_overload_is_still_written_and_silence_is_not(self):
+    def test_a_row_of_nothing_but_overload_is_still_written_and_silence_is_one_row_of_no_data(self):
         log = self.log("1s")
         log.take(self.t0 + 0.5, F["res"], "100M" + OHM, flag="0/OL")
         log.tick(self.t0 + 1.01)
+        log.tick(self.t0 + 3.0)
         log.tick(self.t0 + 5.0)                                 # four seconds in which nothing arrived
         log.take(self.t0 + 5.5, F["res"], "200" + OHM, 47.0)
         log.stop(self.t0 + 6.0)
-        rows = self.lines()[5:-1]
-        self.assertEqual([r.split(",")[1] for r in rows], ["1.000", "6.000"])       # the gap in t_s is the gap
-        self.assertEqual(rows[0].split(",")[4:8], ["0", "", "", ""])
+        rows = [r.split(",") for r in self.lines()[5:-2]]
+        self.assertEqual([(r[1], r[4], r[11]) for r in rows], [("1.000", "0", "overload"), ("3.000", "0", "no data"),
+                                                               ("5.000", "0", "no data"), ("6.000", "1", "ok")])
+        self.assertEqual(rows[0][4:8], ["0", "", "", ""])
+        self.assertEqual(rows[1][4:11], ["0", "", "", "", "Ohm", "", ""])     # nothing came: no figures, no flags
+
+    def test_silence_while_the_scopes_hold_is_on_is_held(self):
+        log = self.log("1s")
+        log.take(self.t0 + 0.5, F["dcv"], "20V", 12.0)
+        log.set_held(True)                                      # the scope's HOLD: the readings stand still
+        log.tick(self.t0 + 4.0)
+        log.set_held(False)
+        log.take(self.t0 + 4.5, F["dcv"], "20V", 12.1)
+        log.stop(self.t0 + 5.0)
+        rows = [r.split(",") for r in self.lines()[5:-2]]
+        self.assertEqual([(r[1], r[11]) for r in rows], [("1.000", "ok"), ("4.000", "held"), ("5.000", "ok")])
+
+    def test_a_jump_of_the_clock_is_one_row_not_thousands(self):
+        log = self.log("1s")
+        log.take(self.t0 + 0.5, F["dcv"], "20V", 12.0)
+        log.tick(self.t0 + 1.1)
+        log.tick(self.t0 + 8 * 3600.0)                          # the PC slept the night
+        log.stop(self.t0 + 8 * 3600.0 + 0.5)
+        rows = [r.split(",") for r in self.lines()[5:-2]]
+        self.assertEqual([(r[1], r[11]) for r in rows], [("1.000", "ok"), ("28800.000", "no data")])
 
     def test_a_change_of_function_cuts_the_row(self):
         log = self.log("10s")
@@ -461,9 +485,11 @@ class LogWriting(LogCase):
         log.take(self.t0 + 2, F["dcv"], "20V", 12.2)
         log.take(self.t0 + 3, F["dca"], "10A", 0.5)
         log.stop(self.t0 + 4)
-        rows = [r.split(",") for r in self.lines()[5:-1]]
-        self.assertEqual([(r[1], r[2], r[4], r[8], r[10]) for r in rows],
-                         [("3.000", "DCV", "2", "V", "part"), ("4.000", "DCA", "1", "A", "part")])
+        rows = [r.split(",") for r in self.lines()[5:-2]]
+        self.assertEqual([(r[1], r[2], r[4], r[8], r[10], r[11]) for r in rows],
+                         [("3.000", "DCV", "2", "V", "part", "ok"), ("4.000", "DCA", "1", "A", "part", "other function")])
+        self.assertTrue(self.lines()[-1].startswith("# end=2026-12-01T14:03:09.204,t_s=4.000,count=2,min=12,max=12.2,"
+                                                    "avg=12.1,unit=V,function=DCV"))      # the log's own function only
 
     def test_the_charge_counter_is_written_in_dc_current_only(self):
         log = self.log("1s")
@@ -474,7 +500,7 @@ class LogWriting(LogCase):
         log.set_charge(None)
         log.take(self.t0 + 1.5, F["dcv"], "20V", 12.0)
         log.stop(self.t0 + 2.0)
-        rows = [r.split(",") for r in self.lines()[5:-1]]
+        rows = [r.split(",") for r in self.lines()[5:-2]]
         self.assertEqual([r[9] for r in rows], ["-0.5", ""])
 
     def test_autosave_puts_the_rows_on_the_disk_every_few_seconds(self):
@@ -503,6 +529,74 @@ class LogWriting(LogCase):
     def test_no_such_interval(self):
         with self.assertRaises(ValueError):
             meterlog.MeterLog(sync=False).start(self.path, "2s", self.t0)
+
+    def test_on_change_a_row_when_the_reading_leaves_the_band(self):
+        log = self.log("event", band=1.0)
+        d = 1e-3                                                # the 20 V range: one digit is 1 mV
+        for dt, v in ((0.1, 10.00), (0.2, 10.05), (0.3, 10.09), (0.4, 10.11), (0.5, 10.15), (0.6, 10.005)):
+            log.take(self.t0 + dt, F["dcv"], "20V", v, digit=d)
+        log.take(self.t0 + 0.7, F["dcv"], "20V", flag="OL")
+        log.take(self.t0 + 0.8, F["dcv"], "20V", flag="OL")
+        log.take(self.t0 + 0.9, F["dcv"], "20V", 10.005, digit=d)
+        log.take(self.t0 + 1.0, F["dcv"], "200mV", 0.0, digit=1e-5)     # near zero the floor of 5 digits counts
+        log.take(self.t0 + 1.1, F["dcv"], "200mV", 0.00004, digit=1e-5)
+        log.take(self.t0 + 1.2, F["dcv"], "200mV", 0.00006, digit=1e-5)
+        log.take(self.t0 + 1.3, F["res"], "200" + OHM, 47.0, digit=0.1)
+        log.stop(self.t0 + 2.0)
+        lines = self.lines()
+        self.assertEqual(lines[2:5], ["# interval,on change", "# band,1 %,5 digits", "# exact zero,left out"])
+        rows = [r.split(",") for r in lines[6:-2]]
+        self.assertEqual([(r[1], r[7], r[10], r[11]) for r in rows], [
+            ("0.100", "10", "", "ok"),                          # the first reading
+            ("0.400", "10.11", "", "ok"),                       # 1.1 % from 10.00 (10.05 and 10.09 were inside)
+            ("0.600", "10.005", "", "ok"),                      # 1.04 % down from 10.11 (10.15 was inside)
+            ("0.700", "", "OL", "overload"),                    # no number: a row, once
+            ("0.900", "10.005", "", "ok"),                      # a number again
+            ("1.000", "0", "", "ok"),
+            ("1.200", "6e-05", "", "ok"),                       # 6 digits from 0 (4 were inside the floor)
+            ("1.300", "47", "", "other function")])
+        self.assertEqual([r[4] for r in rows], ["1", "1", "1", "0", "1", "1", "1", "1"])
+        self.assertEqual(lines[-1], "# end=2026-12-01T14:03:07.204,t_s=2.000,count=10,min=0,max=10.15,avg=7.04101,"
+                                    "unit=V,function=DCV")      # every reading of the log's function, not only its rows
+        self.assertEqual((log.rows, log.readings), (8, 11))
+
+    def test_silence_on_change_and_every_reading_is_a_row_after_five_seconds(self):
+        for interval in ("event", "every"):
+            log = self.log(interval)
+            log.take(self.t0 + 0.5, F["dcv"], "20V", 12.0, digit=1e-3)
+            log.tick(self.t0 + 5.4)
+            self.assertEqual(log.rows, 1, interval)
+            log.tick(self.t0 + 5.6)
+            log.tick(self.t0 + 9.0)
+            log.take(self.t0 + 9.5, F["dcv"], "20V", 12.0, digit=1e-3)
+            log.stop(self.t0 + 10.0)
+            rows = [r.split(",") for r in self.lines()[6 if interval == "event" else 5:-2]]
+            self.assertEqual([(r[1], r[11]) for r in rows], [("0.500", "ok"), ("5.500", "no data"), ("9.500", "ok")],
+                             interval)
+
+    def test_a_set_duration_stops_the_log_by_itself(self):
+        log = self.log("1min", duration=600.0)
+        for k in range(700):
+            log.take(self.t0 + k, F["dcv"], "20V", 12.0 + (k % 10) / 100)
+            log.tick(self.t0 + k)
+        self.assertFalse(log.running)
+        self.assertEqual(log.ended, "the set duration of 10 min is over")
+        self.assertEqual(log.error, "")
+        lines = self.lines()
+        self.assertEqual(lines[3], "# duration,10 min")
+        rows = [r.split(",") for r in lines[6:-2]]
+        self.assertEqual(len(rows), 10)
+        self.assertEqual((rows[-1][1], rows[-1][4], rows[-1][10]), ("600.000", "60", ""))
+        self.assertEqual(lines[-2], "# stopped,2026-12-01T14:13:05.204,rows,10,the set duration of 10 min is over")
+        self.assertTrue(lines[-1].startswith("# end=2026-12-01T14:13:05.204,t_s=600.000,count=600,min=12,max=12.09,"))
+        self.assertAlmostEqual(log.elapsed(self.t0 + 9999), 600.0)
+
+    def test_the_choices(self):
+        self.assertEqual([key for key, _, _ in meterlog.INTERVALS], ["every", "1s", "10s", "1min", "event"])
+        self.assertEqual(meterlog.BANDS, (0.1, 0.5, 1.0, 5.0))
+        self.assertEqual(meterlog.BAND_DEFAULT, 1.0)
+        self.assertEqual([key for key, _, _ in meterlog.DURATIONS], ["none", "10min", "1h", "8h", "24h"])
+        self.assertEqual(meterlog.STATUSES, ("ok", "overload", "held", "other function", "no data"))
 
     def test_default_path(self):
         path = meterlog.default_path(datetime.datetime(2026, 12, 1, 14, 3, 5), self.folder)
@@ -603,6 +697,67 @@ class LogReading(LogCase):
         self.assertEqual(int(replay.trend.columns()[4].sum()), 40)
         self.assertEqual(int(replay.trend.columns()[5].sum()), 1)
 
+    def test_the_end_line_and_the_status_come_back(self):
+        log, values = self.written()
+        got = meterlog.load(self.path)
+        self.assertEqual(got.version, "2")
+        s = got.summary
+        self.assertEqual((s.count, s.minimum, s.maximum, s.unit, s.function), (len(values), min(values), max(values), "A",
+                                                                                "DCA"))
+        self.assertAlmostEqual(s.mean, sum(values) / len(values), places=6)
+        self.assertEqual(s.time, datetime.datetime(2026, 12, 1, 14, 4, 5, 204000))
+        self.assertEqual({r.status for r in got.rows}, {"ok", "overload"})
+        self.assertEqual(got.rows[21].status, "overload")
+        self.assertEqual((got.band, got.duration, got.stop_why), ("", None, ""))
+
+    def test_a_version_1_log_still_opens(self):
+        old = os.path.join(self.folder, "old.csv")
+        with open(old, "w", encoding="utf-8", newline="") as f:
+            f.write("# Scope bench multimeter log,1\n# started,2026-12-01T14:03:05.204\n# interval,1 s\n"
+                    "# exact zero,left out\ntime,t_s,function,range,n,min,max,avg,unit,charge_Ah,flags\n"
+                    "2026-12-01T14:03:06.204,1.000,DCV,20V,3,12.3,12.38,12.34,V,,\n"
+                    "2026-12-01T14:03:07.204,2.000,DCV,20V,2,12.29,12.31,12.3,V,,0/OL x2\n"
+                    "2026-12-01T14:03:07.604,2.400,R,200" + OHM + ",1,47,47,47,Ohm,,part\n"
+                    "# stopped,2026-12-01T14:03:07.604,rows,3\n")
+        got = meterlog.load(old)
+        self.assertEqual((got.version, got.interval, got.summary, got.dropped), ("1", "1 s", None, 0))
+        self.assertEqual([(r.n, r.flags, r.status) for r in got.rows],
+                         [(3, "", "ok"), (2, "0/OL x2", "overload"), (1, "part", "other function")])
+        self.assertEqual(got.stopped, datetime.datetime(2026, 12, 1, 14, 3, 7, 604000))
+        replay = meterlog.replay(got)
+        self.assertEqual((replay.function, replay.stats.count, replay.earlier), (F["res"], 1, 2))
+
+    def test_a_log_of_a_newer_version_says_so(self):
+        newer = os.path.join(self.folder, "newer.csv")
+        with open(newer, "w", encoding="utf-8", newline="") as f:
+            f.write("# Scope bench multimeter log,3\n# started,2026-12-01T14:03:05.204\ntime,t_s,something,else\n")
+        with self.assertRaises(meterlog.NotALog) as caught:
+            meterlog.load(newer)
+        self.assertIn("newer version", str(caught.exception))
+
+    def test_a_log_on_change_replays_with_the_numbers_of_its_end_line(self):
+        log = self.log("event", band=5.0)
+        for k in range(100):
+            log.take(self.t0 + k * 0.1, F["dcv"], "20V", 12.0 + (k % 3) * 0.01, digit=1e-3)
+        log.take(self.t0 + 10.0, F["dcv"], "20V", 14.0, digit=1e-3)
+        log.stop(self.t0 + 11.0)
+        got = meterlog.load(self.path)
+        self.assertEqual((got.interval, got.band), ("on change", "5 %"))
+        self.assertEqual(len(got.rows), 2)
+        replay = meterlog.replay(got)
+        self.assertEqual((replay.stats.count, replay.stats.minimum, replay.stats.maximum), (101, 12.0, 14.0))
+        self.assertEqual(int(replay.trend.columns()[4].sum()), 2)           # the trend: the rows
+
+    def test_rows_of_silence_are_gaps_in_the_replay(self):
+        log = self.log("1s")
+        log.take(self.t0 + 0.5, F["dcv"], "20V", 12.0)
+        log.tick(self.t0 + 6.0)
+        log.take(self.t0 + 6.5, F["dcv"], "20V", 12.2)
+        log.stop(self.t0 + 7.0)
+        replay = meterlog.replay(meterlog.load(self.path))
+        self.assertEqual((replay.stats.count, replay.stats.skipped, len(replay.rows)), (2, 0, 3))
+        self.assertEqual(int(replay.trend.columns()[5].sum()), 0)            # no marks: silence is no reading at all
+
     def test_what_is_no_log(self):
         other = os.path.join(self.folder, "other.csv")
         with open(other, "w", encoding="utf-8") as f:
@@ -620,7 +775,8 @@ class LogReading(LogCase):
         log = self.log("1s")
         log.stop(self.t0 + 1.0)
         replay = meterlog.replay(meterlog.load(self.path))
-        self.assertEqual((replay.function, replay.rows, replay.stats.count, replay.charge), (None, [], 0, None))
+        self.assertEqual((replay.function, replay.stats.count, replay.charge), (None, 0, None))
+        self.assertEqual([r.status for r in replay.rows], ["no data"])     # its one second: nothing came
 
     def test_the_list_of_saved_logs(self):
         self.written()

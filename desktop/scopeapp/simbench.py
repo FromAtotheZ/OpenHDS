@@ -27,6 +27,14 @@ next record of `plan`; the live screen shows a record that changes a few times a
 
 Channel settings act on what is served: V/div, position, coupling, timebase, horizontal position
 and depth resample the record, so the app's controls can be tried.
+
+Circuits for the Bode page (`sim.circuit = ...`, scopelink.sim: CH1 then plays the generator's
+output and CH2 the circuit's), each a callable(frequency in Hz) -> complex gain with known figures:
+
+  rc_lowpass(r, c)       1 / (1 + j f / fc), the -3 dB corner fc = 1 / (2 pi R C), -45 deg there
+  rc_highpass(r, c)      (j f / fc) / (1 + j f / fc)
+  twin_t(f0)             the passive twin-T notch (Q = 1/4): zero at f0, -3 dB at f0 (sqrt 5 -+ 2)
+  loop_gain(k, poles)    k / ((1 + j f / p1) (1 + j f / p2) ...): a loop gain with margins to find
 """
 import math
 import os
@@ -215,6 +223,31 @@ def demo_records():
         made = fault_records()
         _demo = made[:1] + real_records() + made[1:]
     return list(_demo)
+
+
+def rc_lowpass(r, c):
+    """An RC low-pass: R in ohms, C in farads."""
+    fc = 1 / (2 * math.pi * r * c)
+    return lambda f: 1 / (1 + 1j * f / fc)
+
+
+def rc_highpass(r, c):
+    fc = 1 / (2 * math.pi * r * c)
+    return lambda f: (1j * f / fc) / (1 + 1j * f / fc)
+
+
+def twin_t(f0):
+    """The passive twin-T notch with its centre at f0 (R, C and R/2, 2C): (w0² - w²) / (w0² - w² + 4j w0 w)."""
+    return lambda f: (f0 * f0 - f * f) / (f0 * f0 - f * f + 4j * f0 * f)
+
+
+def loop_gain(k, poles):
+    def h(f):
+        out = complex(k)
+        for p in poles:
+            out /= 1 + 1j * f / p
+        return out
+    return h
 
 
 def _ripple(t, size):

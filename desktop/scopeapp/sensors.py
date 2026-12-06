@@ -11,13 +11,16 @@ the answer again. A setting the user gives that is no value of the firmware's is
 which). The 4-20 mA range (Range low / high) goes out as Scale's m and b, worked out as the scope's keypad does
 (m = (high - low) / 100, b = low). The scope writes the changes to its file METER.TXT on its next pass.
 
-Only for a patched scope from scopelink.sensors.SENSOR_BUILD on (an older build reads `:DECode SEN...` as STOP), and
-never while the capture loop or a firmware update has the link (`blocked`, as the multimeter's controller).
+Only for a patched scope that has `sensors` (scopeapp.features: by its own `:DECode? C`, or for a build that does not
+say, from scopelink.sensors.SENSOR_BUILD on; an older build reads `:DECode SEN...` as STOP), and never while the
+capture loop or a firmware update has the link (`blocked`, as the multimeter's controller).
 """
 from PySide6 import QtCore
 
 from scopelink import sensors
 from scopelink.errors import ScopeLinkError
+
+from . import features
 
 POLL = 2.0                         # seconds between two questions while the page is on show
 
@@ -41,7 +44,9 @@ class Sensors(QtCore.QObject):
         ident = self.client.identity
         if ident is None or not self.client.patch:
             return "the scope runs no OpenHDS firmware (or it is in safe mode)"
-        if ident.build is None or ident.build < sensors.SENSOR_BUILD:
+        if not features.has(ident, "sensors"):
+            if getattr(ident, "caps", None) is not None:         # the build says so itself
+                return f"the scope's OpenHDS build {ident.build} says it has no sensors"
             return (f"the sensors need OpenHDS build {sensors.SENSOR_BUILD} or later; the scope runs "
                     f"{ident.build if ident.build is not None else 'one without a build number'}")
         return self.blocked() or ""

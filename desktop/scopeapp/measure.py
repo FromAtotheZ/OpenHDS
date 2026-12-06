@@ -13,6 +13,12 @@ Timing (microseconds, from sample positions, so good to one sample period):
                                 break, when both are in the capture
     no reply                    a GET / SET to one device followed by at least 2.0 ms of record
                                 with no packet in it
+    duration                    of a packet that is all in the record: from the first sample of its
+                                break to the last of its last stop bit
+    break to break              from its break to the next break in the record, whatever packet
+                                that starts; a DMX frame (start code 0) is held to 1196 µs or more
+    refresh rate                of a DMX frame: 1 / the time from its break to the next DMX frame's
+    slots                       a DMX frame of more than 512 slots is an error
 
 Levels (volts): for each wire the medians of the samples above and below the middle of the swing
 inside the packet; with both wires A − B (mark and space) and the common mode (A + B) / 2.
@@ -64,14 +70,18 @@ class IdleLevels:
 
 @dataclass
 class Problem:
-    code: str                   # checksum, framing, break, mab, delay, no_reply; as a doubt also: flagged
+    code: str                   # checksum, framing, slots, break, mab, break_to_break, delay, no_reply;
+    #                             as a doubt also: flagged
     text: str                   # `break 84 µs`, `checksum bad`, `reply late`
     measured: str = ""          # `limit 92 µs or more`, `2.31 ms, max 2.0 ms`
     verdict: str = ""           # for a timing value: "low" or "high"
 
     @property
     def timing(self):
-        return self.code in ("break", "mab", "delay", "no_reply")
+        return self.code in TIMING_CODES
+
+
+TIMING_CODES = ("break", "mab", "break_to_break", "delay", "no_reply")
 
 
 @dataclass
@@ -91,6 +101,11 @@ class PacketMeasure:
     reply_window_us: Optional[float] = None         # on a request: record seen after it without a reply
     wrong_start: Optional[bytes] = None     # on a reply: its first two bytes when they are not CC 01
     weak_diff: Optional[float] = None       # ... and A − B (or the wire) at mark over those two bytes
+    duration_us: Optional[float] = None     # break to the last stop bit, when all of it is in the record
+    break_to_break_us: Optional[float] = None       # to the next break in the record
+    next_break: Optional[int] = None        # ... the index of the packet that starts there
+    refresh_hz: Optional[float] = None      # a DMX frame: 1 / the time to the next DMX frame's break
+    next_frame: Optional[int] = None        # ... the index of that frame
     levels: Levels = field(default_factory=Levels)
     problems: list = field(default_factory=list)
     flagged: int = 0                        # at 2 or 1 samples per bit: bytes the decoder marked (uncertain, or a low stop bit)
@@ -269,6 +284,8 @@ def measure_capture(capture, decoded):
             m.problems.append(Problem("checksum", "checksum bad", text))
         if ByteFlag.FRAMING_ERROR in packet.flags:
             m.problems.append(Problem("framing", "framing error", ""))
+        if m.role == "dmx" and len(packet.data) - 1 > limits.DMX_SLOTS:
+            m.problems.append(Problem("slots", f"{len(packet.data) - 1} slots", f"DMX512 allows {limits.DMX_SLOTS}"))
         if m.role != "fragment":
             responder = m.role == "reply"
             for code, name, value, limit in (
@@ -298,9 +315,36 @@ def measure_capture(capture, decoded):
         out.append(m)
     if last_request is not None and last_request[0].reply is None:
         _no_reply(last_request, n, us, x)
+    _frame_timing(out, decoded.packets, us)
     if 0 < spb < 4:
         _doubts(out, decoded.packets, spb)
     return CaptureMeasure(out, _idle(va, vb, decoded.packets, n, rate), _overall(va, vb, decoded.packets, n), us, spb)
+
+
+def _frame_timing(measures, packets, us):
+    """Duration, break to break and refresh rate of every packet with a break (module text). A
+    break that was already going on at the first sample has no known start: nothing is measured
+    from it."""
+    broken = [(m, p) for m, p in zip(measures, packets) if m.role != "fragment" and p.break_span is not None]
+    for k, (m, p) in enumerate(broken):
+        if p.packet.break_us is None:
+            continue
+        if p.packet.complete and p.bytes:
+            m.duration_us = (p.end + 1 - p.break_span[0]) * us
+        after = broken[k + 1:]
+        if after:
+            m.next_break = after[0][0].index
+            m.break_to_break_us = (after[0][1].break_span[0] - p.break_span[0]) * us
+            if m.role == "dmx":
+                problem = _timing_problem("break_to_break", "break to break", m.break_to_break_us,
+                                          limits.BREAK_TO_BREAK, us)
+                if problem:
+                    m.problems.append(problem)
+        if m.role == "dmx":
+            frame = next(((q, r) for q, r in after if q.role == "dmx"), None)
+            if frame is not None:
+                m.next_frame = frame[0].index
+                m.refresh_hz = 1e6 / ((frame[1].break_span[0] - p.break_span[0]) * us)
 
 
 def _doubts(measures, packets, spb):

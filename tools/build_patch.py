@@ -484,6 +484,36 @@ def pool_plan(orig, data):
     return new
 
 
+def fill_missing_handlers(img, lo, no_set, no_query):
+    """Step 8b: every node record of the SCPI table at `lo` (126 records of 16 bytes: name, query, setter, first child
+    link; experiments/ram/scpi_table) that has a name gets a query and a setter: a missing one points at our stand-in.
+    Refuses unless the records read as that layout. Returns (queries, setters) filled."""
+    in_app = lambda v: BASE <= v < 0x0807D000
+    filled = [0, 0]
+    named = 0
+    for i in range(126):
+        at = lo + 16 * i - BASE
+        name, query, setter, child = struct.unpack_from("<4I", img, at)
+        if not name:
+            if query or setter:
+                sys.exit(f"SCPI table record {i}: handlers without a name - not the layout planned")
+            continue
+        named += 1
+        if not in_app(name) or any(h and (not in_app(h) or not h & 1) for h in (query, setter)):
+            sys.exit(f"SCPI table record {i}: {name:#x} {query:#x} {setter:#x} - not the layout planned")
+        for k, (h, new) in enumerate(((query, no_query), (setter, no_set))):
+            if not h:
+                struct.pack_into("<I", img, at + 4 + 4 * k, new)
+                filled[k] += 1
+    left = [i for i in range(126) for k in (4, 8)
+            if struct.unpack_from("<I", img, lo + 16 * i - BASE)[0] and not struct.unpack_from("<I", img, lo + 16 * i + k - BASE)[0]]
+    if named < 100 or left:
+        sys.exit(f"SCPI table: {named} nodes, records still without a handler: {left}")
+    print(f"SCPI table: {named} nodes; {filled[0]} missing queries and {filled[1]} missing setters -> the stand-ins "
+          f"(scpi_no_query {no_query:#x}, scpi_no_set {no_set:#x})")
+    return filled
+
+
 def scpi_rework(img, regions):
     """Step 8: the SCPI tree as a table in flash, with the rework module of experiments/ram/scpi_table
     (read only: no bytecode is written there). Returns the ranges it wrote."""
@@ -731,6 +761,10 @@ def main():
         sys.exit("the place of the SCPI table is not free")
     open(os.path.join(BUILD, "mcu_app_pre_scpi.bin"), "wb").write(img)
     planned += scpi_rework(img, [(a, b) for _, _, a, b in REGIONS])
+    # 8b. the handlers the stock tree lacks -> our stand-ins (fw/decode_ui.c scpi_no_set / scpi_no_query): the stock
+    # dispatcher calls a missing handler at address 0 and the scope switches off (analysis/device/scpi.md 1.7). Only the
+    # table changes (inside the range step 8 wrote); the dispatcher stays the stock one.
+    fill_missing_handlers(img, lo, syms["scpi_no_set"] | 1, syms["scpi_no_query"] | 1)
 
     # verify: only planned bytes changed, and every string table entry reads as the stock English one
     changed = [i + BASE for i in range(len(img)) if img[i] != blank[i]]

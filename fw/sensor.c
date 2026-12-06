@@ -84,20 +84,30 @@ RAM2 uint32_t sen_dirty_ms;
 void *memset(void *d, int c, unsigned n);         /* decode_ui.c */
 
 /* The keys of the file (sensor.h SK_*): what kind of value each has, and where it is */
-enum { V_KIND, V_ALARM, V_TC, V_UNIT, V_RTD, V_REF, V_SCOPE, V_CJ, V_MVA, V_MA, V_NUM, V_SU };   /* (the first seven: a word of SEN_W) */
-static const char *const SEN_KEY[SK_KEYS] = {"sensor", "tc", "cj", "unit", "mva", "rtd", "ref", "ma0", "ma100", "m", "b", "sunit", "alarm", "hi", "lo", "scope"};
-static const uint8_t SEN_V[SK_KEYS] = {V_KIND, V_TC, V_CJ, V_UNIT, V_MVA, V_RTD, V_REF, V_MA, V_MA, V_NUM, V_NUM, V_SU, V_ALARM, V_NUM, V_NUM, V_SCOPE};
+enum { V_KIND, V_ALARM, V_TC, V_UNIT, V_RTD, V_REF, V_SCOPE, V_CJ, V_VOLT, V_MVA, V_MA, V_NUM, V_SU };   /* (the first seven: a word of SEN_W) */
+static const char *const SEN_KEY[SK_KEYS] = {"sensor", "tc", "cj", "unit", "mva", "rtd", "ref", "ma0", "ma100", "m", "b", "sunit", "alarm", "hi", "lo", "scope",
+                                             "hv", "hvdc", "hvac"};
+static const uint8_t SEN_V[SK_KEYS] = {V_KIND, V_TC, V_CJ, V_UNIT, V_MVA, V_RTD, V_REF, V_MA, V_MA, V_NUM, V_NUM, V_SU, V_ALARM, V_NUM, V_NUM, V_SCOPE,
+                                       V_SCOPE, V_VOLT, V_VOLT};    /* (hv: off / on, the words of scope) */
 #define SEN_AT(f) ((uint8_t)__builtin_offsetof(struct sen_set, f))
 static const uint8_t SEN_AT[SK_KEYS] = {SEN_AT(kind), SEN_AT(tc), SEN_AT(cj), SEN_AT(tunit), SEN_AT(uva), SEN_AT(rtd), SEN_AT(ref), SEN_AT(ma0),
-                                        SEN_AT(ma100), SEN_AT(m), SEN_AT(b), SEN_AT(su), SEN_AT(alarm), SEN_AT(hi), SEN_AT(lo), SEN_AT(scope)};
+                                        SEN_AT(ma100), SEN_AT(m), SEN_AT(b), SEN_AT(su), SEN_AT(alarm), SEN_AT(hi), SEN_AT(lo), SEN_AT(scope),
+                                        SEN_AT(hv), SEN_AT(hvdc), SEN_AT(hvac)};
 /* The words of the seven word values, as the file and `:DEC? S` write them (either case is read) */
 static const char *const SEN_W[29] = {"off", "tc", "clamp", "scale", "rtd", "db", "loop", "off", "above", "below", "outside", "K", "J", "T", "E", "N",
                                       "C", "F", "K", "100", "1000", "600", "50", "75", "8", "4", "v", "off", "on"};
 static const uint8_t SEN_W0[7] = {0, 7, 11, 16, 19, 21, 27}, SEN_WN[7] = {SEN_KINDS, AL_MODES, TC_TYPES, 3, 2, 6, 2};
 
+#ifndef SEN_HV_AT_START
+#define SEN_HV_AT_START SEN_HV_DEF                /* (the host tests of the other features start with it off: fw/test/test_ui.c) */
+#endif
+
 void sen_defaults(struct sen_set *s)              /* (Off, K, C, the alarm off and an empty unit are 0) */
 {
     memset(s, 0, sizeof *s);
+    s->hv = SEN_HV_AT_START;
+    s->hvdc = SEN_HVDC_DEF;
+    s->hvac = SEN_HVAC_DEF;
     s->cj = SEN_CJ_DEF;
     s->uva = SEN_UVA_DEF;
     s->ma0 = 4000;
@@ -184,6 +194,12 @@ static int sen_set_key(struct sen_set *s, unsigned k, const char *v, unsigned n)
         *(uint32_t *)(void *)f = x;
         return 1;
     }
+    if (t == V_VOLT) {                            /* a threshold of the high-voltage warning: whole volts */
+        if (!sen_fixed(v, n, 0, 0, &x) || x < SEN_HV_MIN || x > SEN_HV_MAX)
+            return 0;
+        *(uint16_t *)(void *)f = (uint16_t)x;
+        return 1;
+    }
     if (t == V_CJ) {
         if (!sen_fixed(v, n, 0, 0, &x) || x > SEN_CJ_MAX)
             return 0;
@@ -265,6 +281,8 @@ static char *sen_list(const struct sen_set *s, char *p, int words)
             p = sen_put_mva(p, *(const uint32_t *)(const void *)f, 0);
         else if (t == V_CJ)
             p = sen_put_uint(p, *f);
+        else if (t == V_VOLT)
+            p = sen_put_uint(p, *(const uint16_t *)(const void *)f);
         else if (t >= V_NUM)
             p = sen_put(p, words && !*f ? "-" : (const char *)f);
         else
@@ -529,8 +547,8 @@ static int64_t sen_micro(const char *t)           /* a number's text (sen_fixed'
 int sen_alarm(int64_t v, int e)
 {
     int64_t h = sen_micro(sen.hi), l = sen_micro(sen.lo);    /* (|limit| < 10^15 micro: x 1000 stays in 63 bits) */
-    for (e += 6; e > 0; e--)
-        v *= 10;
+    for (e += 6; e > 0; e--)                      /* (saturated: a reading of garbage must not overflow; huge stays huge) */
+        v = v > INT64_MAX / 10 ? INT64_MAX : v < INT64_MIN / 10 ? INT64_MIN : v * 10;
     for (; e < 0; e++) {
         h *= 10;
         l *= 10;
@@ -620,6 +638,8 @@ char *sen_key_text(unsigned k, char *p)
         return sen_put_mva(p, *(const uint32_t *)(const void *)f, 1);
     if (t == V_CJ)
         return sen_put_uint(p, *f);
+    if (t == V_VOLT)
+        return sen_put_uint(p, *(const uint16_t *)(const void *)f);
     return sen_put(p, t >= V_NUM ? (const char *)f : "");
 }
 

@@ -16,13 +16,14 @@ from scopelink.table import TABLE, build_query, build_set
 
 DECODE_ARG = re.compile(
     r"RUN|HUNT|STOP|CH1|CH2|DIFF|TEST|LEARN|REBOOT|UPDATE( (1\d|[2-9]\d|1\d\d|2[0-3]\d|240))?|LOG (ON|OFF|CLEAR)"
-    r"|FILTER (Any|RDM|Resp|NACK|Error|PID|UID|DMX|Disc)|PROTO (DMX|UART|LIN|I2C|SPI|CAN|WS2812|IR|Meas|Math|FFT|Mask|Pulse)"
+    r"|FILTER (Any|RDM|Resp|NACK|Error|PID|UID|DMX|Disc)|PROTO (DMX|UART|LIN|I2C|SPI|CAN|WS2812|IR|Modbus|Meas|Math|FFT|Mask|Pulse)"
     r"|OPT [0-3]|GEN (DMX|RDM|INV|OFF)|BAUD (AUTO|9600|19200|38400|57600|115200|125000|250000|500000|1000000)"
     r"|FORMAT (8N1|8N2|8E1|8O1|7E1|7O1)I?"
     r"|THEme ([0-9]|1[0-5])|THEme (SAVE|DEL) [1-8]"
     r"|COLour ([3-9]|1[0-6]) [0-9A-F]{4}|KEY ([1-8]|1[0-8])|X [01]")       # no KEY 9: the System key
 THEME_PUT = re.compile(r"THEme P [1-8] ([3-9]|1[0-5]) ((?:[0-9A-F]{4}){1,3})")     # 1 to 3 colours, all inside e..15
 THEME_NAME = re.compile(r"THEme N [1-8] ([A-Za-z0-9.+-]+(?: [A-Za-z0-9.+-]+)*)")   # 1 to 15 characters
+FLASH_READ = re.compile(r":MEMory\? F (0|[1-9]\d*) ([1-9]\d*)")       # `:MEMory? F <start> <count>`, decimal
 
 
 # the sensors' words (docs/USING.md "Sensors"), written out here on their own, not taken from scopelink.sensors:
@@ -38,8 +39,15 @@ def listed(packet):
         text = packet.decode("ascii")
     except UnicodeDecodeError:
         return False
-    if text in (":DECode? M", ":DECode? L", ":DECode? T", ":DECode? S"):   # the queries with a text: these spellings only
+    if text in (":DECode? M", ":DECode? L", ":DECode? T", ":DECode? S", ":DECode? C", ":DECode? R"):   # the queries with
+        return True                                                # a text: these spellings only, and R with a list:
+    if text in tuple(":DECode? R " + name for name in ("TRIGGER", "CH", "HORIZONTAL", "MEASURE", "ITEMS", "MULTIMETER",
+                                                       "SAVE", "REFERENCES", "SYSTEM", "ABOUT", "DECODE", "METER")):
         return True
+    flash = FLASH_READ.fullmatch(text)                             # the backup's flash read: 1 to 32768 bytes of 512 KB
+    if flash:
+        start, count = int(flash.group(1)), int(flash.group(2))
+        return 1 <= count <= 32768 and start + count <= 0x80000
     if " " in text:
         path, _, arg = text.partition(" ")
         kind = "set"
@@ -233,6 +241,8 @@ class GateAgainstSimulator(unittest.TestCase):
     the table, and the simulator (written from scpi.md, not from the table) must not mind it."""
 
     def packets(self):
+        for start, count in ((0, 32768), (491520, 32768), (524287, 1), (100000, 999)):     # the flash read (the backup's)
+            yield table.build_flash_read(start, count).data
         for path, e in TABLE.items():
             for text in table.query_arguments(e):
                 yield build_query(path, text).data

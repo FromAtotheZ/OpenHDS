@@ -7,9 +7,14 @@
                                           a simulated scope of another model of the family (its internal
                                           name, scopelink.models); with any --sim kind
     python -m scopeapp --sim i2c          a simulated scope with made-up I2C on its inputs and the decoder set
-                                          to it; likewise uart, lin, spi, can, ws2812, nec (scopeapp.simproto)
+                                          to it; likewise uart, modbus, lin, spi, can, ws2812, nec
+                                          (scopeapp.simproto)
+    python -m scopeapp --sim bode         a simulated scope with a twin-T notch (1 kHz) between its generator and
+                                          CH2, CH1 on the generator, probes x1: for the Bode page
     python -m scopeapp                    the scope on USB
     python -m scopeapp --session FILE     open a saved session at the start
+    python -m scopeapp --bridge [PORT]    with the local SCPI bridge on 127.0.0.1:PORT (5025 if not given;
+                                          scopeapp.bridge), for pyvisa and scripts on this PC
 
 With SCOPEAPP_FORBID_REAL set, a start without --sim shows the offline screen and never opens USB.
 """
@@ -18,16 +23,16 @@ import os
 import sys
 
 
-SIM_PROTOCOLS = ("uart", "lin", "i2c", "spi", "can", "ws2812", "nec")       # simproto.PROTOCOLS
+SIM_PROTOCOLS = ("uart", "modbus", "lin", "i2c", "spi", "can", "ws2812", "nec")     # simproto.PROTOCOLS
 
 
 def parse(argv=None):
     from scopelink import models
     parser = argparse.ArgumentParser(prog="scopeapp", description="OpenHDS Desktop: the PC app for the OWON HDS200 / HDS300 "
                                                                   "handheld scopes.")
-    parser.add_argument("--sim", nargs="?", const="bus", choices=("bus", "offline", "stock", "safe") + SIM_PROTOCOLS,
+    parser.add_argument("--sim", nargs="?", const="bus", choices=("bus", "offline", "stock", "safe", "bode") + SIM_PROTOCOLS,
                         help="use a simulated scope instead of USB (bus: with DMX / RDM traffic; offline: not there; "
-                             "stock / safe: other firmware states; uart, lin, i2c, spi, can, ws2812, nec: with a made-up "
+                             "stock / safe: other firmware states; bode: a notch filter for the Bode page; uart, lin, i2c, spi, can, ws2812, nec: with a made-up "
                              "signal of that protocol, and the decoder set to it)")
     parser.add_argument("--sim-model", choices=sorted(models.MODELS), default=models.DEFAULT.name, metavar="NAME",
                         help="the model the simulated scope is, by its internal name: " + ", ".join(sorted(models.MODELS))
@@ -35,7 +40,16 @@ def parse(argv=None):
     parser.add_argument("--session", metavar="FILE", help="open this saved session at the start")
     parser.add_argument("--compact", action="store_true", help="start in the compact window")
     parser.add_argument("--keep", type=int, default=2000, metavar="N", help="captures the history keeps (default 2000)")
+    parser.add_argument("--bridge", nargs="?", type=_port, const=5025, default=None, metavar="PORT",
+                        help="switch the local SCPI bridge on: programs on this PC (pyvisa, scripts) send SCPI lines to "
+                             "127.0.0.1:PORT (default 5025) and the app passes them through its gate")
     return parser.parse_args(argv)
+
+
+def _port(text):
+    if not text.isdigit() or not 1 <= int(text) <= 65535:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a port number (1 to 65535)")
+    return int(text)
 
 
 def make_app(argv=None):
@@ -68,6 +82,11 @@ def make_simulator(kind="bus", model="HDS2202S_LS"):
     sim = simbench.BenchSim(build=simbench.CURRENT_BUILD, model=model)      # the patched firmware as it is now
     if kind == "offline":
         sim.disappear()
+    if kind == "bode":                          # a circuit on the generator: the Bode page has something to measure
+        sim.circuit = simbench.twin_t(1000.0)
+        for channel in sim.s["ch"]:
+            channel.update(probe="1X", offset=0)
+        sim.s["levels"][("CH1", "DC")] = 0.0
     return sim
 
 
@@ -113,6 +132,8 @@ def main(argv=None):
         bench.window.set_compact(True)
     if args.session and not bench.open_session(args.session):
         print(f"could not open {args.session}", file=sys.stderr)
+    if args.bridge is not None and not bench.bridge.start(args.bridge):
+        print(f"SCPI bridge: {bench.bridge.error}", file=sys.stderr)
     client.open()
     code = app.exec()
     bench.shutdown()

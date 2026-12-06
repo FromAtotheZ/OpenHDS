@@ -7,7 +7,12 @@ body:
     attributes:
       value: |
         Thank you. Only the HDS2202S has been tested so far, so every report from another model helps.
-        Please do not post your scope's serial number.
+
+        **Please do not attach or paste:**
+        - OWON's firmware files (`Scope.upp`, patched or not) or anything unpacked from them
+        - flash dumps or backups of your scope
+        - recordings of a real bus that hold device IDs
+        - your scope's serial number: the About page shows it, so cover it in a picture
   - type: dropdown
     id: model
     attributes:

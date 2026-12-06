@@ -295,6 +295,7 @@ class SlotTable(unittest.TestCase):
             "Slots 1–180 of 180: the whole frame is inside this 32 ms window.",
             "4 frames in this window, 3 of them whole, all 3 with the same values.",
             "50 bytes came before the first break: the window opens inside a frame, their slot numbers are not known.",
+            "Refresh rate 122 Hz: 8.19 ms from this frame's break to the next frame's.",    # 180 slots, break, MAB
             "Read at 1 sample per bit: no slot of this frame is flagged."])
         first = frame.rows[0]
         self.assertEqual(result.decoded.packets[1].bytes[1].start, first.start)

@@ -75,6 +75,37 @@ class OtherScreens:
             path = path if path.lower().endswith(".png") else path + ".png"
             self._remote_said(f"Saved as {path}" if self.remote.save(path) else f"Could not write {path}")
 
+    # ---- the local SCPI bridge ----
+
+    def _bridge_blocked(self):
+        """Why a line of the SCPI bridge waits now, or "": the app is in the middle of something that more than one
+        command makes up, and another command in between could spoil it. (The link sends one command at a time
+        anyway; a hold of the meter page only quiets the live view.)"""
+        if self.loop.running:
+            return "the capture loop is running"
+        if self.updater is not None and self.updater.phase == "running":
+            return "a firmware update is running"
+        if self.bode.running:
+            return "a Bode sweep is running"
+        holds = sorted(self._live_holds - {"multimeter"})
+        if holds:
+            return "the link is in use for: " + ", ".join(holds)
+        if self.sensors.waiting:
+            return "sensor settings are on their way to the scope"
+        if self.themes.busy:
+            return "the Themes page is sending to the scope"
+        if self.instrument.pending is not None:
+            return "a change of the scope's mode is on its way"
+        return ""
+
+    # ---- the Scope menus page of the Device dialog ----
+
+    def _menus_blocked(self):
+        """Why the scope's menus are not read now, or "" (reading them changes nothing, but an update has the link)."""
+        if self.updater is not None and self.updater.phase == "running":
+            return "A firmware update is running."
+        return ""
+
     # ---- the firmware update ----
 
     def _update_blocked(self):
@@ -84,6 +115,8 @@ class OtherScreens:
                     "put the scope's settings back before that.")
         if self.hunt.running:
             return "The hunt is running. Stop it first: an update restarts the scope in the middle of the hunt."
+        if self.device.backup.running:
+            return "The flash backup is running. Let it finish first, or cancel it on the Device dialog's Backup page."
         return ""
 
     def update_clicked(self):

@@ -139,6 +139,7 @@ int pkt_kind(const dec_t *d, const pkt_t *p, int view)
     case P_CAN:    return PK_CAN;
     case P_WS2812: return PK_WS;
     case P_IR:     return PK_IR;
+    case P_MODBUS: return PK_MODBUS;
     }
     if (view == VIEW_DMX)
         return p->brk ? PK_DMX : PK_RAW;
@@ -172,6 +173,7 @@ unsigned pkt_pages(const dec_t *d, const pkt_t *p, int view)
     case PK_RAW:
     case PK_SPI:
     case PK_I2C:
+    case PK_MODBUS:
         return (p->n + RAW_PER_PAGE - 1) / RAW_PER_PAGE;
     default:
         return 1;
@@ -311,6 +313,33 @@ static void timing(out_t *o, const dec_t *d, const pkt_t *p, int serial)
         oc(o, '!');
 }
 
+/* A DMX frame's times (step 46), from the long list's positions (the short list has none), in us at 250 kbit/s (a bit is
+ * 4 us, as for brk / mab): *len from its BREAK to the end of its last slot (11 bits after that slot's start), when
+ * something follows the slots or all 512 are there; *b2b from its BREAK to the BREAK of the next frame with the same
+ * start code (E1.11: at least 1196 us). 0 = not known. */
+#define B2B_MIN 1196u
+static __attribute__((noinline)) void frame_times(const dec_t *d, const pkt_t *p, unsigned *len, unsigned *b2b)
+{
+    unsigned nev = ev_count(d) <= ev_room(d) ? ev_count(d) : ev_room(d), k = p->first - 1u, end = p->first + p->n, b0;
+    *len = *b2b = 0;
+    if (!p->brk || !d->spb_q8 || ev_pos(d, p->first) == EV_NO_POS)
+        return;
+    if (ev_type(d, k) == EV_MAB)
+        k--;
+    if (ev_type(d, k) != EV_BREAK)
+        return;
+    b0 = ev_pos(d, k);
+    if (end < nev || p->n > 512)
+        *len = (unsigned)(((uint32_t)(ev_pos(d, end - 1u) - b0) << 10) / d->spb_q8) + 44u;
+    for (unsigned i = end; i + 1u < nev; i++) {
+        unsigned j = i + 1u + (ev_type(d, i + 1u) == EV_MAB);
+        if (ev_type(d, i) == EV_BREAK && j < nev && ev_type(d, j) < EV_BREAK && ev_val(d, j) == b(d, p, 0)) {
+            *b2b = (unsigned)(((uint32_t)(ev_pos(d, i) - b0) << 10) / d->spb_q8);
+            return;
+        }
+    }
+}
+
 static void rdm_line(out_t *o, const dec_t *d, const pkt_t *p, unsigned line)
 {
     unsigned n = p->n, cc = n > 20 ? b(d, p, 20) : 0;
@@ -416,6 +445,43 @@ static unsigned lin_sum(const dec_t *d, const pkt_t *p, unsigned from, unsigned 
 }
 
 /* line 0 header of a non-DMX packet (after the "k/n " prefix) and its detail lines */
+/* ---- Modbus RTU (step 51): a frame = the bytes after a silence of 3.5 characters (decoder.h DEC_GAPS), its last two
+ * the CRC-16 (polynomial 0xA001 reflected, start 0xFFFF) low byte first ----------------------------------------------- */
+static int mb_crc_ok(const dec_t *d, const pkt_t *p)
+{
+    unsigned c = 0xFFFF;
+    if (p->n < 4)
+        return 0;
+    for (unsigned j = 0; j + 2 < p->n; j++) {
+        c ^= b(d, p, j);
+        for (int k = 0; k < 8; k++)
+            c = c & 1 ? c >> 1 ^ 0xA001 : c >> 1;
+    }
+    return c == (b(d, p, p->n - 2) | b(d, p, p->n - 1) << 8);
+}
+
+static const char *mb_fn_name(unsigned f)
+{
+    static const struct { uint8_t f; const char *n; } F[] = {
+        {1, "Read Coils"}, {2, "Read Discrete Inputs"}, {3, "Read Holding Registers"}, {4, "Read Input Registers"},
+        {5, "Write Single Coil"}, {6, "Write Single Register"}, {7, "Read Exception Status"}, {8, "Diagnostics"},
+        {11, "Get Comm Event Counter"}, {15, "Write Multiple Coils"}, {16, "Write Multiple Registers"},
+        {17, "Report Server ID"}, {22, "Mask Write Register"}, {23, "Read/Write Registers"}, {43, "Device Identification"},
+    };
+    for (unsigned k = 0; k < sizeof F / sizeof F[0]; k++)
+        if (F[k].f == f)
+            return F[k].n;
+    return "";
+}
+
+static const char *mb_exc_name(unsigned e)
+{
+    static const char *const E[12] = {"", "Illegal Function", "Illegal Data Address", "Illegal Data Value", "Server Device Failure",
+                                      "Acknowledge", "Server Device Busy", "", "Memory Parity Error", "", "Gateway Path Unavailable",
+                                      "Gateway Target Failed"};
+    return e < 12 ? E[e] : "";
+}
+
 static void other_line(out_t *o, const dec_t *d, const pkt_t *p, int kind, unsigned page, unsigned line)
 {
     unsigned n = p->n, v = 0;
@@ -533,6 +599,34 @@ static void other_line(out_t *o, const dec_t *d, const pkt_t *p, int kind, unsig
             os(o, (b(d, p, 3) ^ b(d, p, 2)) == 0xFF ? " OK" : " BAD");
         }
         return;
+    case PK_MODBUS:
+        if (line) {
+            hex_bytes(o, d, p, page * RAW_PER_PAGE + (line - 1) * RAW_PER_LINE, RAW_PER_LINE);
+            return;
+        }
+        os(o, "Modbus ");
+        if (!p->brk || n < 4) {                    /* no silence before it: the record does not show where it began */
+            os(o, p->brk ? "short, " : "cut, ");
+            odec(o, n, 0);
+            os(o, " bytes");
+            return;
+        }
+        odec(o, b(d, p, 0), 0);
+        v = b(d, p, 1);
+        if (v & 0x80) {                            /* an exception reply: the function | 0x80, then the code */
+            os(o, " exception ");
+            odec(o, b(d, p, 2), 0);
+            oc(o, ' ');
+            os(o, mb_exc_name(b(d, p, 2)));
+        } else if (*mb_fn_name(v)) {
+            oc(o, ' ');
+            os(o, mb_fn_name(v));
+        } else {
+            os(o, " function ");
+            odec(o, v, 0);
+        }
+        os(o, mb_crc_ok(d, p) ? " CRC OK" : " CRC BAD");
+        return;
     }
 }
 
@@ -564,6 +658,7 @@ int pkt_line(const dec_t *d, unsigned k, unsigned page, int view, unsigned line,
     case PK_CAN:
     case PK_WS:
     case PK_IR:
+    case PK_MODBUS:
         other_line(&o, d, &p, kind, page, line);
         break;
     case PK_RDM:
@@ -605,10 +700,24 @@ int pkt_line(const dec_t *d, unsigned k, unsigned page, int view, unsigned line,
                 os(&o, " of ");
                 odec(&o, slots, 0);
             }
+            if (slots > 512)                      /* (DMX512 has 512 at most) */
+                oc(&o, '!');
             if (p.errs)
                 os(&o, " err");
             weak_text(&o, &p);
             timing(&o, d, &p, 0);
+            if (head) {                           /* the refresh rate: "  44.1Hz", '!' for a BREAK-to-BREAK under 1196 us */
+                unsigned len, b2b;
+                frame_times(d, &p, &len, &b2b);
+                if (b2b) {
+                    unsigned hz10 = 10000000u / b2b;
+                    os(&o, "  ");
+                    odec(&o, hz10 / 10u, 0);
+                    oc(&o, '.');
+                    odec(&o, hz10 % 10u, 0);
+                    os(&o, b2b < B2B_MIN ? "Hz!" : "Hz");
+                }
+            }
             break;
         }
         unsigned s0 = from + (line - 1) * DMX_PER_LINE;
@@ -727,6 +836,8 @@ void pkt_emit(const dec_t *d, unsigned k, void (*put)(int))
     if (kind != PK_DMX && g_proto != P_DMX)
         os(&o, " n=");
     odec(&o, kind == PK_DMX ? p.n - 1u : p.n, 0);
+    if (kind == PK_DMX && p.n > 513)
+        oc(&o, '!');
     if (p.errs) {
         os(&o, " err=");
         odec(&o, p.errs, 0);
@@ -736,6 +847,20 @@ void pkt_emit(const dec_t *d, unsigned k, void (*put)(int))
         odec(&o, p.weak, 0);
     }
     timing(&o, d, &p, 1);
+    if (kind == PK_DMX) {                          /* " len=22684us b2b=22750us" (the long list only) */
+        unsigned len, b2b;
+        frame_times(d, &p, &len, &b2b);
+        if (len) {
+            os(&o, " len=");
+            odec(&o, len, 0);
+            os(&o, "us");
+        }
+        if (b2b) {
+            os(&o, " b2b=");
+            odec(&o, b2b, 0);
+            os(&o, b2b < B2B_MIN ? "us!" : "us");
+        }
+    }
     oc(&o, ':');
     for (unsigned j = kind == PK_DMX; j < p.n; j++) {
         oc(&o, ' ');
@@ -768,6 +893,8 @@ int pkt_match(const dec_t *d, unsigned k, int filter, unsigned pid, const uint8_
         unsigned st = 1, v = 0;
         if (kind == PK_CAN)
             st = ev_after(d, &p, &v) == EV_MAB ? (v & 5) == 1 : 0;
+        else if (kind == PK_MODBUS)                /* a frame the record holds from its start, its CRC right */
+            st = p.brk && mb_crc_ok(d, &p);
         if (filter == F_ANY)
             return !p.errs && st;
         return filter == F_ERR && (p.errs || !st);
@@ -890,6 +1017,8 @@ int pkt_log(const dec_t *d, unsigned k, plog_t *e)
                             (cs == 0 && !p.weak ? LK_SUM : 0));
         if (p.n >= 23)
             e->pid = (uint16_t)(b(d, &p, 21) << 8 | b(d, &p, 22));
+    } else if (kind == PK_MODBUS) {
+        e->kind = (uint8_t)(LK_OTHER | (p.brk ? (mb_crc_ok(d, &p) ? 0 : LK_SUM) : LK_CUT));
     } else if (kind == PK_DUB) {
         uint8_t u[6];
         e->kind = (uint8_t)(LK_DUB | (dub_uid(d, &p, u) ? 0 : LK_SUM));

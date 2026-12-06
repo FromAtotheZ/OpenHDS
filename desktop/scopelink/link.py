@@ -13,12 +13,15 @@ Rules it keeps (analysis/desktop_app.md section 5, items 5 to 10):
   - queued sets to the same setting collapse to the latest value;
   - on connect the identity gate decides what the device is; anything that is not a known model of
     the HDS200 / HDS300 family (scopelink.models: *IDN? and :MODel? must both name it) with a known
-    firmware gets nothing at all after the identity queries (state FOREIGN);
+    firmware gets nothing at all after the identity queries (state FOREIGN). A patched build from
+    29350435 on is then asked once what it has (`:DECode? C`, Identity.caps); an older one is not;
   - what is not for the model the scope is never goes out (models.refusal: a timebase it does not
     have, the generator of a model without one): NotOnThisModel, nothing is sent;
   - preconditions of the table are checked against what the scope last reported (header, trigger
     status, read-backs; asked again when older than `state_max_age`): V/div only on a channel that is
     on, memory depth only while running, :MEMory? only when stopped, :DMM commands only in DMM mode;
+  - read_flash() reads the scope's internal flash (`:MEMory? F`, the backup) twice in pieces and compares, only
+    where the firmware has it (flash_refusal); nothing else can send that query;
   - every command and reply goes to the log file with a time stamp.
 
 Measured on the scope (2026-12-01): a reply starts about 26 ms after its command (one main-loop
@@ -35,15 +38,16 @@ import os
 import struct
 import threading
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, InvalidStateError
 from dataclasses import dataclass
 from typing import Optional
 
 from . import models
-from .errors import (ConfirmationRequired, ForeignDevice, FrameError, LinkClosed, LinkLost, NotAvailable,
-                     NotOnThisModel, PreconditionFailed, ReplyTimeout, ScopeLinkError, TransportError)
-from .parsers import ParseError, parse_decode_report, parse_dmm_line, parse_head
-from .table import FACT_QUERY, PATCH, PATCH_OR_SAFE, QUERY, SET, Reply, build_query, build_set
+from .errors import (Cancelled, ConfirmationRequired, FlashError, ForeignDevice, FrameError, LinkClosed, LinkLost,
+                     NotAvailable, NotOnThisModel, PreconditionFailed, ReplyTimeout, ScopeLinkError, TransportError)
+from .parsers import CAPS_BUILD, Caps, ParseError, parse_caps, parse_decode_report, parse_dmm_line, parse_head
+from .table import (FACT_QUERY, FLASH_BUILD, FLASH_CAPS_BUILD, FLASH_PIECE, FLASH_SIZE, PATCH, PATCH_OR_SAFE, QUERY,
+                    SET, Reply, build_flash_read, build_query, build_set)
 from .transport import UsbTransport
 
 READ_SLICE = 0.05                        # seconds per read while waiting for a reply
@@ -82,6 +86,8 @@ class Identity:
     safe: bool                   # safe mode of an accepted build: :DECode UPDATE / REBOOT and :SNAP? only
     foreign: bool                # not a known model, or a firmware nobody knows: nothing more is sent
     spec: Optional[models.Model] = None     # the model the gate recognised; None when it recognised none
+    caps: Optional[Caps] = None  # what the build says it has (`:DECode? C`, asked at connect from CAPS_BUILD on);
+    #                              None: not asked (an older build, safe mode, stock) or no such answer came
 
     @property
     def model_name(self):
@@ -125,6 +131,33 @@ def _failed(error):
     future = Future()
     future.set_exception(error)
     return future
+
+
+def flash_refusal(identity):
+    """Why the flash of the scope with this Identity cannot be read over USB (`:MEMory? F`), or "" when it can: the
+    patch in use (not safe mode, not the stock firmware, an accepted build), and `flash` among the names its
+    `:DECode? C` gave (from FLASH_CAPS_BUILD on), or - where it gave none - a build from FLASH_BUILD on."""
+    if identity is None:
+        return "no scope connected"
+    if identity.safe or identity.firmware is Firmware.SAFE_MODE:
+        return "the scope is in safe mode (Back held at power-on), where it does not read its flash out"
+    if identity.firmware is Firmware.STOCK:
+        return "the scope runs OWON's own firmware, not OpenHDS: only OpenHDS reads its flash out"
+    if not identity.patch:
+        return f"the scope's firmware (build {identity.build}) is not one the app accepted"
+    if identity.caps is not None:
+        if "flash" in identity.caps.has:
+            return ""
+        return (f"build {identity.build} does not say it can read its flash out (`:MEMory? F`; builds name it from "
+                f"{FLASH_CAPS_BUILD} on)")
+    if identity.build is None or identity.build < FLASH_BUILD:
+        return f"build {identity.build} has no flash read (`:MEMory? F` came with build {FLASH_BUILD})"
+    return ""
+
+
+def _flash_read(command):
+    """Is this the flash read, `:MEMory? F <start> <count>`?"""
+    return command.kind == QUERY and command.entry.path == ":MEMory" and (command.arg or "").startswith("F ")
 
 
 def default_log_path():
@@ -251,6 +284,77 @@ class Link:
             self._polls.append(poll)
             self._cond.notify_all()
         return poll
+
+    def read_flash(self, progress=None, cancel=None):
+        """The scope's whole internal flash (FLASH_SIZE bytes: OWON's bootloader, the program, the settings, the factory
+        calibration), read twice with `:MEMory? F` in pieces of FLASH_PIECE and compared. Only reads, in any mode.
+        Returns a Future of the bytes.
+
+        It fails, and asks nothing more, with NotAvailable where the firmware has no flash read (flash_refusal; then
+        nothing at all is sent), FlashError when a piece comes back short (the length 0: refused), the two reads
+        differ or the flash reads blank (all 0xFF or all 0x00), Cancelled when `cancel` (a threading.Event) was set,
+        and with the link's own errors (LinkLost, FrameError, ReplyTimeout, ...). cancel() of the Future stops it as
+        well. Either way the piece on its way is let finish and no other one is asked.
+        progress(done, total): after each piece, on the worker thread; total is twice the pieces of the flash."""
+        with self._cond:
+            error = self._refusal()
+            ident = self._identity
+        if error is None and ident is None:
+            error = LinkLost("not connected yet")
+        if error is None and flash_refusal(ident):
+            error = NotAvailable(f"the flash is not read: {flash_refusal(ident)}")
+        if error is not None:
+            return _failed(error)
+        outer = Future()
+        pieces = FLASH_SIZE // FLASH_PIECE
+        total = 2 * pieces
+        reads = (bytearray(), bytearray())
+
+        def finish(value=None, error=None):
+            try:
+                if error is None:
+                    outer.set_result(value)
+                else:
+                    outer.set_exception(error)
+            except InvalidStateError:                                # it was cancelled meanwhile
+                pass
+
+        def ask(k):
+            if outer.done():                                         # cancel() of the Future
+                return
+            if cancel is not None and cancel.is_set():
+                self._log("--", f"flash read cancelled after {k} of {total} pieces")
+                return finish(error=Cancelled(f"cancelled after {k} of {total} pieces"))
+            start = (k % pieces) * FLASH_PIECE
+            self._submit(build_flash_read(start, FLASH_PIECE)).add_done_callback(lambda f: got(k, start, f))
+
+        def got(k, start, future):
+            error = future.exception()
+            if error is not None:
+                return finish(error=error)
+            piece = future.result()
+            if len(piece) != FLASH_PIECE:
+                return finish(error=FlashError(
+                    f"at byte {start}: {len(piece)} bytes instead of {FLASH_PIECE}. This build does not know `:MEMory? F` "
+                    f"(it came with build {FLASH_BUILD}), or it is in safe mode"))
+            reads[k // pieces].extend(piece)
+            if progress is not None:
+                try:
+                    progress(k + 1, total)
+                except Exception as e:                               # a GUI bug must not stop the read
+                    self._log("!!", f"flash read progress callback failed: {e!r}")
+            if k + 1 < total:
+                return ask(k + 1)
+            first, second = bytes(reads[0]), bytes(reads[1])
+            if first != second:
+                at = next(i for i in range(FLASH_SIZE) if first[i] != second[i])
+                return finish(error=FlashError(f"the two reads differ (first at byte {at:#x}): nothing to keep, try "
+                                               "again"))
+            if first.count(0xFF) == FLASH_SIZE or first.count(0) == FLASH_SIZE:
+                return finish(error=FlashError("the flash reads blank: nothing to keep"))
+            finish(first)
+        ask(0)
+        return outer
 
     def pause_polling(self):
         with self._cond:
@@ -406,6 +510,8 @@ class Link:
         if (need == PATCH and not ident.patch) or (need == PATCH_OR_SAFE and not (ident.patch or ident.safe)):
             raise NotAvailable(f"{command} needs the patched firmware with an accepted build; this is "
                                f"{ident.firmware.value}, build {ident.build}")
+        if _flash_read(command) and flash_refusal(ident):
+            raise NotAvailable(f"{command} not sent: {flash_refusal(ident)}")
 
     def _require(self, command):
         """The table's preconditions, judged by what the scope last said; asked again when that is old."""
@@ -576,7 +682,14 @@ class Link:
         accepted = bool(self._accept_build(parsed.build))
         if parsed.safe_mode:
             return Identity(idn, model, Firmware.SAFE_MODE, parsed.build, False, accepted, False, spec)
-        return Identity(idn, model, Firmware.PATCHED, parsed.build, accepted, False, False, spec)
+        caps = None                                                  # what the build has, by its own words: asked once,
+        if accepted and parsed.build is not None and parsed.build >= CAPS_BUILD:     # and only where it can answer
+            reply = self._ask_or_probe(build_query(":DECode", "C"))
+            try:
+                caps = parse_caps(reply) if reply is not None else None
+            except ParseError:
+                caps = None
+        return Identity(idn, model, Firmware.PATCHED, parsed.build, accepted, False, False, spec, caps)
 
     def _ask_or_probe(self, command):
         """The reply, or None when there was none but the scope still answers *IDN?."""

@@ -153,6 +153,7 @@ static uint8_t pal_log_reg[64];                          /* ... and all of them 
 static uint16_t pal_log_val[64];
 static uint16_t gen_table[8192];                         /* the generator's waveform table (FPGA 0x84, from address 0) */
 static unsigned gen_n, n_gen_program;                    /* samples written; times the stock table was asked back */
+static uint32_t gen_step_w[3], gen_mode_w;                /* the last DDS step words (0x80..0x82), 1 + the last 0x8B */
 
 /* Fake time for the USB tests: a FIFO read and a look at the USB busy flag take a while, and a
  * packet handed to the USB core is on the bus for host_flight_ns before the host has it. The 1 ms
@@ -222,6 +223,10 @@ static void f_write_reg(int reg, int v)
         gen_n = 0;
     if (reg == 0x84 && gen_n < 8192)
         gen_table[gen_n++] = (uint16_t)v;
+    if (reg >= 0x80 && reg <= 0x82)                      /* the DDS step, three 16-bit words (step 53) */
+        gen_step_w[reg - 0x80] = (uint32_t)v;
+    if (reg == 0x8B)
+        gen_mode_w = (uint32_t)v + 1u;
 }
 /* The race of step 16 (seen on the scope on 2026-12-01: one stopped capture read hundreds of times
  * came back in about one read of fifty as a single-register read gives it - from sample 312 on, then
@@ -1553,6 +1558,9 @@ static void f_settings_save(void);                       /* (below the sources: 
  * an 'S' after the fourth character and before the '_') */
 static char f_model[20] = "HDS2202S_LS";
 #define FW_MODEL           ((const char *)f_model)
+static uint8_t f_flash[0x80000];                         /* the MCU's internal flash (step 49: :MEMory? F) */
+#define FW_FLASH           (f_flash)
+#define FW_FLASH_SIZE      0x80000u
 static int f_has_generator(void)
 {
     for (int i = 0; i < 20 && f_model[i] && f_model[i] != '_'; i++)
@@ -1775,6 +1783,10 @@ static uint16_t *f_port(void)
 }
 #define FB_PORT            (*f_port())
 
+/* The high-voltage warning in the settings' defaults (fw/sensor.h SEN_HV_DEF: on): off for sections 1 .. 43, whose METER
+ * lists have no warning rows; section 44 turns it on and checks the firmware's own default */
+static uint8_t hv_at_start;
+#define SEN_HV_AT_START hv_at_start
 #include "../menu.c"
 #define memset patch_memset                              /* decode_ui.c brings its own */
 #define memcpy patch_memcpy                              /* ... and memcpy */
@@ -2856,6 +2868,15 @@ static void section40(void);
 static void section41(void);
 static void section42(void);
 static void section43(void);
+static void section44(void);
+static void section46(void);
+static void section47(void);
+static void section48(void);
+static void section49(void);
+static void section50(void);
+static void section51(void);
+static void section52(void);
+static void section53(void);
 static int report_of(const char *path, int strips);
 
 /* test_ui                              every test
@@ -4256,7 +4277,7 @@ int main(int argc, char **argv)
         f_reg_49 = 1;
         {
             char want[48];
-            snprintf(want, sizeof want, " fp=3/0/2718/1/24/%u build=", f_tb_idx);
+            snprintf(want, sizeof want, " fp=3/0/2718/1/24/%u glitch=0 build=", f_tb_idx);
             CHECK(strstr(report(), want), "the report's fp=: %.40s (wanted%s)", strstr(report(), " fp=") ? strstr(report(), " fp=") : "none", want);
         }
         /* 18c. Step 21: the time base from which the stock firmware rolls. Roll is its only free-running
@@ -8764,8 +8785,10 @@ int main(int argc, char **argv)
         deckey(12);
         deckey(12);
         deckey(12);
-        deckey(12);                                      /* (Log interval is the fifth row since Sensor and Limit alarm came, 2026-12-04) */
-        CHECK(MM.menu.sel == MR_IV, "four more: row %u", MM.menu.sel);
+        deckey(12);
+        deckey(12);                                      /* (Log interval is the sixth row since Sensor, Limit alarm (2026-12-04) and Voltage
+                                                          * warning (2026-12-06) came) */
+        CHECK(MM.menu.sel == MR_IV, "five more: row %u", MM.menu.sel);
         deckey(14);
         CHECK(!strcmp(lv(&MM_MENU, MR_IV), "10 s"), "`:DECode KEY 14` on Log interval: %s", lv(&MM_MENU, MR_IV));
         deckey(14);
@@ -10886,6 +10909,15 @@ int main(int argc, char **argv)
     section41();
     section42();
     section43();
+    section44();
+    section46();
+    section47();
+    section48();
+    section49();
+    section50();
+    section51();
+    section52();
+    section53();
     CHECK(!n_skewed, "%u samples were read from one FIFO register alone (the skewed record)", n_skewed);
 
     printf(failures ?"%d FAILURES\n" : "all passed\n", failures);
@@ -11036,6 +11068,13 @@ static void both_stores(const char *name, const int8_t *s, unsigned n)
         dec_feed(&a, s[i]);
         dec_feed(&b, s[i]);
     }
+    unsigned late = 0;                                   /* the long list also marks the bytes before the first BREAK as not in */
+    for (unsigned i = 0, brk = 0; i < ev_count(&b); i++) {   /* sync (EV_WEAK, section 44.5), which the short one cannot hold: */
+        brk |= ev_type(&b, i) == EV_BREAK;               /* none after it, and compared without it */
+        late += brk && ev_weak(&b, i);
+        long_mem[i].type &= 3u;
+    }
+    CHECK(!late, "%s: %u bytes after the first BREAK marked not in sync", name, late);
     snapshot(&a, snap_a);
     snapshot(&b, snap_b);
     CHECK(ev_count(&a) && ev_count(&a) < DEC_MAX_EVENTS && !ev_lost(&a) && !strcmp(snap_a, snap_b),
@@ -11259,7 +11298,7 @@ static void section31(void)
     CHECK(pkt_line(&dl, 0, 14, VIEW_HEX, 0, line) && !strcmp(line, "1/1 BREAK + 513 bytes  p15/15"), "raw, last page, head: '%s'", line);
     CHECK(pkt_line(&dl, 0, 14, VIEW_HEX, 1, line) && !strcmp(line, "F8 F9 FA FB FC FD FE FF 00 "), "raw, last page: '%s'", line);
     {
-        char *w = want + sprintf(want, "DMX n=512 brk=100us mab=12us:");
+        char *w = want + sprintf(want, "DMX n=512 brk=100us mab=12us len=22684us:");
         for (unsigned s = 1; s <= 512; s++)
             w += sprintf(w, " %u", s & 255);
         snap_p = snap_a;
@@ -11606,10 +11645,14 @@ static void section31(void)
     /* the bus captures of the low-rate experiment have the scope's own :DECode? reply of that day
      * beside them (build 28859066): the packets it read then are what both stores give now. (Not the
      * eighth: its message runs to the end of the record, and there the file is not the record the
-     * scope decoded - the scope read two bytes more, the file has one of them at its start.) */
+     * scope decoded - the scope read two bytes more, the file has one of them at its start.)
+     * Since steps 47 and 48 (a start bit on the sample its stop bit was decided on is no longer missed; a noisy sample in
+     * the slicer's band no longer delays a start) some of them read better than that day; for those: no more " err" than
+     * the reply of that day, and where that reply had a message cut short ("cs=cut"), it whole ("cs=OK"). */
     {
         unsigned done = 0;
         for (unsigned f = 1; f <= 7; f++) {
+            const int better = f == 1 || f == 3 || f == 5 || f == 6;
             static char txt[4096];
             char name[40], *a, *e;
             snprintf(name, sizeof name, "bus_rdm_1M_%u.bin", f);
@@ -11631,12 +11674,17 @@ static void section31(void)
                 unwrap(report(), core_a);
                 mine = strchr(core_a, '\n');
                 end = strstr(core_a, "# end");
-                CHECK(S.dec.use_ll == k && mine && end && same_but_cut(mine, (size_t)(end - mine), a),
-                      "%s, strips %s: not the packets the scope read:\n%s", name, k ? "on" : "off", core_a);
+                if (better)
+                    CHECK(S.dec.use_ll == k && mine && end && count_str(mine, " err") <= count_str(a, " err") &&
+                              (f != 6 || (strstr(mine, " cs=OK ") && strstr(a, " cs=cut "))),
+                          "%s, strips %s: not better than that day:\n%s", name, k ? "on" : "off", core_a);
+                else
+                    CHECK(S.dec.use_ll == k && mine && end && same_but_cut(mine, (size_t)(end - mine), a),
+                          "%s, strips %s: not the packets the scope read:\n%s", name, k ? "on" : "off", core_a);
             }
             done++;
         }
-        printf("long list: %u bus captures give the packets of the scope's own reply, from both stores\n", done);
+        printf("long list: %u bus captures give the packets of the scope's own reply (four of them better), from both stores\n", done);
     }
 
     /* 31g. a whole DMX frame through the scope's own path (a record of 23,000 samples at 4 samples a
@@ -11670,7 +11718,7 @@ static void section31(void)
         /* the report: the packet's line as pkt_emit writes it, in lines of at most 240 characters; a
          * line that starts with '+' continues the one before */
         unsigned longest = unwrap(report(), core_a);
-        char *w = want + sprintf(want, "DMX n=512 brk=100us mab=12us:");
+        char *w = want + sprintf(want, "DMX n=512 brk=100us mab=12us len=22684us:");
         for (unsigned s = 1; s <= 512; s++)
             w += sprintf(w, " %u", s & 255);
         sprintf(w, "\n# end\n");
@@ -11700,7 +11748,8 @@ static void section31(void)
         sdraw();
         CHECK(!list_open() && drawn_is("4/4 DMX  180 slots  brk 100 mab 12"), "four frames, the last one's line: '%s'", drawn[0]);
         longest = unwrap(report(), core_a);
-        CHECK(strstr(reply, " events=732 lost=0 weak=0 list=long packets=4 ") && count_str(core_a, "\nDMX n=180 brk=100us mab=12us: 1 2 3 ") == 4 &&
+        CHECK(strstr(reply, " events=732 lost=0 weak=0 list=long packets=4 ") && count_str(core_a, "\nDMX n=180 brk=100us mab=12us len=8076us b2b=8316us: 1 2 3 ") == 3 &&
+              count_str(core_a, "\nDMX n=180 brk=100us mab=12us: 1 2 3 ") == 1 &&
               count_str(core_a, " 178 179 180\n") == 4 && count_str(core_a, "\n") == 6 && longest <= 240 && reply_n < 4400 && !strstr(reply, "# cut"),
               "four frames, report: %u characters, longest line %u", reply_n, longest);
         /* a host that does not read: the stock send gives each packet up after 92 ms; the report stops at the first */
@@ -11942,7 +11991,7 @@ static void section32(void)
         sdraw();
         show31("the generator's frames at 250 kSa/s", 1);
         CHECK(S.status == ST_OK && S.spb_q8 == 0x100 && S.dec.invert == 1 && !bad && strstr(text, " status=ok spb=1.00 ") && strstr(text, " weak=0 list=long ") &&
-              count_str(text, "\nDMX n=180 brk=176us mab=12us: 1 2 3 4 5 6 7 8 9 10 ") == 3 && count_str(text, " 178 179 180\n") == 3,
+              count_str(text, "\nDMX n=180 brk=176us mab=12us len=8152us b2b=8192us: 1 2 3 4 5 6 7 8 9 10 ") == 3 && count_str(text, " 178 179 180\n") == 3,
               "250 kSa/s: status %u, spb %x, %d events differ, %u packets\n%.300s", S.status, S.spb_q8, bad, pkt_count(&S.dec), text);
     } else {
         SKIP("gen_dmx_inverted_250k_0.bin missing");
@@ -13867,7 +13916,7 @@ static void section40(void)
         unsigned n, bad = 0, runs = 0;
         sen_defaults(&a);
         n = sen_text(&a, t, sizeof t);
-        CHECK(n == strlen(t) && !strcmp(t, "# OpenHDS meter settings\r\nsensor=off\r\ntc=K\r\ncj=25\r\nunit=C\r\nmva=10.000\r\nrtd=100\r\nref=600\r\nma0=4.000\r\nma100=20.000\r\nm=1\r\nb=0\r\nsunit=\r\nalarm=off\r\nhi=0\r\nlo=0\r\nscope=off\r\n"), "40.2a the defaults' file (%u): '%s'", n, t);
+        CHECK(n == strlen(t) && !strcmp(t, "# OpenHDS meter settings\r\nsensor=off\r\ntc=K\r\ncj=25\r\nunit=C\r\nmva=10.000\r\nrtd=100\r\nref=600\r\nma0=4.000\r\nma100=20.000\r\nm=1\r\nb=0\r\nsunit=\r\nalarm=off\r\nhi=0\r\nlo=0\r\nscope=off\r\nhv=off\r\nhvdc=60\r\nhvac=30\r\n"), "40.2a the defaults' file (%u): '%s'", n, t);   /* (hv: off in sections 1 .. 43) */
         for (unsigned k = 0; k < SEN_KINDS; k++)
             for (unsigned ty = 0; ty < TC_TYPES; ty++)
                 for (unsigned u = 0; u < 3; u++)
@@ -13915,14 +13964,14 @@ static void section40(void)
         sen_defaults(&sen);
         sen.kind = SEN_TC;
         *sen_words(t) = 0;
-        CHECK(!strcmp(t, "kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off"), "40.2c the words: '%s'", t);
+        CHECK(!strcmp(t, "kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off hv=off hvdc=60 hvac=30"), "40.2c the words: '%s'", t);
         sen.kind = SEN_CLAMP;
         sen.uva = 66700;
         sen.tc = TC_N;
         sen.tunit = TU_K;
         sen.cj = 0;
         *sen_words(t) = 0;
-        CHECK(!strcmp(t, "kind=clamp type=N cj=0 tunit=K mva=66.700 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off"), "40.2c the words: '%s'", t);
+        CHECK(!strcmp(t, "kind=clamp type=N cj=0 tunit=K mva=66.700 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off hv=off hvdc=60 hvac=30"), "40.2c the words: '%s'", t);
         sen = keep;
     }
 
@@ -14232,9 +14281,9 @@ static void section40(void)
     /* 40.8a the METER list's rows for each sensor: Sensor second, the sensor's own rows indented under it */
     {
         static const struct { const char *cmd; unsigned rows; const char *lab[3], *val[3]; } c[] = {
-            {"", 12, {"Limit alarm", "Log to file", ""}, {"Off", "<off>", ""}},
-            {"TC", 15, {"  Type", "  Cold junction", "  Unit"}, {"K", "25 \1C", "\1C"}},
-            {"CLAMP", 13, {"  Factor", "Limit alarm", "Log to file"}, {"10 mV/A >", "Off", "<off>"}},
+            {"", 13, {"Limit alarm", "Voltage warning", "Log to file"}, {"Off", "<off>", "<off>"}},
+            {"TC", 16, {"  Type", "  Cold junction", "  Unit"}, {"K", "25 \1C", "\1C"}},
+            {"CLAMP", 14, {"  Factor", "Limit alarm", "Voltage warning"}, {"10 mV/A >", "Off", "<off>"}},
         };
         static const char *const kind[3] = {"Off", "Thermocouple", "Clamp / shunt"};
         for (unsigned i = 0; i < 3; i++) {
@@ -14263,12 +14312,12 @@ static void section40(void)
         sensor_to("");
         meter_menu_to(1);
         deckey(14);
-        CHECK(sen.kind == SEN_TC && sen_dirty == 1 && MM.menu.sel == 1 && mm_menu()->nrows == 15, "40.8b Sensor right: %u, dirty %u, row %u", sen.kind, sen_dirty,
+        CHECK(sen.kind == SEN_TC && sen_dirty == 1 && MM.menu.sel == 1 && mm_menu()->nrows == 16, "40.8b Sensor right: %u, dirty %u, row %u", sen.kind, sen_dirty,
               MM.menu.sel);
         mfb = meter_frame();
-        CHECK(text_anywhere("2/15") && text_anywhere("Thermocouple"), "40.8b the list's title count with the thermocouple's rows");
+        CHECK(text_anywhere("2/16") && text_anywhere("Thermocouple"), "40.8b the list's title count with the thermocouple's rows");
         deckey(14);
-        CHECK(sen.kind == SEN_CLAMP && mm_menu()->nrows == 13, "40.8b ... right: %u", sen.kind);
+        CHECK(sen.kind == SEN_CLAMP && mm_menu()->nrows == 14, "40.8b ... right: %u", sen.kind);
         deckey(14);
         CHECK(sen.kind == SEN_SCALE, "40.8b ... right to Scale: %u", sen.kind);
         deckey(14);
@@ -14457,7 +14506,7 @@ static void section40(void)
         CHECK(S.status == ST_NONE, "40.10a STOP: status %u", S.status);
         set("SEN OFF");
         decode_task(2);
-        CHECK(!strcmp(mq_arg("S"), "# sensor kind=off type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off fits=0 val=- vunit=- trip=0 file=ok\n# end\n"), "40.10b off: '%s'", mq_arg("S"));
+        CHECK(!strcmp(mq_arg("S"), "# sensor kind=off type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off hv=off hvdc=60 hvac=30 fits=0 val=- vunit=- trip=0 hvwarn=0 file=ok\n# end\n"), "40.10b off: '%s'", mq_arg("S"));
         set("SEN TC");
         f_mode = 2;
         f_set_meter = 0;
@@ -14467,14 +14516,14 @@ static void section40(void)
         feed("4.136", " mV", 300);
         {
             char want[260];
-            snprintf(want, sizeof want, "# sensor kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off fits=1 val=%s vunit=C trip=0 file=ok\n# end\n", tc_text(TC_K, 4136, 25));
+            snprintf(want, sizeof want, "# sensor kind=tc type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off hv=off hvdc=60 hvac=30 fits=1 val=%s vunit=C trip=0 hvwarn=0 file=ok\n# end\n", tc_text(TC_K, 4136, 25));
             CHECK(!strcmp(mq_arg("S"), want), "40.10b TC: '%s'", mq_arg("S"));
         }
         set("SEN CLAMP");
         dmm_func = 1;
         settle("124.7", " mV");
         feed("124.7", " mV", 300);
-        CHECK(!strcmp(mq_arg("S"), "# sensor kind=clamp type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off fits=1 val=12.47 vunit=A trip=0 file=ok\n# end\n"), "40.10b clamp: '%s'", mq_arg("S"));
+        CHECK(!strcmp(mq_arg("S"), "# sensor kind=clamp type=K cj=25 tunit=C mva=10.000 rtd=100 ref=600 ma0=4.000 ma100=20.000 m=1 b=0 sunit=- alarm=off hi=0 lo=0 scope=off hv=off hvdc=60 hvac=30 fits=1 val=12.47 vunit=A trip=0 hvwarn=0 file=ok\n# end\n"), "40.10b clamp: '%s'", mq_arg("S"));
         set("SEN MVA 66.7");
         CHECK(strstr(mq_arg("S"), " mva=66.700 ") && strstr(mq_arg("S"), " file=pending\n"), "40.10b a change not yet written: '%s'", mq_arg("S"));
         dmm_func = 2;
@@ -14963,11 +15012,13 @@ static void section40(void)
      * limits' rows by the alarm (Above: high, Below: low, Outside: both), in the unit of what is shown; every row fits */
     {
         static const struct { const char *cmd, *al; unsigned rows; const char *lab[7], *val[7]; } c[] = {
-            {"", "OFF", 12, {"Reset statistics", "Sensor", "Limit alarm", "Log to file"}, {">", "Off", "Off", "<off>"}},
-            {"SCALE", "OFF", 15, {"Reset statistics", "Sensor", "  m", "  b", "  Unit", "Limit alarm", "Log to file"}, {">", "Scale", "2 >", "-1.25 >", "bar >", "Off", "<off>"}},
-            {"", "ABOVE", 14, {"Reset statistics", "Sensor", "Limit alarm", "  High", "  High = reading", "Log to file"}, {">", "Off", "Above", "130 V >", ">", "<off>"}},
-            {"", "BELOW", 14, {"Reset statistics", "Sensor", "Limit alarm", "  Low", "  Low = reading", "Log to file"}, {">", "Off", "Below", "-40.5 V >", ">", "<off>"}},
-            {"TC", "OUTSIDE", 19, {"  Unit", "Limit alarm", "  High", "  High = reading", "  Low", "  Low = reading", "Log to file"},
+            {"", "OFF", 13, {"Reset statistics", "Sensor", "Limit alarm", "Voltage warning", "Log to file"}, {">", "Off", "Off", "<off>", "<off>"}},
+            {"SCALE", "OFF", 16, {"Reset statistics", "Sensor", "  m", "  b", "  Unit", "Limit alarm", "Voltage warning"}, {">", "Scale", "2 >", "-1.25 >", "bar >", "Off", "<off>"}},
+            {"", "ABOVE", 15, {"Reset statistics", "Sensor", "Limit alarm", "  High", "  High = reading", "Voltage warning", "Log to file"},
+             {">", "Off", "Above", "130 V >", ">", "<off>", "<off>"}},
+            {"", "BELOW", 15, {"Reset statistics", "Sensor", "Limit alarm", "  Low", "  Low = reading", "Voltage warning", "Log to file"},
+             {">", "Off", "Below", "-40.5 V >", ">", "<off>", "<off>"}},
+            {"TC", "OUTSIDE", 20, {"  Unit", "Limit alarm", "  High", "  High = reading", "  Low", "  Low = reading", "Voltage warning"},
              {"\1C", "Outside", "130 \1C >", ">", "-40.5 \1C >", ">", "<off>"}},
         };
         char cmd[40];
@@ -15007,11 +15058,11 @@ static void section40(void)
         dmm_vsel = 1;
         meter_menu_to(2);
         deckey(14);
-        CHECK(sen.alarm == AL_ABOVE && sen_dirty == 1 && MM.menu.sel == 2 && mm_menu()->nrows == 14, "40.17d Limit alarm right: %u, dirty %u, row %u", sen.alarm, sen_dirty,
+        CHECK(sen.alarm == AL_ABOVE && sen_dirty == 1 && MM.menu.sel == 2 && mm_menu()->nrows == 15, "40.17d Limit alarm right: %u, dirty %u, row %u", sen.alarm, sen_dirty,
               MM.menu.sel);
         deckey(14);
         deckey(14);
-        CHECK(sen.alarm == AL_OUTSIDE && mm_menu()->nrows == 16, "40.17d ... Outside: %u", sen.alarm);
+        CHECK(sen.alarm == AL_OUTSIDE && mm_menu()->nrows == 17, "40.17d ... Outside: %u", sen.alarm);
         deckey(14);
         CHECK(sen.alarm == AL_OFF, "40.17d ... round to Off: %u", sen.alarm);
         deckey(13);
@@ -15439,9 +15490,9 @@ static void section40(void)
     /* 40.21b the list: RTD's Type and Unit, dB's Reference, 4-20 mA's points (shown); the keys */
     {
         static const struct { const char *cmd; unsigned rows; const char *lab[3], *val[3]; } c[] = {
-            {"RTD", 14, {"  Type", "  Unit", "Limit alarm"}, {"PT100", "\1C", "Off"}},
-            {"DB", 13, {"  Reference", "Limit alarm", ""}, {"dBm 600 Ohm", "Off", ""}},
-            {"LOOP", 17, {"  Range low", "  Range high", "  Unit"}, {"0 >", "100 >", "% >"}},
+            {"RTD", 15, {"  Type", "  Unit", "Limit alarm"}, {"PT100", "\1C", "Off"}},
+            {"DB", 14, {"  Reference", "Limit alarm", "Voltage warning"}, {"dBm 600 Ohm", "Off", "<off>"}},
+            {"LOOP", 18, {"  Range low", "  Range high", "  Unit"}, {"0 >", "100 >", "% >"}},
         };
         for (unsigned i = 0; i < 3; i++) {
             const menu_def_t *d;
@@ -15822,7 +15873,7 @@ static void section41(void)
         CHECK(a.scope == 0, "41.1 the default: scope %u", a.scope);
         a.scope = 1;
         n = sen_text(&a, t, sizeof t);
-        CHECK(n == strlen(t) && strstr(t, "\r\nlo=0\r\nscope=on\r\n") && !strcmp(t + n - 10, "scope=on\r\n"), "41.1 the file: '%s'", t);
+        CHECK(n == strlen(t) && strstr(t, "\r\nlo=0\r\nscope=on\r\nhv=") && !strcmp(t + n - 9, "hvac=30\r\n"), "41.1 the file: '%s'", t);
         memset(&b, 0x55, sizeof b);
         CHECK(sen_parse(t, n, &b) && b.scope == 1, "41.1 the file read back: scope %u", b.scope);
         CHECK(!sen_parse("scope=maybe\n", 12, &b) && b.scope == 0, "41.1 a bad value: scope %u", b.scope);
@@ -15832,7 +15883,7 @@ static void section41(void)
         CHECK(sen_command("SCOPE ON") && sen.scope == 1 && sen_gen == gen && sen_dirty == 2, "41.1 the command: scope %u, gen %u -> %u, dirty %u", sen.scope,
               gen, sen_gen, sen_dirty);
         *sen_words(t) = 0;
-        CHECK(strstr(t, " lo=0 scope=on") && !strcmp(t + strlen(t) - 9, " scope=on"), "41.1 the words: '%s'", t);
+        CHECK(strstr(t, " lo=0 scope=on hv=") && !strcmp(t + strlen(t) - 8, " hvac=30"), "41.1 the words: '%s'", t);
         CHECK(!sen_command("SCOPE") && !sen_command("SCOPE 2") && sen.scope == 1, "41.1 near misses: scope %u", sen.scope);
         CHECK(sen_command("scope off") && sen.scope == 0, "41.1 off again: scope %u", sen.scope);
         sen.scope = 7;
@@ -15902,7 +15953,8 @@ static void section41(void)
      * (a configuration, SELECT; the click after Ohm and Cap.; the stock wait after it, the step on the pass's tick); Input, Range, Hold,
      * Relative as the stock keys of multimeter mode */
     {
-        static const char *const lab[9] = {"Show on screen", "Function", "Input", "Range", "Hold", "Relative", "Sensor", "Limit alarm", "Reset statistics"};
+        static const char *const lab[10] = {"Show on screen", "Function", "Input", "Range", "Hold", "Relative", "Sensor", "Limit alarm", "Voltage warning",
+                                            "Reset statistics"};
         static const struct { int key; const char *cmds, *after; } fn[16] = {
             {14, "b0 ", "AC V"}, {14, "c2 ", "DC A"}, {14, "b0 ", "AC A"}, {14, "c5 ", "Ohm"}, {14, "b0 ", "Cont."}, {14, "b0 ", "Diode"},
             {14, "c6 ", "Cap."}, {14, "c0 ", "DC V"}, {13, "c6 ", "Cap."}, {13, "c5 b0 b0 ", "Diode"}, {13, "b0 b0 ", "Cont."}, {13, "b0 b0 ", "Ohm"},
@@ -15915,12 +15967,12 @@ static void section41(void)
               drawn_is("1/9"), "41.3a the Measure list: %d, sel %u, '%s' '%s', %u rows", sm_shown(&S.menu), S.menu.sel, m->label(0), lv(m, 0), m->nrows);
         menu_pass(14, 30);
         f = sm_def(SM_METER);
-        CHECK(sm_shown(&S.menu) == SM_METER && S.menu.sel == 0 && !strcmp(title_drawn(), "MULTIMETER") && f->nrows == 9 && drawn_is("1/9"),
+        CHECK(sm_shown(&S.menu) == SM_METER && S.menu.sel == 0 && !strcmp(title_drawn(), "MULTIMETER") && f->nrows == 10 && drawn_is("1/10"),
               "41.3b right on it: list %d, sel %u, title '%s', %u rows", sm_shown(&S.menu), S.menu.sel, title_drawn(), f->nrows);
-        for (unsigned r = 0; r < 9; r++)
+        for (unsigned r = 0; r < 10; r++)
             CHECK(!strcmp(f->label(r), lab[r]), "41.3b row %u is '%s'", r, f->label(r));
         CHECK(!strcmp(lv(f, 0), "<off>") && !strcmp(lv(f, 1), "~-") && !strcmp(lv(f, 3), "~-") && !strcmp(lv(f, 4), "~<off>") && !strcmp(lv(f, 6), "Off") &&
-              !strcmp(lv(f, 8), ">"), "41.3c off: %s | %s | %s | %s | %s | %s", lv(f, 0), lv(f, 1), lv(f, 3), lv(f, 4), lv(f, 6), lv(f, 8));
+              !strcmp(lv(f, 9), ">"), "41.3c off: %s | %s | %s | %s | %s | %s", lv(f, 0), lv(f, 1), lv(f, 3), lv(f, 4), lv(f, 6), lv(f, 9));
         S.menu.sel = 1;
         menu_pass(14, 30);
         CHECK(!dmm_cmds[0] && !strcmp(note_drawn(), "Show on screen is off"), "41.3c Function while off: '%s', notice '%s'", dmm_cmds, note_drawn());
@@ -16008,14 +16060,14 @@ static void section41(void)
         S.menu.sel = 6;                                  /* the METER list's rows: a thermocouple adds its three */
         menu_pass(14, 30);
         f = sm_def(SM_METER);                            /* (one definition per number of rows, in flash) */
-        CHECK(sen.kind == SEN_TC && f->nrows == 12 && !strcmp(f->label(7), "  Type") && !strcmp(f->label(10), "Limit alarm") &&
-              !strcmp(f->label(11), "Reset statistics") && !strcmp(lv(f, 7), "K"), "41.3i Sensor: kind %u, %u rows, '%s' '%s' '%s' %s", sen.kind, f->nrows,
-              f->label(7), f->label(10), f->label(11), lv(f, 7));
+        CHECK(sen.kind == SEN_TC && f->nrows == 13 && !strcmp(f->label(7), "  Type") && !strcmp(f->label(10), "Limit alarm") &&
+              !strcmp(f->label(12), "Reset statistics") && !strcmp(lv(f, 7), "K"), "41.3i Sensor: kind %u, %u rows, '%s' '%s' '%s' %s", sen.kind, f->nrows,
+              f->label(7), f->label(10), f->label(12), lv(f, 7));
         menu_pass(13, 30);
         f = sm_def(SM_METER);
-        CHECK(sen.kind == SEN_OFF && f->nrows == 9, "41.3i Sensor off: %u, %u rows", sen.kind, f->nrows);
+        CHECK(sen.kind == SEN_OFF && f->nrows == 10, "41.3i Sensor off: %u, %u rows", sen.kind, f->nrows);
         MM.n = 5;
-        S.menu.sel = 8;
+        S.menu.sel = 9;
         menu_pass(14, 30);
         CHECK(MM.n == 0, "41.3i Reset statistics: n %u", MM.n);
         menu_pass(8, 30);
@@ -16545,4 +16597,1059 @@ static void section43(void)
     dmm_asel = 2;
     sensor_to("");
     meter_reset();
+}
+
+/* ---- section 44: from the OpenOSC comparison (analysis/openosc_2026-12-06): a noise band on I2C / SPI, the guard on
+ * the stock SCPI dispatch, the multimeter's high-voltage warning -------------------------------------------------------
+ * The user, 2026-12-06: "yes, build all five". */
+
+/* I2C at 10 samples a half clock: SCL on CH1, SDA on CH2, +-40 codes about each zero line. SDA changes 3 samples after
+ * SCL falls (its hold time). After every falling SCL edge the clock rings: one sample later it is back up at `ring`
+ * codes (above the middle), then low again (0: a clean clock). */
+static void make_i2c(const uint8_t *bytes, unsigned nb, int ring)
+{
+    static uint8_t scl[8000], sda[8000];
+    unsigned i = 0;
+    memset(scl, 1, sizeof scl);
+    memset(sda, 1, sizeof sda);
+#define LV(c, d, cnt) do { for (unsigned q_ = 0; q_ < (cnt) && i < 8000; q_++, i++) { scl[i] = (uint8_t)(c); sda[i] = (uint8_t)(d); } } while (0)
+    i = 1000;
+    LV(1, 0, 10);                                        /* START: SDA falls while SCL is high */
+    for (unsigned b = 0; b < nb; b++)
+        for (int k = 0; k < 9; k++) {                    /* 8 bits MSB first, then ACK (SDA low) */
+            int bit = k < 8 ? (bytes[b] >> (7 - k)) & 1 : 0, prev = sda[i - 1];
+            LV(0, prev, 3);
+            LV(0, bit, 7);
+            LV(1, bit, 10);
+        }
+    LV(0, 0, 10);
+    LV(1, 0, 10);
+    LV(1, 1, 10);                                        /* STOP: SDA rises while SCL is high */
+#undef LV
+    for (unsigned k = 0; k < 8000; k++) {
+        int a = scl[k] ? 40 : -40, d = sda[k] ? 40 : -40;
+        if (ring && k > 1 && scl[k - 2] && !scl[k - 1] && !scl[k])
+            a = ring;                                    /* the second low sample rings up past the middle */
+        sig[0][k] = (int8_t)(a + ch_pos[0]);
+        sig[1][k] = (int8_t)(d + ch_pos[1]);
+    }
+}
+
+static unsigned i2c_bytes(uint8_t *out, unsigned max)    /* the good bytes decoded, in order */
+{
+    unsigned n = 0;
+    for (unsigned k = 0; k < S.dec.nev; k++)
+        if (dec_type(&S.dec, k) == EV_BYTE && n < max)
+            out[n++] = (uint8_t)S.dec.val[k];
+    return n;
+}
+
+static void section44(void)
+{
+    printf("section 44\n");
+    hv_at_start = SEN_HV_DEF;
+    uint8_t *mfb;
+    uint8_t got[8];
+    const uint8_t want[2] = {0xA0, 0x5A};
+
+    /* 44.1 I2C with a ringing clock: each ring crosses the middle but stays inside the noise band (+-1/16 of the
+     * swing: 5 codes here), so it is no clock edge; a clean clock decodes the same */
+    ch_pos[0] = 0;
+    ch_pos[1] = 0;
+    set("PROTO I2C");
+    CHECK(S.proto == P_I2C, "PROTO I2C: %u", S.proto);
+    make_i2c(want, 2, 0);
+    run_decode();
+    unsigned n = i2c_bytes(got, 8);
+    CHECK(S.status == ST_OK && n == 2 && got[0] == 0xA0 && got[1] == 0x5A, "44.1 clean I2C: status %u, %u bytes %02X %02X", S.status,
+          n, n ? got[0] : 0, n > 1 ? got[1] : 0);
+    make_i2c(want, 2, 3);
+    run_decode();
+    n = i2c_bytes(got, 8);
+    CHECK(S.status == ST_OK && n == 2 && got[0] == 0xA0 && got[1] == 0x5A && S.dec.nev <= 4,
+          "44.1 I2C with a ringing clock: status %u, %u good bytes %02X %02X, %u events", S.status, n, n ? got[0] : 0, n > 1 ? got[1] : 0,
+          S.dec.nev);
+    set("PROTO DMX");
+
+    /* 44.2 the stand-ins for the handlers the stock SCPI tree lacks (tools/build_patch.py, step 8b, fills them into the
+     * command table): the stock dispatcher calls a missing handler at address 0 and the scope switches off; through
+     * these, a set is refused as an unknown node (status 2) and a query sends nothing */
+    CHECK(scpi_no_set("1") == 2 && scpi_no_set("") == 2, "44.2 scpi_no_set: %d", scpi_no_set("1"));
+    CHECK(scpi_no_query() == NULL, "44.2 scpi_no_query sends something");
+
+    /* 44.3 the high-voltage warning: on by default at DC 60 V and AC 30 V (METER.TXT hv, hvdc, hvac; `:DECode SENsor
+     * HV ON|OFF`, `HVDC <V>`, `HVAC <V>`, whole volts 10 .. 1000); the meter's own reading in DC V or AC V at or above
+     * it: the reading and the bar red, "HIGH V" filled red in the header; it ends below 95 % of the threshold; an
+     * overload in V (or mV) warns too (the voltage is not known); not in A; nothing with it off */
+    {
+        struct sen_set t;
+        char k[24];
+        int col = 0;
+        sen_defaults(&t);
+        CHECK(SEN_HV_DEF == 1 && t.hv == 1 && t.hvdc == 60 && t.hvac == 30, "44.3a defaults: %u %u %u", t.hv, t.hvdc, t.hvac);
+        const char *f1 = "hv=off\r\nhvdc=48\r\nhvac=25\r\n";
+        CHECK(sen_parse(f1, (unsigned)strlen(f1), &t) && t.hv == 0 && t.hvdc == 48 && t.hvac == 25, "44.3b the file: %u %u %u", t.hv, t.hvdc,
+              t.hvac);
+        const char *f2 = "hvdc=5\r\n";
+        CHECK(!sen_parse(f2, (unsigned)strlen(f2), &t) && t.hvdc == 60, "44.3b a threshold below 10 V is refused: %u", t.hvdc);
+        sensor_to("");
+        CHECK(sen_command("HVDC 120") && sen.hvdc == 120 && !sen_command("HVAC 2000") && sen.hvac == 30 && sen_command("HV OFF") && sen.hv == 0,
+              "44.3c commands: hvdc %u hvac %u hv %u", sen.hvdc, sen.hvac, sen.hv);
+        sensor_to("");
+        sen_key_text(SK_HVDC, k);
+        CHECK(!strcmp(k, "60") && sen_key_set(SK_HVAC, "50") && sen.hvac == 50 && !sen_key_set(SK_HVAC, "9") && !sen_key_set(SK_HVDC, "1001"),
+              "44.3d the pad: '%s', hvac %u", k, sen.hvac);
+        CHECK(strstr(mq_arg("S"), " hv=on hvdc=60 hvac=50 ") != NULL, "44.3e `:DEC? S`: %s", mq_arg("S"));
+
+        static const struct { unsigned func; const char *v; int warn; } c[] = {
+            {2, "59.900", 0}, {2, "60.000", 1}, {2, "57.100", 1}, {2, "56.900", 0}, {2, "-61.000", 1},    /* DC: on at 60, off below 57 */
+            {1, "29.900", 0}, {1, "30.000", 1}, {1, "28.600", 1}, {1, "28.400", 0}};                     /* AC: on at 30, off below 28.5 */
+        unsigned last = 99;
+        for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+            if (c[i].func != last) {
+                meter_reset();
+                sensor_to("");
+                dmm_func = (uint8_t)c[i].func;
+                dmm_vsel = 1;
+                settle("1.000", " V");
+                last = c[i].func;
+            }
+            feed(c[i].v, " V", 300);
+            mfb = meter_frame();
+            CHECK(MM.hv == c[i].warn && (c[i].warn ? text_anywhere("HIGH V") && ms_col("HIGH V") == MM_C_BG && !strcmp(big_text(mfb, &col), c[i].v[0] == '-' ? c[i].v : c[i].v) &&
+                                                     col == MM_C_ALERT
+                                                   : !text_anywhere("HIGH V")),
+                  "44.3f %s %s V: warning %u (want %d), badge %d, reading colour %d", c[i].func == 2 ? "DC" : "AC", c[i].v, MM.hv, c[i].warn,
+                  text_anywhere("HIGH V"), col);
+        }
+        CHECK(strstr(mq_arg("S"), " hvwarn=0") != NULL, "44.3g `:DEC? S` hvwarn after the warning ended: %s", mq_arg("S"));
+        meter_reset();                                   /* an overload in V: the voltage is not known */
+        sensor_to("");
+        dmm_func = 2;
+        dmm_vsel = 1;
+        settle("1.000", " V");
+        feed("OL", "", 300);
+        mfb = meter_frame();
+        CHECK(MM.hv == 1 && text_anywhere("HIGH V") && !strcmp(big_text(mfb, &col), "OL") && col == MM_C_ALERT && strstr(mq_arg("S"), " hvwarn=1"),
+              "44.3h OL in V: warning %u, colour %d", MM.hv, col);
+        meter_reset();                                   /* off: nothing at 230 V */
+        sensor_to("HV OFF");
+        dmm_func = 1;
+        dmm_vsel = 1;
+        settle("230.00", " V");
+        feed("230.00", " V", 300);
+        mfb = meter_frame();
+        CHECK(MM.hv == 0 && !text_anywhere("HIGH V") && !strcmp(big_text(mfb, &col), "230.00") && col == MM_C_TEXT, "44.3i off: %u, colour %d", MM.hv,
+              col);
+        meter_reset();                                   /* not in A */
+        sensor_to("");
+        dmm_func = 7;
+        dmm_asel = 2;
+        settle("9.000", " A");
+        feed("99.00", " A", 300);
+        meter_frame();
+        CHECK(MM.hv == 0 && !text_anywhere("HIGH V"), "44.3j DC A: warning %u", MM.hv);
+
+        /* the METER list: "Voltage warning" after Limit alarm, its two thresholds below it while it is on (the pad) */
+        meter_reset();
+        sensor_to("");
+        const menu_def_t *d = mm_menu();
+        unsigned r = 0;
+        while (r < d->nrows && strcmp(d->label(r), "Voltage warning"))
+            r++;
+        char v1[MENU_VALUE_MAX + 1] = "", v2[MENU_VALUE_MAX + 1] = "";
+        int kind = r < d->nrows ? d->value(r, v1) : -1;
+        d->value(r + 1, v2);
+        CHECK(r < d->nrows && !strcmp(d->label(r - 1), "Limit alarm") && kind == MV_ON && !strcmp(d->label(r + 1), "  DC above") &&
+                  !strcmp(v2, "60 V >") && !strcmp(d->label(r + 2), "  AC above") && mm_row_key(mm_row_id(r + 1)) == SK_HVDC,
+              "44.3k the rows: at %u of %u, kind %d, '%s' '%s' '%s'", r, d->nrows, kind, r + 1 < d->nrows ? d->label(r + 1) : "", v2,
+              r + 2 < d->nrows ? d->label(r + 2) : "");
+        kp_close();                                      /* right on "  DC above": the number pad, its own title and rule */
+        meter_menu_to(r + 1);
+        deckey(14);
+        CHECK(kp.where == KP_METER && kp.key == SK_HVDC && !kp_letters() && !strcmp(KP_RULE[kp_rule()].title, "DC above, V") &&
+                  !strcmp(kp.t, "60"), "44.3k the pad on DC above: where %u, key %u, letters %d, title '%s', text '%s'", kp.where, kp.key, kp_letters(),
+              KP_RULE[kp_rule()].title, kp.t);
+        kp_close();
+        d = mm_menu();
+        d->change(r, 1);                                 /* off: its two rows go */
+        CHECK(sen.hv == 0 && mm_menu()->nrows == d->nrows - 2 && !strcmp(mm_menu()->label(r + 1), "Log to file"), "44.3l off: %u rows, then '%s'",
+              mm_menu()->nrows, mm_menu()->label(r + 1));
+
+        /* the line on the scope screen: the reading red while the warning is on */
+        uint8_t *fb = FW_FB;
+        ms_reset();
+        sensor_to("SCOPE ON");
+        sys_pass(30);
+        for (int i = 0; i < 5; i++) {
+            ms_frame("75.00", " V");
+            sys_pass(300);
+        }
+        n_draws = 0;
+        draw_ours(fb);
+        CHECK(MM.hv == 1 && ms_col("75.00") == MM_C_ALERT, "44.3m the scope screen's line at 75 V DC: warning %u, colour %d", MM.hv, ms_col("75.00"));
+    }
+    hv_at_start = 0;
+
+    /* 44.4 the bit time from the signal, and its harmonics: a DMX universe with every slot at 0 has no run of one bit
+     * (start bit + 8 zeros = 9 bits low, then the two stop bits high), so the shortest common run is two bits and the
+     * estimate can land on twice the bit time; the decoder then tries half and a third of it and keeps what decodes
+     * best. Single wire on CH1 at 1 MSa/s: 4 samples a bit */
+    {
+        static uint8_t lv[8000];
+        unsigned i = 0;
+        memset(lv, 1, sizeof lv);
+#define RUNL(v, c) do { for (unsigned q_ = 0; q_ < (c) && i < 8000; q_++) lv[i++] = (uint8_t)(v); } while (0)
+        i = 2000;
+        RUNL(0, 176);                                    /* BREAK 176 us */
+        RUNL(1, 12);                                     /* MAB 12 us */
+        for (unsigned b = 0; b < 25; b++) {              /* start code 0, then 24 slots at 0 */
+            RUNL(0, 36);                                 /* start bit and eight zeros */
+            RUNL(1, 8);                                  /* two stop bits */
+        }
+#undef RUNL
+        ch_pos[0] = 0;
+        ch_pos[1] = 0;
+        for (unsigned k = 0; k < 8000; k++) {
+            sig[0][k] = (int8_t)(lv[k] ? 40 : -40);
+            sig[1][k] = 0;
+        }
+        set("PROTO DMX");
+        set("CH1");
+        run_decode();
+        unsigned zeros = 0, bytes = 0;
+        for (unsigned k = 0; k < S.dec.nev; k++)
+            if (dec_type(&S.dec, k) == EV_BYTE) {
+                bytes++;
+                zeros += S.dec.val[k] == 0;
+            }
+        CHECK(S.status == ST_OK && bytes == 25 && zeros == 25 && S.spb_q8 >= 0x3C0 && S.spb_q8 <= 0x440,
+              "44.4 a DMX universe of zeros: status %u, %u bytes (%u zero), %u.%02u samples a bit", S.status, bytes, zeros, S.spb_q8 >> 8,
+              (S.spb_q8 & 255) * 100 / 256);
+        /* ... and UART 8N2 at 8 samples a bit, every byte 0 (the same: no run of one bit): half the estimate */
+        memset(lv, 1, sizeof lv);
+        i = 1000;
+        for (unsigned b = 0; b < 20; b++) {
+            for (unsigned q = 0; q < 72 && i < 8000; q++)
+                lv[i++] = 0;                             /* start bit and eight zeros */
+            i += 16;                                     /* two stop bits */
+        }
+        for (unsigned k = 0; k < 8000; k++)
+            sig[0][k] = (int8_t)(lv[k] ? 40 : -40);
+        set("PROTO UART");
+        S.baud = 0;                                      /* Auto */
+        S.fmt = 1;                                       /* 8N2 */
+        run_decode();
+        bytes = zeros = 0;
+        for (unsigned k = 0; k < S.dec.nev; k++)
+            if (dec_type(&S.dec, k) == EV_BYTE) {
+                bytes++;
+                zeros += S.dec.val[k] == 0;
+            }
+        CHECK(S.status == ST_OK && bytes == 20 && zeros == 20 && S.spb_q8 >= 0x780 && S.spb_q8 <= 0x880,
+              "44.4b UART 8N2 of zeros: status %u, %u bytes (%u zero), %u.%02u samples a bit", S.status, bytes, zeros, S.spb_q8 >> 8,
+              (S.spb_q8 & 255) * 100 / 256);
+        S.fmt = 0;
+        set("PROTO DMX");
+    }
+
+    /* 44.5 not in sync yet: a capture that starts inside a stream of back-to-back bytes can take a data edge for a
+     * start bit; its bytes carry the "?" (EV_WEAK, the long list) until the line has been idle for a whole frame or a
+     * BREAK has been seen. UART 8N1 at 8 samples a bit: 3 bits of a byte's end, 8 bytes 0x55 back to back, 30 bits of
+     * idle, 6 bytes 0x55 */
+    {
+        static uint8_t lv[8000];
+        unsigned i = 0;
+        memset(lv, 1, sizeof lv);
+        for (unsigned q = 0; q < 24; q++)
+            lv[i++] = 0;
+        for (unsigned part = 0; part < 2; part++) {
+            for (unsigned b = 0; b < (part ? 6u : 8u); b++) {
+                unsigned frame = 0x55u << 1 | 0x200u;    /* start 0, data LSB first, stop 1 */
+                for (unsigned k = 0; k < 10; k++)
+                    for (unsigned q = 0; q < 8; q++)
+                        lv[i++] = (uint8_t)(frame >> k & 1u);
+            }
+            if (!part)
+                i += 240;                                /* 30 bits of idle (the misframed last byte may run into it) */
+        }
+        static dec_t d;                                  /* the decoder itself, with a long list of its own */
+        static ev_t evs[64];
+        dec_init(&d, 0, 8 << 8, 8, 1);
+        dec_long(&d, evs, 64, 0);
+        for (unsigned k = 0; k < 8000; k++)
+            dec_feed(&d, (int8_t)(lv[k] ? 40 : -40));
+        unsigned n = ev_count(&d), weak_before = 0, clean_after = 0, weak_after = 0;
+        for (unsigned k = 0; k < n; k++) {
+            unsigned ty = ev_type(&d, k);
+            if (ty != EV_BYTE && ty != EV_BYTE_ERR)
+                continue;
+            if (ev_pos(&d, k) < 24 + 640 + 120)
+                weak_before += ev_weak(&d, k);
+            else if (ev_weak(&d, k))
+                weak_after++;
+            else
+                clean_after += ty == EV_BYTE && ev_val(&d, k) == 0x55;
+        }
+        CHECK(weak_before > 0 && weak_after == 0 && clean_after == 6,
+              "44.5 not in sync yet: %u events, '?' before the gap %u, after it %u, clean 0x55 after it %u", n, weak_before, weak_after,
+              clean_after);
+        set("PROTO DMX");
+    }
+
+    /* 44.6 CAN samples a bit at 75 % (after a falling edge: the bus driven dominant), not at the middle: a recessive edge
+     * is slow (only resistors pull the bus back) and can cross the threshold late. The synthetic frame at 8 samples a bit
+     * with every rising edge 5 samples late (62 % of a bit) decodes as the clean one */
+    {
+        static int8_t clean[20000], late[20000];
+        static dec_t dc, dl;
+        static proto_t pc, pl;
+        unsigned n = load_any("synth_can.bin", clean, sizeof clean);
+        CHECK(n > 0, "44.6 synth_can.bin missing");
+        memcpy(late, clean, n);
+        for (unsigned k = 1; k < n; k++)
+            if (clean[k - 1] <= 0 && clean[k] > 0)
+                for (unsigned q = 0; q < 5 && k + q < n; q++)
+                    late[k + q] = -40;
+        dec_init(&dc, 0, 0x100, 8, 1);
+        dec_init(&dl, 0, 0x100, 8, 1);
+        proto_init(&pc, P_CAN, 1000000, 8 << 8);
+        proto_init(&pl, P_CAN, 1000000, 8 << 8);
+        for (unsigned k = 0; k < n; k++) {
+            proto_feed1(&pc, P_CAN, &dc, clean[k] > 0);
+            proto_feed1(&pl, P_CAN, &dl, late[k] > 0);
+        }
+        snapshot(&dc, snap_a);
+        snapshot(&dl, snap_b);
+        CHECK(ev_count(&dc) >= 4 && !strcmp(snap_a, snap_b), "44.6 CAN with late recessive edges: %u / %u events", ev_count(&dc), ev_count(&dl));
+    }
+
+    /* 44.7 WS2812 at 50 MSa/s: a new frame after a reset gap of 50 us (the datasheet's; it was 20 us), so a 30 us pause
+     * goes on in the frame and a 60 us one starts the next; a high time between 0.55 and 0.65 us is neither a 0
+     * (0.25 .. 0.55 us) nor a 1 (0.65 .. 0.95 us): its byte carries the "?" (EV_WEAK, the long list) */
+    {
+        static uint8_t lv[20000];
+        static dec_t d;
+        static proto_t pr;
+        static ev_t evs[64];
+        unsigned i = 0;
+        memset(lv, 0, sizeof lv);
+        i = 100;
+        for (unsigned part = 0; part < 3; part++) {
+            for (unsigned b = 0; b < 3; b++)
+                for (int k = 7; k >= 0; k--) {
+                    unsigned one = (0xA5u >> k) & 1u, hi = one ? 40 : 20;   /* 0.8 us / 0.4 us high at 20 ns a sample */
+                    if (part == 2 && b == 1 && k == 3)
+                        hi = 30;                         /* 0.6 us: the ambiguous band */
+                    for (unsigned q = 0; q < hi; q++)
+                        lv[i++] = 1;
+                    i += 62 - hi;                        /* 1.25 us a bit */
+                }
+            i += part == 0 ? 1500 : 3000;               /* 30 us, then 60 us */
+        }
+        dec_init(&d, 0, 0x100, 8, 1);
+        dec_long(&d, evs, 64, 0);
+        proto_init(&pr, P_WS2812, 50000000, 0);
+        for (unsigned k = 0; k < i; k++)
+            proto_feed1(&pr, P_WS2812, &d, lv[k]);
+        unsigned brk = 0, bytes = 0, weak = 0;
+        for (unsigned k = 0; k < ev_count(&d); k++) {
+            brk += ev_type(&d, k) == EV_BREAK;
+            bytes += ev_type(&d, k) == EV_BYTE;
+            weak += ev_weak(&d, k);
+        }
+        CHECK(brk == 2 && bytes == 9 && weak == 1, "44.7 WS2812: %u frames (want 2), %u bytes, %u with '?' (want 1)", brk, bytes, weak);
+    }
+
+    /* 44.8 Meas says when a value is not to be trusted: "~" before the frequency and the duty with fewer than two whole
+     * periods in the record, ">" before the overshoot (preshoot) when the record reaches the top (bottom) of the ADC's
+     * range - the real peak was higher. A square wave of 8 periods: neither */
+    {
+        char l0[PKT_LINE], l1[PKT_LINE];
+        set("CH1");
+        set("PROTO MEAS");
+        ch_pos[0] = 0;
+        for (int k = 0; k < 8000; k++)
+            sig[0][k] = (int8_t)(k % 1000 < 500 ? 50 : -50);
+        run_decode();
+        ana_line(ANA, M_MEAS, 0, S.ch, 0, l0);
+        ana_line(ANA, M_MEAS, 0, S.ch, 1, l1);
+        CHECK(!strchr(l0, '~') && !strchr(l1, '>'), "44.8a 8 periods: '%s' | '%s'", l0, l1);
+        for (int k = 0; k < 8000; k++)                   /* two rising edges: one whole period between them */
+            sig[0][k] = (int8_t)(k % 3500 < 1750 ? 50 : -50);
+        run_decode();
+        ana_line(ANA, M_MEAS, 0, S.ch, 0, l0);
+        CHECK(strstr(l0, " ~") != NULL, "44.8b one period between two rising edges: '%s'", l0);
+        for (int k = 0; k < 8000; k++)                   /* 8 periods, the top clipped (with an overshoot cut off) */
+            sig[0][k] = (int8_t)(k % 1000 < 500 ? (k % 1000 < 20 ? 127 : 100) : -50);
+        run_decode();
+        ana_line(ANA, M_MEAS, 0, S.ch, 1, l1);
+        CHECK(strstr(l1, "over >") != NULL && strstr(l1, "pre >") == NULL, "44.8c clipped at the top: '%s'", l1);
+        unsigned empty = 0;                              /* Meas has four lines of the eight: no empty rows after them */
+        for (unsigned l = 0; l < ANA_LINES; l++)
+            empty += ana_line(ANA, M_MEAS, 0, S.ch, l, l1) && !l1[0];
+        CHECK(!empty, "44.8d Meas gives %u empty lines", empty);
+        set("PROTO DMX");
+    }
+
+    /* (Rect: its slow leakage of the fundamental pulls the harmonics' estimates by up to about 0.2 bin) */
+    /* 44.9 FFT: the peak's frequency between the bins (parabola through the log power of the three bins at the top), a
+     * Blackman window besides Hann and Rect, THD from H2 .. H9 (the harmonics' lobes against the fundamental's; none with
+     * Rect, whose leakage would count as harmonics, nor for a fundamental near DC, with H2 past half the sample rate, a
+     * weak or a clipped record: the line says which), and the five strongest peaks as rows of their own (Details).
+     * A sine between bins 20 and 21 (1 MSa/s: 976.6 Hz a bin) of 110 codes, H2 3 %, H3 1.5 %: THD 3.35 % */
+    {
+        const double bin = 1e6 / 1024.0, f0 = 20.3 * bin;
+        char l0[PKT_LINE], l2[PKT_LINE], l3[PKT_LINE];
+        ana_t *A = (ana_t *)ANA;
+        set("CH1");
+        set("PROTO FFT");
+        ch_pos[0] = 0;
+        for (int k = 0; k < 8000; k++) {
+            double t = 2.0 * M_PI * f0 * k / 1e6;
+            double v = 110.0 * sin(t) + 3.3 * sin(2.0 * t + 0.4) + 1.65 * sin(3.0 * t + 1.1);
+            sig[0][k] = (int8_t)lround(v);
+        }
+        for (unsigned w = 0; w < 3; w++) {               /* 0 Hann, 1 Rect, 2 Blackman */
+            static const char *const wn[3] = {"Hann", "Rect", "Blackman"};
+            S.aopt = (uint8_t)w;
+            run_decode();
+            ana_line(ANA, M_FFT, S.aopt, S.ch, 0, l0);
+            ana_line(ANA, M_FFT, S.aopt, S.ch, 2, l2);
+            int row3 = ana_line(ANA, M_FFT, S.aopt, S.ch, 3, l3);
+            CHECK(ana_opts(M_FFT) == 3 && strstr(l0, w == 1 ? "rect" : w ? "Blackman" : "Hann") && fabs(A->peak_f - f0) < 0.05 * bin,
+                  "44.9a %s: '%s', peak %.1f Hz (true %.1f)", wn[w], l0, A->peak_f, f0);
+            if (w == 1)
+                CHECK(A->thd < 0.0f && strstr(l2, "THD --") && strstr(l2, "Rect"), "44.9b Rect: no THD: '%s'", l2);
+            else
+                CHECK(fabs(A->thd - 3.354) < 0.3 && strstr(l2, "THD 3."), "44.9b %s: THD %.3f %% (want 3.35): '%s'", wn[w], A->thd, l2);
+            CHECK(row3 && fabs(A->pkf[0] - f0) < 0.1 * bin && fabs(A->pkf[1] - 2 * f0) < (w == 1 ? 0.3 : 0.1) * bin && fabs(A->pkf[2] - 3 * f0) < (w == 1 ? 0.3 : 0.1) * bin &&
+                      A->pkdb[0] > A->pkdb[1] && A->pkdb[1] > A->pkdb[2],
+                  "44.9c %s peaks: %.0f %.1f / %.0f %.1f / %.0f %.1f; row 3 '%s'", wn[w], A->pkf[0], A->pkdb[0], A->pkf[1], A->pkdb[1], A->pkf[2],
+                  A->pkdb[2], row3 ? l3 : "(none)");
+        }
+        for (int k = 0; k < 8000; k++)                   /* clipped: no THD */
+            sig[0][k] = (int8_t)(sin(2.0 * M_PI * f0 * k / 1e6) > 0 ? 127 : -100);
+        S.aopt = 0;
+        run_decode();
+        ana_line(ANA, M_FFT, S.aopt, S.ch, 2, l2);
+        CHECK(A->thd < 0.0f && strstr(l2, "clipped"), "44.9d a clipped record: '%s'", l2);
+        set("PROTO DMX");
+    }
+}
+
+/* ---- section 46: DMX frame times and the glitch count (step 46, from the OpenOSC comparison) ----------------------
+ * With the long list (positions): a DMX frame's length (its BREAK to the end of its last slot, when something follows it or
+ * all 512 slots are there) and the time to the next BREAK of a frame with the same start code (b2b; '!' under 1196 us,
+ * E1.11's least), as the refresh rate on the result line ("120.2Hz") and as len= / b2b= in the report. More than 512 slots:
+ * '!'. Glitches: pulses the slicer drops (under a quarter bit) and starts that are no start bit at their middle; the result
+ * line and the report's header (glitch=) count them. */
+static void section46(void)
+{
+    static char rep[20000];
+    static uint8_t bytes[520];
+    printf("section 46\n");
+    sen_command("SCOPE OFF");                            /* (section 44 leaves the meter's line on the scope screen, */
+    f_scpi_arg[0] = 0;                                   /* and `:DEC? S`'s argument) */
+    f_mode = 0;
+    f_stopped = 1;
+    for (unsigned k = 0; k < sizeof bytes; k++)
+        bytes[k] = (uint8_t)k;
+    set("PROTO DMX");
+    set("BAUD 250000");
+
+    /* 46.1 four frames of 180 slots, the long list: 2079 bits from BREAK to BREAK (8316 us), 2019 from the BREAK to the
+     * last slot's end (8076 us); the last frame has nothing after it and fewer than 512 slots: no length */
+    strips_set(1);
+    deep_n = syn_dmx(deep, sizeof deep, 4 << 8, 40, bytes, 181, 20, 4);
+    depth_table[1] = deep_n;
+    set("RUN");
+    sdraw();
+    CHECK(S.status == ST_OK && S.dec.use_ll && pkt_count(&S.dec) == 4 && drawn_is("1/4 DMX  180 slots  brk 100 mab 12  120.2Hz"),
+          "46.1 four frames, the first one's line: status %u, %u packets, '%s'", S.status, pkt_count(&S.dec), drawn[0]);
+    S.pkt = 3;
+    sdraw();
+    CHECK(drawn_is("4/4 DMX  180 slots  brk 100 mab 12"), "46.1 the last frame: no next BREAK: '%s'", drawn[0]);
+    S.pkt = 0;
+    unwrap(report(), rep);
+    CHECK(count_str(rep, "\nDMX n=180 brk=100us mab=12us len=8076us b2b=8316us: 1 2 3 ") == 3 &&
+          count_str(rep, "\nDMX n=180 brk=100us mab=12us: 1 2 3 ") == 1 && strstr(rep, " glitch=0 build="),
+          "46.1 the report:\n%.400s", rep);
+
+    /* 46.2 a whole frame of 512 slots (nothing after it) has a length; 513 slots get a '!' */
+    deep_n = syn_dmx(deep, sizeof deep, 4 << 8, 40, bytes, 513, 20, 1);
+    depth_table[1] = deep_n;
+    set("RUN");
+    unwrap(report(), rep);
+    CHECK(strstr(rep, "\nDMX n=512 brk=100us mab=12us len=22684us: 1 2 3 ") != NULL, "46.2 512 slots: %.200s", strchr(rep, '\n'));
+    deep_n = syn_dmx(deep, sizeof deep, 4 << 8, 40, bytes, 514, 20, 1);
+    depth_table[1] = deep_n;
+    set("RUN");
+    sdraw();
+    unwrap(report(), rep);
+    CHECK(drawn_is("1/1 DMX  513 slots!  brk 100 mab 12") && strstr(rep, "\nDMX n=513! brk=100us mab=12us len=22728us: 1 2 3 ") != NULL,
+          "46.2 513 slots: '%s' / %.200s", drawn[0], strchr(rep, '\n'));
+    deep_n = 0;
+    depth_table[1] = 8000;
+
+    /* 46.3 frames of 9 slots, 198 bits apart (792 us): under E1.11's 1196 us; the short list has no positions, no times */
+    memset(sig[0], 26, sizeof sig[0]);
+    syn_dmx(sig[0], 8000, 4 << 8, 40, bytes, 10, 20, 10);
+    set("RUN");
+    sdraw();
+    unwrap(report(), rep);
+    CHECK(S.dec.use_ll && drawn_is("1/10 DMX  9 slots  brk 100 mab 12  1262.6Hz!") &&
+          strstr(rep, "\nDMX n=9 brk=100us mab=12us len=552us b2b=792us!: 1 2 3 4 5 6 7 8 9\n") != NULL,
+          "46.3 frames 792 us apart: '%s' / %.200s", drawn[0], strchr(rep, '\n'));
+    strips_set(0);
+    set("RUN");
+    sdraw();
+    unwrap(report(), rep);
+    CHECK(!S.dec.use_ll && drawn_is("1/10 DMX  9 slots  brk 100 mab 12") && strstr(rep, "\nDMX n=9 brk=100us mab=12us: 1 2 3 4 5 6 7 8 9\n") != NULL,
+          "46.3 the short list: '%s' / %.200s", drawn[0], strchr(rep, '\n'));
+
+    /* 46.4 glitches in the mark before the first BREAK: two of one sample (the slicer drops them: under a quarter bit at 4
+     * samples a bit) and one of two samples (it passes the slicer; at its middle the line is a mark again: no start bit) */
+    sig[0][40] = sig[0][80] = -24;
+    sig[0][120] = sig[0][121] = -24;
+    set("RUN");
+    sdraw();
+    CHECK(S.status == ST_OK && S.dec.glitch == 3 && drawn_is("1/10 DMX  9 slots  brk 100 mab 12  3 glitches") && strstr(report(), " glitch=3 build="),
+          "46.4 three glitches: %u counted, '%s'", S.dec.glitch, drawn[0]);
+    sig[0][80] = sig[0][120] = sig[0][121] = 26;
+    set("RUN");
+    sdraw();
+    CHECK(S.dec.glitch == 1 && drawn_is("1/10 DMX  9 slots  brk 100 mab 12  1 glitch"), "46.4 one glitch: %u, '%s'", S.dec.glitch, drawn[0]);
+    S.view = VIEW_HEX;
+    sdraw();
+    CHECK(strstr(drawn[0], " ev 1 glitch") != NULL, "46.4 the Hex view's header: '%s'", drawn[0]);
+    S.view = VIEW_AUTO;
+
+    /* 46.5 parity still right after its flag moved into need_idle (8E1: a byte with a wrong parity bit is an error) */
+    {
+        static const uint8_t two[2] = {0x41, 0x43};
+        syn_t s = {sig[0], 8000, 0, 0, 4 << 8};
+        memset(sig[0], 26, sizeof sig[0]);
+        set("PROTO UART");
+        set("FORMAT 8E1");
+        set("BAUD 250000");
+        for (unsigned r = 0; r < 20; r++) {               /* (twenty pairs: enough low samples for the level search) */
+            syn_run(&s, 1, 20);
+            for (unsigned k = 0; k < 2; k++) {            /* 0x41: two ones, parity 0; 0x43: three ones, parity 1 - sent as 0 */
+                syn_run(&s, 0, 1);
+                for (unsigned b = 0; b < 8; b++)
+                    syn_run(&s, (two[k] >> b) & 1, 1);
+                syn_run(&s, 0, 1);
+                syn_run(&s, 1, 1);
+            }
+        }
+        syn_run(&s, 1, 40);
+        set("RUN");
+        unsigned ok = ev_count(&S.dec) == 40;
+        for (unsigned k = 0; ok && k < 40; k++)
+            ok = ev_type(&S.dec, k) == (k & 1 ? EV_BYTE_ERR : EV_BYTE) && ev_val(&S.dec, k) == two[k & 1];
+        CHECK(S.status == ST_OK && ok && S.dec.glitch == 0, "46.5 parity: status %u, format %u, spb %x, %u events, types %u %u", S.status, S.fmt,
+              S.spb_q8, ev_count(&S.dec), ev_type(&S.dec, 0), ev_type(&S.dec, 1));
+        set("FORMAT 8N1");
+        set("PROTO DMX");
+    }
+    set("BAUD AUTO");
+    memset(sig[0], 0, sizeof sig[0]);
+}
+
+/* ---- section 47: what this build has, and the list menus' rows, over USB (step 47, from the OpenOSC comparison) -----
+ * `:DECode? C`: one line of words naming what the build has, so that a client asks for a feature instead of comparing
+ * build numbers. `:DECode? R <list>`: the rows of a list menu as the scope shows them, "row|label|value", "|grey" for a
+ * greyed row; Channel and Items are those of the selected channel (ch=). Reading changes nothing. */
+static const char *query(const char *arg)
+{
+    snprintf(f_scpi_arg, sizeof f_scpi_arg, "%s", arg);
+    report();
+    f_scpi_arg[0] = 0;
+    return reply;
+}
+
+static void section47(void)
+{
+    static char rep[8000];
+    const char *r;
+    printf("section 47\n");
+    f_scpi_arg[0] = 0;
+    f_mode = 0;
+    f_stopped = 1;
+    set("PROTO DMX");
+
+    /* 47.1 the capabilities */
+    snprintf(rep, sizeof rep, "%s", query("C"));
+    CHECK(!strncmp(rep, "# caps build=", 13) && strstr(rep, " model=HDS2202S_LS ") &&
+          strstr(rep, " modes=DMX,UART,LIN,I2C,SPI,CAN,WS2812,IR,Modbus,Meas,Math,FFT,Mask,Pulse ") && strstr(rep, " fft=Hann,Rect,Blackman ") &&
+          strstr(rep, " queries=C,L,M,R,S,T ") && strstr(rep, " has=") && strstr(rep, "\n# end\n") && count_str(rep, "\n") == 2,
+          "47.1 the capabilities:\n%s", rep);
+    {
+        static const char *const want[] = {"strips", "lane", "plog", "themes", "sensors", "scope", "meter", "hv", "keypad", "guard",
+                                           "glitch", "dmxtimes", "lowrate", "rows", "flash"};
+        const char *h = strstr(rep, " has=");
+        char list[300];
+        unsigned missing = 0;
+        snprintf(list, sizeof list, ",%.*s,", h ? (int)strcspn(h + 5, " \n") : 0, h ? h + 5 : "");
+        for (unsigned k = 0; k < sizeof want / sizeof want[0]; k++) {
+            char w[24];
+            snprintf(w, sizeof w, ",%s,", want[k]);
+            missing += !strstr(list, w);
+        }
+        CHECK(h && !missing, "47.1 has=: %u of the features missing in '%s'", missing, list);
+    }
+
+    /* 47.2 the trigger list's rows, and nothing changed by reading them */
+    {
+        unsigned writes = n_fpga_writes, src = FW_TRIG_SRC, sel = FW_SEL_CH;
+        menu_state_t before = S.menu;
+        snprintf(rep, sizeof rep, "%s", query("R TRIG"));
+        CHECK(!strncmp(rep, "# rows list=TRIGGER n=7 title=TRIGGER\n0|Level|", 46) && strstr(rep, "\n1|Set level to 50 %|>\n") &&
+              strstr(rep, "\n2|Source|CH1\n") && strstr(rep, "\n4|Sweep|") && strstr(rep, "\n6|Force trigger|>|grey\n# end\n") &&
+              count_str(rep, "\n") == 9, "47.2 the trigger list:\n%s", rep);
+        CHECK(n_fpga_writes == writes && FW_TRIG_SRC == src && FW_SEL_CH == sel && !memcmp(&before, &S.menu, sizeof before),
+              "47.2 reading the rows changed something: %u FPGA writes", n_fpga_writes - writes);
+    }
+
+    /* 47.3 Channel: the selected one; the Decode list; the multimeter's list */
+    snprintf(rep, sizeof rep, "%s", query("R CH"));
+    CHECK(!strncmp(rep, "# rows list=CH n=10 ch=1 title=CH1\n0|V/div|", 43) && strstr(rep, "\n9|Channel|") && count_str(rep, "\n") == 12,
+          "47.3 the channel list:\n%s", rep);
+    snprintf(rep, sizeof rep, "%s", query("R DECODE"));
+    CHECK(!strncmp(rep, "# rows list=DECODE n=13 title=DECODE\n0|Mode|DMX\n1|Source|CH1\n", 61) && strstr(rep, "\n12|Packet log|"),
+          "47.3 the Decode list:\n%.300s", rep);
+    snprintf(rep, sizeof rep, "%s", query("R METER"));
+    CHECK(!strncmp(rep, "# rows list=METER n=", 20) && strstr(rep, "|Voltage warning|") && strstr(rep, "\n# end\n"), "47.3 the meter list:\n%.400s", rep);
+    for (const char *c = rep; *c; c++)
+        if ((unsigned char)*c < 0x20 && *c != '\n') {
+            CHECK(0, "47.3 a control character %u in the meter list's rows", (unsigned char)*c);
+            break;
+        }
+
+    /* 47.4 no list, or one that is not offered (the service list): the names */
+    r = query("R");
+    CHECK(!strcmp(r, "# lists TRIGGER CH HORIZONTAL MEASURE ITEMS MULTIMETER SAVE REFERENCES SYSTEM ABOUT DECODE METER\n# end\n"),
+          "47.4 R alone: '%s'", r);
+    r = query("R SERVICE");
+    CHECK(!strncmp(r, "# lists TRIGGER ", 16), "47.4 R SERVICE: '%.60s'", r);
+
+    /* 47.5 a sender a little fast (1.2 %) at 4 samples a bit: the stop bit is decided at the sample after its centre, and
+     * the next start bit can begin on that very sample - it must not be missed (found by the app's decoder review) */
+    {
+        static int8_t line[1200];
+        uint8_t data[16];
+        dec_t d;
+        unsigned good = 0, bad = 0;
+        for (unsigned k = 0; k < 16; k++)
+            data[k] = (uint8_t)(0x30 + k);
+        unsigned n = syn_uart(line, sizeof line, 1012, 20, data, 16, 20);    /* 1012 / 256 = 3.953 samples a bit */
+        dec_init(&d, 0, 4 << 8, 8, 1);
+        for (unsigned i = 0; i < n; i++)
+            dec_feed(&d, line[i]);
+        for (unsigned k = 0; k < d.nev; k++) {
+            unsigned ok = dec_type(&d, k) == EV_BYTE && k < 16 && d.val[k] == data[k];
+            good += ok;
+            bad += !ok;
+        }
+        CHECK(good == 16 && !bad && d.nev == 16, "47.5 a fast sender: %u of 16 bytes right, %u events in all", good, d.nev);
+    }
+}
+
+/* ---- section 48: the slicer counts the samples past the threshold (step 48) --------------------------------------
+ * On an RS-485 bus a weaker transmitter's low level can lie only a few codes past the threshold (which sits between the
+ * lowest level and the released one); one noisy sample of its start bit inside the hysteresis band cancelled the
+ * pending change: the start was found late and every bit read at a boundary (a
+ * framing error, the next byte lost). Now a change needs `minrun` samples past the threshold, at least one of them past
+ * the band; a sample in the band on the new side of the threshold no longer cancels it. A short spike past the band
+ * and back over the threshold is still dropped (a glitch). */
+static void section48(void)
+{
+    printf("section 48\n");
+    /* 48.1 the slicer: threshold -20, band 4 (-24 .. -15), minrun 2 (made-up levels: high +14, the weak low -28) */
+    {
+        static const int8_t in[] = {14, 14, -28, -23, -28, -28, -28};
+        slice_t sl;
+        int got[8];
+        slice_init(&sl, -20, 4, 2);
+        for (unsigned i = 0; i < sizeof in; i++)
+            got[i] = slice_feed(&sl, in[i]);
+        CHECK(got[2] == 1 && got[3] == 0 && got[4] == 0 && sl.drops == 0, "48.1 the change after two samples past the threshold: %d %d %d %d, %u drops",
+              got[2], got[3], got[4], got[5], sl.drops);
+        static const int8_t spike[] = {14, 14, -28, 14, 14, -23, 14, 14, -23, -22, 14};
+        slice_init(&sl, -20, 4, 2);
+        unsigned low = 0;
+        for (unsigned i = 0; i < sizeof spike; i++)
+            low += !slice_feed(&sl, spike[i]);
+        CHECK(low == 0 && sl.drops == 1, "48.1 a spike past the band is dropped, one in the band is no glitch: %u low, %u drops", low, sl.drops);
+    }
+    /* 48.2 a weak transmitter's byte 0x4C with -23 as the second sample of its start bit, then 0xA5, through the slicer
+     * into the decoder as uart_pass feeds it (4 samples a bit, 8N2) */
+    {
+        static int8_t line[200];
+        static const uint8_t data[2] = {0x4C, 0xA5};
+        unsigned n = 0;
+        for (unsigned k = 0; k < 20; k++)
+            line[n++] = 14;
+        for (unsigned b = 0; b < 2; b++) {
+            for (unsigned bit = 0; bit < 11; bit++) {
+                int v = bit == 0 ? 0 : bit <= 8 ? (data[b] >> (bit - 1)) & 1 : 1;
+                for (unsigned q = 0; q < 4; q++)
+                    line[n++] = (int8_t)(v ? 14 : -28);
+            }
+        }
+        for (unsigned k = 0; k < 20; k++)
+            line[n++] = 14;
+        line[21] = -23;                                  /* (the start bit of 0x4C: samples 20 .. 23) */
+        dec_t d;
+        slice_t sl;
+        dec_init(&d, 0, 4 << 8, 8, 2);
+        slice_init(&sl, -20, 4, 2);
+        for (unsigned i = 0; i < n; i++)
+            dec_feed(&d, slice_feed(&sl, line[i]) ? 127 : -128);
+        CHECK(d.nev == 2 && dec_type(&d, 0) == EV_BYTE && d.val[0] == 0x4C && dec_type(&d, 1) == EV_BYTE && d.val[1] == 0xA5,
+              "48.2 the weak transmitter's bytes: %u events, %u:%02X %u:%02X", d.nev, dec_type(&d, 0), d.val[0], d.nev > 1 ? dec_type(&d, 1) : 9,
+              d.nev > 1 ? d.val[1] : 0);
+    }
+}
+
+/* ---- section 49: the internal flash over USB, read only (step 49) -------------------------------------------------
+ * `:MEMory? F <start> <count>`: the length (u32), then <count> bytes of the MCU's flash from 0x08000000 + <start>; 1 to
+ * 32768 bytes, all within the 512 KB of flash, else the length 0 and nothing more. A backup without a probe: the
+ * bootloader, the program, the settings and the factory calibration. Nothing but the flash can be read through it, and
+ * in safe mode it answers 0 like the rest of `:MEMory?`. In any mode, running or stopped: it does not touch the capture. */
+static int flash_is(uint32_t start, uint32_t count)
+{
+    if (host_n != 4 + count || rx_len() != count)
+        return 0;
+    return !memcmp(host_rx + 4, f_flash + start, count);
+}
+
+static void section49(void)
+{
+    printf("section 49\n");
+    for (uint32_t k = 0; k < sizeof f_flash; k++)
+        f_flash[k] = (uint8_t)(k * 7u + (k >> 9) + 3u);
+    f_mode = 0;
+    f_stopped = 1;
+    mem_query_arg("F 0 64", -1);
+    CHECK(flash_is(0, 64), "49.1 the first 64 bytes: %u received, length %u", host_n, rx_len());
+    mem_query_arg("F 0 32768", -1);
+    CHECK(flash_is(0, 32768) && data_packets_full(), "49.1 32768 bytes: %u received, length %u", host_n, rx_len());
+    mem_query_arg("F 524224 64", -1);
+    CHECK(flash_is(524224, 64), "49.1 the last 64 bytes: %u received, length %u", host_n, rx_len());
+    mem_query_arg("F 491520 32768", -1);
+    CHECK(flash_is(491520, 32768), "49.1 the last 32 KB: %u received, length %u", host_n, rx_len());
+    {
+        static const char *const bad[] = {"F 524225 64", "F 0 32769", "F 0 0", "F -1 4", "F 524288 1", "F", "F 0", "F 12 4x", "F 99999999 4"};
+        unsigned wrong = 0;
+        for (unsigned k = 0; k < sizeof bad / sizeof bad[0]; k++) {
+            mem_query_arg(bad[k], -1);
+            if (host_n != 4 || rx_len() != 0) {
+                printf("  49.2 '%s': %u bytes, length %u\n", bad[k], host_n, rx_len());
+                wrong++;
+            }
+        }
+        CHECK(!wrong, "49.2 %u requests outside the flash or malformed were not answered with the length 0", wrong);
+    }
+    f_stopped = 0;                                       /* running, and in multimeter mode: the flash all the same */
+    mem_query_arg("F 4096 100", -1);
+    CHECK(flash_is(4096, 100), "49.3 while running: %u received, length %u", host_n, rx_len());
+    f_mode = 2;
+    mem_query_arg("F 4096 100", -1);
+    CHECK(flash_is(4096, 100), "49.3 in multimeter mode: %u received, length %u", host_n, rx_len());
+    f_mode = 0;
+    f_stopped = 1;
+    {
+        uint32_t m = S.magic;                            /* safe mode: the length 0 */
+        S.magic = MAGIC_SAFE;
+        mem_query_arg("F 0 64", -1);
+        CHECK(host_n == 4 && rx_len() == 0, "49.4 safe mode: %u received, length %u", host_n, rx_len());
+        S.magic = m;
+    }
+}
+
+/* ---- section 50: CAN finds its polarity (step 50) -----------------------------------------------------------------
+ * On CAN RX (or one wire against ground) dominant is the low level; on the pair CANH - CANL it is the high one, and CAN
+ * mode had no way to turn the line over. Now a decode that finds no frame with a right CRC is run once more with the
+ * other polarity and kept when that reads more frames right (pol=inv in the report), as UART does. */
+static void section50(void)
+{
+    static int8_t can[20000];
+    static char rep[16384];
+    printf("section 50\n");
+    unsigned n = load_any("synth_can.bin", can, sizeof can), good;
+    CHECK(n > 1000, "50 synth_can.bin missing");
+    f_mode = 0;
+    f_stopped = 1;
+    f_scpi_arg[0] = 0;
+    set("PROTO CAN");
+    set("BAUD 125000");
+    memcpy(deep, can, n);
+    deep_n = n;
+    depth_table[1] = n;
+    set("RUN");
+    unwrap(report(), rep);
+    good = count_str(rep, " CRC OK");
+    CHECK(S.status == ST_OK && good >= 2 && strstr(rep, " pol=norm "), "50.1 CAN as CAN RX gives it: %u frames right\n%.300s", good, rep);
+    for (unsigned k = 0; k < n; k++)                     /* CANH - CANL: dominant high */
+        deep[k] = (int8_t)(can[k] == -128 ? 127 : -can[k]);
+    set("RUN");
+    unwrap(report(), rep);
+    CHECK(S.status == ST_OK && count_str(rep, " CRC OK") == good && strstr(rep, " pol=inv "),
+          "50.2 the pair, dominant high: %u of %u frames right\n%.300s", count_str(rep, " CRC OK"), good, rep);
+    deep_n = 0;
+    depth_table[1] = 8000;
+    set("BAUD AUTO");
+    set("PROTO DMX");
+}
+
+/* ---- section 51: Modbus RTU (step 51, from the OpenOSC comparison) --------------------------------------------------
+ * The UART decoder reads the bytes in the Format row's format (RTU: 8E1); a silence of 3.5 characters before a start bit
+ * begins a frame. A frame's line: its address, its function by name or an exception reply with its code, and whether its
+ * CRC-16 is right; "cut" for one the record does not hold from its start. A wrong CRC is an error for the hunt. */
+static uint16_t mb_crc(const uint8_t *b, unsigned n)
+{
+    uint16_t c = 0xFFFF;
+    for (unsigned i = 0; i < n; i++) {
+        c ^= b[i];
+        for (int k = 0; k < 8; k++)
+            c = c & 1 ? (uint16_t)(c >> 1 ^ 0xA001) : (uint16_t)(c >> 1);
+    }
+    return c;
+}
+
+static unsigned mb_put(uint8_t *f, const uint8_t *b, unsigned n)   /* the frame with its CRC, low byte first */
+{
+    uint16_t c = mb_crc(b, n);
+    memcpy(f, b, n);
+    f[n] = (uint8_t)c;
+    f[n + 1] = (uint8_t)(c >> 8);
+    return n + 2;
+}
+
+static void mb_frame(syn_t *s, const uint8_t *f, unsigned n)       /* 8E1, back to back */
+{
+    for (unsigned k = 0; k < n; k++) {
+        unsigned ones = 0;
+        syn_run(s, 0, 1);
+        for (unsigned b = 0; b < 8; b++) {
+            syn_run(s, (f[k] >> b) & 1, 1);
+            ones += (f[k] >> b) & 1;
+        }
+        syn_run(s, ones & 1, 1);
+        syn_run(s, 1, 1);
+    }
+}
+
+/* the line: `lead` bits of mark, then each frame and 100 bits of silence after it */
+static void mb_line(unsigned lead, const uint8_t *const *f, const unsigned *n, unsigned frames)
+{
+    syn_t s = {sig[0], 8000, 0, 0, 2222};                 /* 115200 baud at 1 MSa/s: 8.68 samples a bit */
+    memset(sig[0], 26, sizeof sig[0]);
+    syn_run(&s, 1, lead);
+    for (unsigned k = 0; k < frames; k++) {
+        mb_frame(&s, f[k], n[k]);
+        syn_run(&s, 1, 100);
+    }
+}
+
+static void section51(void)
+{
+    static const uint8_t req[] = {0x01, 0x03, 0x00, 0x6B, 0x00, 0x03}, rep_[] = {0x01, 0x03, 0x06, 0x02, 0x2B, 0x00, 0x00, 0x00, 0x64},
+                         exc[] = {0x01, 0x83, 0x02};
+    static char rep[8000];
+    uint8_t fa[16], fb[16];
+    const uint8_t *f[2] = {fa, fb};
+    unsigned n[2];
+    char line[PKT_LINE], want[120];
+    printf("section 51\n");
+    f_mode = 0;
+    f_stopped = 1;
+    f_scpi_arg[0] = 0;
+    deep_n = 0;
+    depth_table[1] = 8000;
+    set("CH1");
+
+    /* 51.1 the mode: after IR, before Meas; PROTO MOD; the capabilities name it */
+    set("PROTO IR");
+    row_change(ROW_MODE, 1);
+    CHECK(S.proto == P_MODBUS && !strcmp(mode_name(S.proto), "Modbus"), "51.1 after IR: %u '%s'", S.proto, mode_name(S.proto));
+    row_change(ROW_MODE, 1);
+    CHECK(S.proto == M_MEAS, "51.1 after Modbus: %u", S.proto);
+    set("PROTO MODBUS");
+    CHECK(S.proto == P_MODBUS && strstr(query("C"), ",IR,Modbus,Meas,"), "51.1 PROTO MODBUS: %u", S.proto);
+
+    /* 51.2 a request and its reply, 8E1 at 115200 */
+    set("FORMAT 8E1");
+    set("BAUD 115200");
+    n[0] = mb_put(fa, req, sizeof req);
+    n[1] = mb_put(fb, rep_, sizeof rep_);
+    mb_line(100, f, n, 2);
+    set("RUN");
+    unwrap(report(), rep);
+    pkt_line(&S.dec, 0, PKT_HEAD, VIEW_AUTO, 0, line);
+    snprintf(want, sizeof want, "\nModbus 1 Read Holding Registers CRC OK : 01 03 00 6B 00 03 %02X %02X\n", fa[6], fa[7]);
+    CHECK(S.status == ST_OK && pkt_count(&S.dec) == 2 && !strcmp(line, "1/2 Modbus 1 Read Holding Registers CRC OK") && strstr(rep, want) &&
+              count_str(rep, " CRC OK : ") == 2 && pkt_match(&S.dec, 0, F_ANY, 0, 0) && !pkt_match(&S.dec, 1, F_ERR, 0, 0),
+          "51.2 request and reply: %u packets, '%s'\n%.400s", pkt_count(&S.dec), line, rep);
+
+    /* 51.3 an exception reply; a wrong CRC (an error for the hunt) */
+    n[1] = mb_put(fb, exc, sizeof exc);
+    fa[n[0] - 1] ^= 0x10;
+    mb_line(100, f, n, 2);
+    set("RUN");
+    pkt_line(&S.dec, 1, PKT_HEAD, VIEW_AUTO, 0, line);
+    CHECK(!strcmp(line, "2/2 Modbus 1 exception 2 Illegal Data Address CRC OK"), "51.3 the exception: '%s'", line);
+    pkt_line(&S.dec, 0, PKT_HEAD, VIEW_AUTO, 0, line);
+    CHECK(!strcmp(line, "1/2 Modbus 1 Read Holding Registers CRC BAD") && pkt_match(&S.dec, 0, F_ERR, 0, 0) && !pkt_match(&S.dec, 0, F_ANY, 0, 0),
+          "51.3 the wrong CRC: '%s'", line);
+    fa[n[0] - 1] ^= 0x10;
+
+    /* 51.4 no silence before the first frame: the record does not show where it began */
+    mb_line(2, f, n, 2);
+    set("RUN");
+    pkt_line(&S.dec, 0, PKT_HEAD, VIEW_AUTO, 0, line);
+    CHECK(!strcmp(line, "1/2 Modbus cut, 8 bytes"), "51.4 a frame without silence before it: '%s'", line);
+
+    /* 51.5 the same line in UART mode: one packet, as before (the frames are Modbus's alone) */
+    mb_line(100, f, n, 2);
+    set("PROTO UART");
+    set("RUN");
+    CHECK(S.status == ST_OK && pkt_count(&S.dec) == 1, "51.5 UART: %u packets", pkt_count(&S.dec));
+    set("FORMAT 8N1");
+    set("BAUD AUTO");
+    set("PROTO DMX");
+    memset(sig[0], 0, sizeof sig[0]);
+}
+
+/* ---- section 52: a hunt that ends without a find puts the sweep back (step 52) ---------------------------------------
+ * A hunt arms single shots (the trigger sweep Single). Found on the device: `:DECode STOP` left it on Single, the scope
+ * at "Ready" instead of where it was. Now a hunt stopped by hand (STOP, the Stop key, a new Mode) sets the sweep it began
+ * with again; a find keeps Single, so that its capture stays on the screen. */
+static void section52(void)
+{
+    static const uint8_t frame_[4] = {0, 1, 2, 3};
+    printf("section 52\n");
+    f_mode = 0;
+    f_scpi_arg[0] = 0;
+    deep_n = 0;
+    depth_table[1] = 8000;
+    set("PROTO DMX");
+    set("BAUD AUTO");
+    memset(sig[0], 0, sizeof sig[0]);                    /* a flat line: the hunt finds nothing */
+
+    f_trig[3] = 0;                                       /* 52.1 Auto before, STOP during the hunt */
+    f_stopped = 0;
+    set("HUNT");
+    decode_task(2);
+    decode_task(2);
+    CHECK(S.hunt != HUNT_OFF && f_trig[3] == 2, "52.1 the hunt arms single shots: hunt %u, sweep %u", S.hunt, f_trig[3]);
+    set("STOP");
+    CHECK(S.hunt == HUNT_OFF && f_trig[3] == 0, "52.1 STOP: hunt %u, sweep %u (Auto before)", S.hunt, f_trig[3]);
+
+    f_trig[3] = 1;                                       /* 52.2 Normal before, a new Mode during the hunt */
+    f_stopped = 0;
+    set("HUNT");
+    decode_task(2);
+    decode_task(2);
+    set("PROTO UART");
+    CHECK(S.hunt == HUNT_OFF && f_trig[3] == 1, "52.2 a new Mode: hunt %u, sweep %u (Normal before)", S.hunt, f_trig[3]);
+    set("PROTO DMX");
+
+    f_trig[3] = 2;                                       /* 52.3 Single before: Single after, and no call for it */
+    f_stopped = 0;
+    set("HUNT");
+    decode_task(2);
+    decode_task(2);
+    unsigned sweeps = n_sweeps;
+    set("STOP");
+    CHECK(S.hunt == HUNT_OFF && f_trig[3] == 2 && n_sweeps == sweeps, "52.3 Single before: sweep %u, %u calls", f_trig[3], n_sweeps - sweeps);
+
+    f_trig[3] = 0;                                       /* 52.4 a find: its capture stays, the sweep Single */
+    f_stopped = 0;
+    syn_dmx(sig[0], 8000, 4 << 8, 40, frame_, 4, 200, 1);
+    set("HUNT");
+    for (unsigned k = 0; k < 6 && S.hunt != HUNT_OFF; k++) {
+        decode_task(2);
+        f_stopped = 1;                                   /* (the single shot is taken) */
+    }
+    CHECK(S.hunt == HUNT_OFF && S.status == ST_OK && f_trig[3] == 2, "52.4 a find: hunt %u, status %u, sweep %u, tries %u, packets %u", S.hunt, S.status,
+          f_trig[3], S.tries, pkt_count(&S.dec));
+    set("STOP");                                         /* (STOP after a find: only the result goes) */
+    CHECK(f_trig[3] == 2, "52.4 STOP after a find: sweep %u", f_trig[3]);
+    f_trig[3] = 0;
+    f_stopped = 1;
+    memset(sig[0], 0, sizeof sig[0]);
+}
+
+/* ---- section 53: a waveform from the PC in the generator (step 53) -------------------------------------------------
+ * `:DECode GEN CLEAR`, then `GEN L <code> <count>`: runs of a table code (0 = the low output level, 16383 the high one,
+ * between them in proportion), then `GEN PLAY <ns>`: the rest of the table at the last code, played at one table sample
+ * per <ns> nanoseconds (40 .. 1000000; the DDS step 2^38 / ns). The registers and the table are the ones GEN DMX writes;
+ * the output switch, amplitude and offset stay as set. So the PC can play any one-wire protocol into CH1. */
+static uint64_t gen_step(void)
+{
+    return (uint64_t)gen_step_w[2] << 32 | (uint64_t)(gen_step_w[1] & 0xFFFF) << 16 | (gen_step_w[0] & 0xFFFF);
+}
+
+static void section53(void)
+{
+    printf("section 53\n");
+    f_mode = 0;
+    f_scpi_arg[0] = 0;
+    strcpy(f_model, "HDS2202S_LS");
+
+    /* 53.1 runs, then PLAY at 1 us a sample (the DMX frame's rate) */
+    gen_n = 0;
+    set("GEN CLEAR");
+    set("GEN L 0 100");
+    set("GEN L 16383 50");
+    set("GEN L 8000 10");
+    CHECK(gen_n == 160 && gen_table[0] == 0 && gen_table[99] == 0 && gen_table[100] == 16383 && gen_table[149] == 16383 && gen_table[150] == 8000,
+          "53.1 the runs: %u samples", gen_n);
+    gen_mode_w = 0;
+    memset(gen_step_w, 0, sizeof gen_step_w);
+    set("GEN PLAY 1000");
+    CHECK(gen_n == 8192 && gen_table[8191] == 8000 && gen_step() == 274877907u && gen_mode_w == 1, "53.1 PLAY 1000: %u samples, last %u, step %llu, mode %u",
+          gen_n, gen_table[8191], (unsigned long long)gen_step(), gen_mode_w);
+
+    /* 53.2 the step for 50 ns (WS2812) needs the third word; 1 ms a sample (IR) */
+    set("GEN CLEAR");
+    set("GEN L 16383 8192");
+    set("GEN PLAY 50");
+    CHECK(gen_step() == 5497558139ull, "53.2 PLAY 50: step %llu (5497558139)", (unsigned long long)gen_step());
+    set("GEN PLAY 1000000");
+    CHECK(gen_step() == 274878u, "53.2 PLAY 1000000: step %llu (274878)", (unsigned long long)gen_step());
+
+    /* 53.3 what is refused: a code past 16383, a count of 0, a rate outside 40 .. 1000000 ns; runs stop at 8192 */
+    set("GEN CLEAR");
+    set("GEN L 16384 1");
+    set("GEN L 5 0");
+    set("GEN L 5 x");
+    CHECK(gen_n == 0, "53.3 refused runs wrote %u samples", gen_n);
+    set("GEN L 7 9000");
+    CHECK(gen_n == 8192, "53.3 a run past the table's end: %u samples", gen_n);
+    memset(gen_step_w, 0, sizeof gen_step_w);
+    gen_mode_w = 0;
+    set("GEN PLAY 39");
+    set("GEN PLAY 1000001");
+    set("GEN PLAY");
+    CHECK(!gen_step() && !gen_mode_w, "53.3 refused rates set step %llu, mode %u", (unsigned long long)gen_step(), gen_mode_w);
+
+    /* 53.4 a model without a generator: nothing */
+    strcpy(f_model, "HDS2202_LS");
+    gen_n = 0;
+    gen_mode_w = 0;
+    set("GEN CLEAR");
+    set("GEN L 0 10");
+    set("GEN PLAY 1000");
+    CHECK(gen_n == 0 && !gen_mode_w, "53.4 no generator: %u samples, mode %u", gen_n, gen_mode_w);
+    strcpy(f_model, "HDS2202S_LS");
+
+    /* 53.5 GEN DMX and GEN OFF as before */
+    gen_n = 0;
+    set("GEN DMX");
+    CHECK(gen_n == 8192 && gen_table[0] == 0 && gen_table[176] == 0x3FFF, "53.5 GEN DMX: %u samples", gen_n);
+    set("GEN OFF");
 }

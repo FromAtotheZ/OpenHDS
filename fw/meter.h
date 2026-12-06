@@ -52,6 +52,7 @@ void meter_scope_tick(void);
 /* The MULTIMETER list of scope mode (scope_lists.c SM_METER: the Measure list's first row opens it), the text of its
  * notices (a greyed row's reason), and whether "Show on screen" is on (the Measure row's value) */
 const menu_def_t *meter_scope_menu(void);
+const menu_def_t *meter_menu(void);               /* the METER list of multimeter mode, as it is now */
 int meter_scope_edit(unsigned row);              /* Save on a row of the MULTIMETER list: 1 = the pad (keypad.c) opened for it */
 const char *meter_scope_note(unsigned note);
 int  meter_scope_show(void);

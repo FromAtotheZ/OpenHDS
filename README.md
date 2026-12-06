@@ -48,13 +48,16 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
 
 **On the scope**
 
-- **Protocol decoding** from the capture memory, in eight modes: DMX512 with RDM, UART / RS485, LIN, I2C, SPI,
-  CAN, WS2812 and NEC infrared codes. Decoded bytes are drawn under the waveform, or shown as packets.
-  [How decoding works, the settings and each protocol](docs/DECODING.md).
+- **Protocol decoding** from the capture memory, in nine modes: DMX512 with RDM, UART / RS485, LIN, I2C, SPI,
+  CAN, WS2812, NEC infrared codes and Modbus RTU. Decoded bytes are drawn under the waveform, or shown as packets.
+  DMX frames get their refresh rate and break-to-break time, CAN finds its polarity on a CANH-CANL pair, and short
+  glitches are counted. [How decoding works, the settings and each protocol](docs/DECODING.md).
+  Every one-wire protocol was tried on a real scope with its own generator as the signal.
 - **Packet hunt**: the scope arms, captures, decodes and repeats until a packet matches what you asked for.
   A packet log keeps what went by.
-- **Analysis modes**: measurements over the whole record, math, FFT, a mask test, and a pulse test that finds
-  pulses that are too short, too long, or runts.
+- **Analysis modes**: measurements over the whole record (marked where a value cannot be trusted), math, FFT (Hann,
+  rectangle or Blackman; THD and the five strongest peaks), a mask test, and a pulse test that finds pulses that
+  are too short, too long, or runts.
 - **List menus** in place of the bar along the bottom, for the trigger, channel, time base and system menus.
   In multimeter mode the System key opens the system list over the new meter screen. A list's keys go to it
   alone, a quick tap while the scope is busy still counts, and with Screen memory = Strips a held arrow moves
@@ -67,9 +70,14 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
   and unit (with a NAMUR loop warning), or Scale (m × reading + b in your own unit), shown in its own unit on the
   meter screen, its statistics, trend and log. Numbers and units are typed on the scope with an on-screen keypad.
 - **A limit alarm** on the multimeter: above, below or outside two limits, the reading in red, a badge, a beep.
+- **A high-voltage warning** on the multimeter, on by default: from 60 V DC or 30 V AC the reading turns red and the
+  header says HIGH V.
 - **The multimeter on the scope screen**: its reading, MIN and MAX as one line at the bottom of the plot while you
   use the scope, with a MULTIMETER list (Measure key, first row) for its function, input, range, hold and REL.
 - **Safe mode**: hold Back while switching on and the patch stays off until the next power-off.
+- **Safer over USB**: a malformed command no longer switches the scope off; the scope says what it has
+  (`:DECode? C`), lists its menus' rows (`:DECode? R`), backs up its whole flash without a probe (`:MEMory? F`), and
+  plays a waveform from the PC in its generator (`:DECode GEN L`). [docs/SCPI.md](docs/SCPI.md).
 
 How to use all of this on the scope: [docs/USING.md](docs/USING.md).
 
@@ -82,14 +90,15 @@ How to use all of this on the scope: [docs/USING.md](docs/USING.md).
 
 - The whole sample memory (`:MEMory?`), the screen as a picture (`:SNAP?`), the decoder's report (`:DECode?`),
   the multimeter's sensor and limit alarm (`:DECode SENsor ...`, `:DECode? S`), themes, remote keys, and firmware
-  updates without touching the scope.
+  updates without touching the scope. Every command and its reply: [docs/SCPI.md](docs/SCPI.md).
 
 **On the PC**
 
 - **A desktop app** ([desktop/](desktop/)): live view, recordings one after another with DMX / RDM timing and
   voltage checks, the scope's screen and keys, multimeter and generator pages (with a Sensors panel that sets
-  the meter's sensor and limit alarm), firmware update. It decodes
-  the same eight protocols as the scope (DMX / RDM, UART, LIN, I2C, SPI, CAN, WS2812, NEC infrared). Drag
+  the meter's sensor and limit alarm; HOLD modes and an event log), a spectrum page (THD, SINAD, ENOB), a Bode plot,
+  the scope's menus as a list, a flash backup, a local SCPI bridge for pyvisa and scripts, firmware update. It decodes
+  the same nine protocols as the scope (DMX / RDM, UART, LIN, I2C, SPI, CAN, WS2812, NEC infrared, Modbus RTU). Drag
   the waveform to move along a capture, and past its edge to step to the capture before or after. It has a
   simulated scope, so it can be tried with no hardware, and it can be built into a stand-alone Windows
   program that needs no Python ([desktop/README.md](desktop/README.md)).
@@ -223,7 +232,7 @@ for each, the risks and the way back are in [release/INSTALL.md](release/INSTALL
 ## Building it yourself, and using the tools
 
 - [docs/DECODING.md](docs/DECODING.md): how decoding works on the scope, its settings, the hunt, and what
-  each of the eight protocols needs.
+  each of the nine protocols needs.
 - [docs/SETUP.md](docs/SETUP.md): from a fresh checkout to a built package, tests, the emulator and the app.
 - [docs/TOOLS.md](docs/TOOLS.md): what each tool is for and how to start it.
 - [docs/CONTINUING.md](docs/CONTINUING.md): how the patch is put together, what has been found out about the

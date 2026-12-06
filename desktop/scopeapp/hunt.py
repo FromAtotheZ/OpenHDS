@@ -4,7 +4,8 @@ The scope triggers on an edge only. The hunt looks at every capture the loop bri
 out those that have what was asked for:
 
     a NACK                        an RDM reply with response type NACK
-    an error                      checksum, framing, timing (break, mark after break, response delay,
+    an error                      checksum, framing (also a DMX frame of more than 512 slots),
+                                  timing (break, mark after break, break to break, response delay,
                                   no reply) - each can be switched on its own; the UI has one box
     a parameter id                any RDM message with this PID (hex)
     a device                      any RDM message to or from this UID (text as shown, `7FF1:00000101`)
@@ -117,9 +118,12 @@ def match(settings, decoded, measured):
                 add("bad reply" if m.role == "reply" else "bad checksum")
             elif problem.code == "framing" and settings.framing:
                 add("framing error")
+            elif problem.code == "slots" and settings.framing:
+                add("over 512 slots")
             elif problem.timing and settings.timing:
                 short = problem.verdict == "low"
                 add({"break": "short break" if short else "long break", "mab": "short MAB" if short else "long MAB",
+                     "break_to_break": "short break to break" if short else "long break to break",
                      "delay": "early reply" if short else "late reply", "no_reply": "no reply"}[problem.code])
         if pid is not None and header is not None and header.pid == pid:
             add(f"PID {pid:04X}")

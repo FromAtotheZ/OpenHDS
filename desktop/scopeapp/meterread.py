@@ -227,6 +227,28 @@ def text(value, function, label="", signed=False, extra=0):
     return f"{number} {unit}".rstrip()
 
 
+def digit(reading, function=None, label=""):
+    """One digit of the last place of a reading, in base units: 0.001 for `12.345 V`, 1e-5 for
+    `12.34 mV`, 1 for `9.980 kΩ`. From the scope's own text where the reply has one (the combined
+    reply), else from the digits its screen has in this range, else from the five significant
+    digits the panel shows. None when none of these is known (an overload with no range)."""
+    if reading is None:
+        return None
+    if reading.text and any(c.isdigit() for c in reading.text):
+        whole, dot, decimals = reading.text.partition(".")
+        unit = reading.unit or ""
+        prefix = unit[0] if len(unit) > 1 and unit[0] in ("m", "u", MICRO, "n", "k", "M") else ""
+        return 10.0 ** -len(decimals if dot else "") * _PREFIX["u" if prefix == MICRO else prefix]
+    form = display_form(function, label)
+    if form is not None:
+        prefix, decimals = form
+        return 10.0 ** -decimals * _PREFIX[prefix]
+    if reading.is_value and reading.value != 0 and math.isfinite(reading.value):
+        prefix, shown = _five_digits(abs(reading.value))
+        return 10.0 ** -len(shown.partition(".")[2]) * _PREFIX[prefix]
+    return None
+
+
 # ---- REL ----
 
 _REL = re.compile(r"(-?)\s*(\d+(?:\.\d*)?)\s*([munkM]?)\s*([VAF]|" + OHM + r")?")
@@ -266,11 +288,11 @@ def parse_hold(reply):
 
 def has_combined(identity):
     """Does the connected firmware answer `:DECode? M` with the multimeter's line? The patch has to
-    be in use (not the stock firmware, not safe mode, a build the link accepts) and of build
-    28899978 or later. identity: scopelink's Identity, or None."""
-    build = getattr(identity, "build", None)
-    return bool(getattr(identity, "patch", False) and isinstance(build, int) and not isinstance(build, bool)
-                and build >= COMBINED_BUILD)
+    be in use (not the stock firmware, not safe mode, a build the link accepts) and say it has
+    `meter` (`:DECode? C`), or - a build that does not say - be of build 28899978 or later.
+    identity: scopelink's Identity, or None."""
+    from . import features                      # (features reads COMBINED_BUILD from here)
+    return features.has(identity, "meter")
 
 
 # fn= of the line (the function as the scope's header names it) -> (function key, input)

@@ -104,7 +104,12 @@ def t_file_names_say_the_model_and_owons_file():
         got = set(os.listdir(os.path.join(d, "patches")))
         assert got == want, f"missing {sorted(want - got)}, unexpected {sorted(got - want)}"
         page, pzip = f"OpenHDS_patcher_build{n}.html", f"patch-files-for-python_build{n}.zip"
-        assert set(os.listdir(d)) == {"patches", page, pzip, "models.md"}, sorted(os.listdir(d))
+        sums = f"sha256_build{n}.md"
+        assert set(os.listdir(d)) == {"patches", page, pzip, "models.md", sums}, sorted(os.listdir(d))
+        block = open(os.path.join(d, sums), encoding="utf-8").read()
+        want_lines = [f"{hashlib.sha256(open(os.path.join(d, f), 'rb').read()).hexdigest()}  {f}" for f in (page, pzip)]
+        got_lines = [l for l in block.splitlines() if re.fullmatch(r"[0-9a-f]{64}  \S+", l)]
+        assert got_lines == want_lines, f"the release notes' block:\n{block}"
         with zipfile.ZipFile(os.path.join(d, pzip)) as z:
             names = set(z.namelist())
             assert names == {f"patches/{f}" for f in want} | {"models.md", "README.txt"}, sorted(names)
@@ -118,6 +123,44 @@ def t_file_names_say_the_model_and_owons_file():
         for f in want - {"HDS272S-on-V8_back-to-OWON-firmware_needs-OWON-HDS272_V8.hdspatch"}:
             assert f"`{f}`" in table, f"models.md does not name {f}"
     return f"{len(want)} patch files named by model and OWON's file, in patches/ and one zip; models.md names them"
+
+
+def t_sha256_block_for_the_release_notes():
+    """The block the release notes include: each file's SHA-256 in sha256sum's format (so `sha256sum -c` takes it), in
+    a code block, and how to check a download on Windows, macOS and Linux. Needs no OWON file."""
+    with tempfile.TemporaryDirectory() as d:
+        files = []
+        for name, body in (("OpenHDS-Desktop-windows.zip", b"app"), ("OpenHDS_patcher_build1.html", b"<!doctype html>")):
+            files.append(os.path.join(d, name))
+            open(files[-1], "wb").write(body)
+        block = mr.sha256_block(files)
+        lines = block.splitlines()
+        want = [f"{hashlib.sha256(b).hexdigest()}  {n}" for n, b in (("OpenHDS-Desktop-windows.zip", b"app"),
+                                                                     ("OpenHDS_patcher_build1.html", b"<!doctype html>"))]
+        assert lines[lines.index("```") + 1:][:3] == want + ["```"], block
+        for how in ("certutil -hashfile", "SHA256", "shasum -a 256", "sha256sum"):
+            assert how in block, f"{how!r} missing:\n{block}"
+        assert d not in block and d.replace("\\", "/") not in block, "the block names a local folder"
+    return "sha256sum lines in a code block, with the commands for Windows, macOS and Linux"
+
+
+def t_sha256_from_the_command_line():
+    """`make_release.py --sha256 FILE...` prints the same block for any files: the app zip is made after the patch
+    files, and the release notes list all three of a release's files. A missing file is refused."""
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as d:
+        a = os.path.join(d, "a.zip")
+        open(a, "wb").write(b"zip")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert mr.main(["--sha256", a]) == 0
+        assert out.getvalue() == mr.sha256_block([a]), out.getvalue()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert mr.main(["--sha256", a, os.path.join(d, "missing.html")]) == 1
+        assert "missing.html" in out.getvalue() and "```" not in out.getvalue(), out.getvalue()
+    return "prints the block; a missing file: exit 1, no block"
 
 
 LIST_JS = r"""

@@ -60,6 +60,8 @@ static void bit_decided(dec_t *d, uint8_t level)
         if (level) {                               /* glitch, not a start bit */
             d->state = ST_IDLE;
             d->idle_run = 0;
+            if (d->glitch < 255)
+                d->glitch++;
         }
         return;
     }
@@ -75,7 +77,8 @@ static void bit_decided(dec_t *d, uint8_t level)
         unsigned ones = level;
         for (unsigned v = d->value; v; v >>= 1)
             ones += v & 1u;
-        d->perr = (uint8_t)((ones & 1u) != (d->parity == 2));   /* even: total even, odd: odd */
+        if ((ones & 1u) != (d->parity == 2))       /* even: total even, odd: odd */
+            d->need_idle |= DEC_PERR;
         if (level)
             d->all_low = 0;
         return;
@@ -86,14 +89,14 @@ static void bit_decided(dec_t *d, uint8_t level)
             d->idle_run = 0;
             return;
         }
-        emit(d, EV_BYTE_ERR, d->value, d->start);
+        emit(d, (uint8_t)(EV_BYTE_ERR | (d->need_idle & DEC_SYNCED ? 0 : EV_WEAK)), d->value, d->start);
         d->state = ST_IDLE;
         d->idle_run = 0;
-        d->need_idle = 1;
+        d->need_idle |= 1;
         return;
     }
     if (b == d->data_bits + pb + d->stop_bits) {   /* last stop bit: frame complete */
-        emit(d, d->perr ? EV_BYTE_ERR : EV_BYTE, d->value, d->start);
+        emit(d, (uint8_t)((d->need_idle & DEC_PERR ? EV_BYTE_ERR : EV_BYTE) | (d->need_idle & DEC_SYNCED ? 0 : EV_WEAK)), d->value, d->start);
         d->state = ST_IDLE;
         d->idle_run = 0;
     }
@@ -107,6 +110,7 @@ void dec_feed(dec_t *d, int8_t sample)
 
     switch (d->state) {
     case ST_IDLE:
+    idle:
         if (level) {
             if (d->idle_run < 0xFFFF)
                 d->idle_run++;
@@ -114,16 +118,21 @@ void dec_feed(dec_t *d, int8_t sample)
         }
         if (!(d->hist & 2))                        /* not a falling edge */
             return;
-        if (d->need_idle && ((uint32_t)d->idle_run << 8) < d->spb_q8)
+        if ((d->need_idle & 1) && ((uint32_t)d->idle_run << 8) < d->spb_q8)
             return;                                /* not enough idle to trust this edge */
-        d->need_idle = 0;
+        d->need_idle &= (uint8_t)~1u;
+        if (((uint32_t)d->idle_run << 8) >= (uint32_t)(2u + d->data_bits + (d->parity ? 1u : 0u) + d->stop_bits) * d->spb_q8)
+            d->need_idle |= DEC_SYNCED;            /* idle for a whole frame (and a bit): this edge is a start bit */
+        if ((d->need_idle & DEC_GAPS) &&           /* Modbus: 3.5 characters of silence (x 2 / 7 = 1) begin a frame */
+            ((uint32_t)d->idle_run << 9) >= 7u * (1u + d->data_bits + (d->parity ? 1u : 0u) + d->stop_bits) * d->spb_q8)
+            emit(d, EV_BREAK, 0, i);
         if (d->after_brk) {                        /* mark after break, in quarter bits */
             uint32_t q = ((uint32_t)d->idle_run << 10) / d->spb_q8;
             emit(d, EV_MAB, q > 255 ? 255 : q, i);
             d->after_brk = 0;
         }
         d->state = ST_FRAME;
-        d->perr = 0;
+        d->need_idle &= (uint8_t)~DEC_PERR;
         d->start = i;
         d->bit = 0;
         d->value = 0;
@@ -138,6 +147,9 @@ void dec_feed(dec_t *d, int8_t sample)
             if ((int32_t)i == centre + 1) {
                 uint8_t h = d->hist;
                 bit_decided(d, ((h & 1) + ((h >> 1) & 1) + ((h >> 2) & 1)) >= 2);
+                if (d->state == ST_IDLE && !level)
+                    goto idle;                     /* the frame ended on a mark majority, and this sample already starts the
+                                                    * next one (a sender a little fast): it is that start bit's edge */
             }
         } else if ((int32_t)i == centre) {
             bit_decided(d, level);
@@ -159,6 +171,7 @@ void dec_feed(dec_t *d, int8_t sample)
         emit(d, EV_BREAK, bits > 255 ? 255 : bits, d->start);
         d->state = ST_IDLE;                        /* idle_run keeps counting the MAB */
         d->after_brk = 1;
+        d->need_idle |= DEC_SYNCED;                /* (after a BREAK the next falling edge is a start bit) */
         return;
     }
     }
@@ -640,6 +653,8 @@ void slice_init(slice_t *s, int thresh, int half_band, unsigned minrun)
     s->pend = 0;
     s->minrun = (uint8_t)(minrun ? minrun : 1);
     s->level = 2;
+    s->drops = 0;
+    s->far = 0;
 }
 
 int slice_feed(slice_t *s, int sample)
@@ -648,12 +663,23 @@ int slice_feed(slice_t *s, int sample)
         s->level = (uint8_t)(sample * 2 > s->lo + s->hi);
         return s->level;
     }
-    int other = s->level ? sample <= s->lo : sample >= s->hi;
-    if (!other) {
+    /* (step 48) the samples past the threshold count, and one of them must be past the band: a sample in the band on the
+     * new side neither cancels the change nor makes it alone. (Before, only samples past the band counted and one in
+     * the band cancelled: a weak transmitter's start bit with one noisy sample was found late.) */
+    int thr2 = s->lo + s->hi;                      /* twice the threshold, plus one */
+    int past = s->level ? sample * 2 < thr2 : sample * 2 > thr2;
+    if (!past) {
+        if (s->pend && s->far && s->drops < 255)   /* a pulse past the band, shorter than minrun: dropped, a glitch */
+            s->drops++;
         s->pend = 0;
-    } else if (++s->pend >= s->minrun) {
-        s->level ^= 1;
-        s->pend = 0;
+        s->far = 0;
+    } else {
+        s->far |= (uint8_t)(s->level ? sample <= s->lo : sample >= s->hi);
+        if (++s->pend >= s->minrun && s->far) {
+            s->level ^= 1;
+            s->pend = 0;
+            s->far = 0;
+        }
     }
     return s->level;
 }

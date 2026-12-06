@@ -1,8 +1,8 @@
-"""The results panel under the plot: Readings, Packets, DMX, Session log, Statistics - and, with no
-scope and no session, the list of saved sessions. The pages are filled with ready-made rows
+"""The results panel under the plot: Readings, Spectrum, Packets, DMX, Session log, Statistics - and,
+with no scope and no session, the list of saved sessions. The pages are filled with ready-made rows
 (scopeapp.rows, stats, sessionlog); they only lay them out. The pages with a file of their own:
-slotspage (DMX), rdmpage (RDM: transactions and devices), recorderpage (the long-run recorder),
-scopelogpage (the packet log the scope itself keeps).
+spectrumpage (the spectrum of the capture on show), slotspage (DMX), rdmpage (RDM: transactions and
+devices), recorderpage (the long-run recorder), scopelogpage (the packet log the scope itself keeps).
 """
 from PySide6 import QtCore, QtWidgets
 
@@ -15,11 +15,12 @@ from .rdmpage import RdmPage
 from .recorderpage import RecorderPage
 from .scopelogpage import ScopeLogPage
 from .slotspage import SlotsPage
+from .spectrumpage import SpectrumPage
 
-TABS = (("readings", "Readings"), ("packets", "Packets"), ("slots", "DMX"), ("rdm", "RDM"), ("log", "Session log"),
-        ("stats", "Statistics"), ("recorder", "Recorder"), ("scopelog", "Scope log"))
-HEIGHTS = {"readings": 198, "packets": 238, "slots": 366, "rdm": 366, "log": 366, "stats": 366, "recorder": 366,
-           "sessions": 238, "scopelog": 366}
+TABS = (("readings", "Readings"), ("spectrum", "Spectrum"), ("packets", "Packets"), ("slots", "DMX"), ("rdm", "RDM"),
+        ("log", "Session log"), ("stats", "Statistics"), ("recorder", "Recorder"), ("scopelog", "Scope log"))
+HEIGHTS = {"readings": 198, "spectrum": 366, "packets": 238, "slots": 366, "rdm": 366, "log": 366, "stats": 366,
+           "recorder": 366, "sessions": 238, "scopelog": 366}
 HEX_COLOURS = {"header": theme.RDM, "plain": theme.MUTED, "bright": theme.TEXT, "ok": theme.GREEN, "bad": theme.RED,
                "doubt": theme.MUTED}
 
@@ -547,10 +548,10 @@ class ResultsPanel(QtWidgets.QFrame):
         self.stack = QtWidgets.QStackedWidget()
         self.readings, self.packets, self.log, self.stats = ReadingsPage(), PacketsPage(), LogPage(), StatsPage()
         self.sessions, self.slots, self.rdm, self.recorder = SessionsPage(), SlotsPage(), RdmPage(), RecorderPage()
-        self.scopelog = ScopeLogPage()
-        self.pages = {"readings": self.readings, "packets": self.packets, "slots": self.slots, "rdm": self.rdm,
-                      "log": self.log, "stats": self.stats, "recorder": self.recorder, "sessions": self.sessions,
-                      "scopelog": self.scopelog}
+        self.scopelog, self.spectrum = ScopeLogPage(), SpectrumPage()
+        self.pages = {"readings": self.readings, "spectrum": self.spectrum, "packets": self.packets, "slots": self.slots,
+                      "rdm": self.rdm, "log": self.log, "stats": self.stats, "recorder": self.recorder,
+                      "sessions": self.sessions, "scopelog": self.scopelog}
         for page in self.pages.values():
             self.stack.addWidget(page)
         layout.addWidget(self.stack, 1)

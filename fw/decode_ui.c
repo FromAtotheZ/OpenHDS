@@ -489,10 +489,19 @@ static void feed_proto(void *c, int8_t s)
     proto_feed1(x->p, x->pr, x->d, (uint8_t)((s > x->th) ^ x->inv));
 }
 
-static void feed_proto2(void *c, int8_t a, int8_t b)
+/* I2C and SPI: each line through a slicer of its own (its band from its own swing), so ringing on a clock edge that
+ * crosses the middle is no second edge (2026-12-06, from the OpenOSC comparison: before, both lines were compared
+ * with their threshold sample by sample). */
+struct slice2_ctx {
+    slice_t a, b;
+    struct proto_ctx *c;
+};
+
+static void feed_slice2(void *c, int8_t a, int8_t b)
 {
-    struct proto_ctx *x = c;
-    proto_feed2(x->p, x->pr, x->d, (uint8_t)((a > x->th) ^ x->inv), (uint8_t)((b > x->th2) ^ x->inv));
+    struct slice2_ctx *x = c;
+    proto_feed2(x->c->p, x->c->pr, x->c->d, (uint8_t)(slice_feed(&x->a, a) ^ x->c->inv),
+                (uint8_t)(slice_feed(&x->b, b) ^ x->c->inv));
 }
 
 /* The first n samples of the record, both channels (I2C, SPI, Math). */
@@ -533,18 +542,22 @@ static void uart_pass(int pr, int ch, uint32_t n, unsigned inv, int band)
 {
     unsigned fmt = S.fmt % 6, minrun = S.spb_q8 >> 10 > 2 ? S.spb_q8 >> 10 : 2;   /* a quarter bit */
     struct slice_ctx sc;
-    if (pr == P_UART)
+    int fmtd = pr == P_UART || pr == P_MODBUS;    /* the Format row's format (Modbus RTU: 8E1 by the standard) */
+    if (fmtd)
         dec_init(&S.dec, S.thresh, S.spb_q8, fmt >= 4 ? 7 : 8, fmt == 1 ? 2 : 1);
     else
         dec_init(&S.dec, S.thresh, S.spb_q8, 8, pr == P_DMX ? 2 : 1);
-    if (pr == P_UART)
+    if (fmtd)
         S.dec.parity = (uint8_t)(fmt == 2 || fmt == 4 ? 1 : fmt == 3 || fmt == 5 ? 2 : 0);
+    if (pr == P_MODBUS)
+        S.dec.need_idle |= DEC_GAPS;              /* frames by silence */
     S.dec.invert = (uint8_t)inv;
     dec_begin(minrun - 1);
     slice_init(&sc.s, S.thresh, band, minrun);
     sc.inner = feed_dec;
     sc.ctx = &S.dec;
     S.sum[2] = fifo_read(ch, n, feed_slice, &sc);
+    S.dec.glitch = (uint8_t)(S.dec.glitch + sc.s.drops > 255 ? 255 : S.dec.glitch + sc.s.drops);   /* (the decoder's and the slicer's) */
 }
 
 /* How good the decode in S.dec is, higher = better: fewer bytes with a framing or parity error
@@ -561,6 +574,40 @@ static int byte_score(void)
 }
 
 static int decode_capture(int pr, int two, int ch, uint32_t n);
+
+/* One decode of the other protocols (not UART-type) with polarity `inv`: I2C and SPI through a slicer per line, CAN with
+ * a quarter-bit minimum pulse, the rest with the band only. */
+static __attribute__((noinline)) void proto_pass(int pr, int two, int ch, uint32_t n, unsigned inv, int band, int band2, uint32_t rate)
+{
+    struct proto_ctx c = {&S.u.pr, &S.dec, S.thresh, S.thresh2, (uint8_t)inv, (uint8_t)pr};
+    unsigned minrun = !two && pr == P_CAN && S.spb_q8 >> 10 > 1 ? S.spb_q8 >> 10 : 1;
+    dec_init(&S.dec, S.thresh, S.spb_q8 ? S.spb_q8 : 0x100, 8, 1);
+    S.dec.invert = (uint8_t)inv;
+    dec_begin(minrun - 1);
+    proto_init(&S.u.pr, pr, rate, S.spb_q8);
+    if (two) {                                    /* I2C, SPI: a band on each line (feed_slice2) */
+        struct slice2_ctx s2;
+        slice_init(&s2.a, S.thresh, band, 1);
+        slice_init(&s2.b, S.thresh2, band2, 1);
+        s2.c = &c;
+        S.sum[2] = fifo_read2(n, feed_slice2, &s2);
+    } else {                                      /* CAN: quarter-bit minimum pulse; others: band only */
+        struct slice_ctx sc;
+        slice_init(&sc.s, S.thresh, band, minrun);
+        sc.inner = feed_proto;
+        sc.ctx = &c;
+        S.sum[2] = fifo_read(ch, n, feed_slice, &sc);
+    }
+    proto_finish(&S.u.pr, pr, &S.dec);
+}
+
+static unsigned can_good(void)                    /* CAN frames with a right CRC and no stuff error in S.dec (proto.c can_end) */
+{
+    unsigned g = 0;
+    for (unsigned k = 0; k < ev_count(&S.dec); k++)
+        g += ev_type(&S.dec, k) == EV_MAB && (ev_val(&S.dec, k) & 5u) == 1u;
+    return g;
+}
 
 /* ---- DMX / RDM at 1.0 ms/div and 2.0 ms/div: 2 samples a bit and 1 (step 6, stage B) --------------
  * The streaming decoder needs 2.5 samples a bit. At 500 kSa/s and 250 kSa/s a 250 kbit/s line is
@@ -648,7 +695,7 @@ static __attribute__((noinline)) int decode_capture(int pr, int two, int ch, uin
 {
     uint32_t rate = sample_rate(), baud = pr != P_DMX && S.baud < N_BAUDS ? BAUDS[S.baud] : 0;
     unsigned inv = S.fmt >= 6;
-    int lo = 0, hi = 0, band = 0;
+    int lo = 0, hi = 0, band = 0, band2 = 0;
     pkt_proto(pr);
 
     th_init(&S.u.th);
@@ -664,13 +711,15 @@ static __attribute__((noinline)) int decode_capture(int pr, int two, int ch, uin
         S.thresh2 = th_estimate(&S.u.th, (uint16_t)n);
         if (S.thresh2 == -32768)
             S.thresh = -32768;
+        if (th_range(&S.u.th, (uint16_t)n, &lo, &hi))
+            band2 = (hi - lo) / 16 > 2 ? (hi - lo) / 16 : 2;
     }
     if (S.thresh == -32768) {                     /* not two levels: a flat line, or one that is alive without a packet */
         S.status = th_span(&S.u.th) >= ALIVE_BINS ? ST_NO_PACKET : ST_NO_LEVELS;
         goto done;
     }
     S.spb_q8 = 0;
-    if (pr <= P_LIN || pr == P_CAN) {             /* bit-rate based: auto-baud or the set rate */
+    if (pr <= P_LIN || pr == P_CAN || pr == P_MODBUS) {   /* bit-rate based: auto-baud or the set rate */
         if (baud) {
             S.spb_q8 = (uint16_t)((rate / baud) * 256u + (rate % baud) * 256u / baud);
         } else {
@@ -710,7 +759,7 @@ static __attribute__((noinline)) int decode_capture(int pr, int two, int ch, uin
         S.status = ST_NO_BAUD;
         goto done;
     }
-    if (pr <= P_LIN) {
+    if (pr <= P_LIN || pr == P_MODBUS) {          /* UART-type: the bytes through uart_pass */
         /* A pair wired the other way round (or the B line probed) reads as rubbish, and rubbish
          * can hold more good bytes than bad ones (the generator's frame upside down: 94 good, 80
          * bad). So when a pass that saw activity has any bad byte, or no good one, the other
@@ -723,23 +772,40 @@ static __attribute__((noinline)) int decode_capture(int pr, int two, int ch, uin
             if (byte_score() <= first)
                 uart_pass(pr, ch, n, inv, band);
         }
-    } else {
-        struct proto_ctx c = {&S.u.pr, &S.dec, S.thresh, S.thresh2, (uint8_t)inv, (uint8_t)pr};
-        unsigned minrun = !two && pr == P_CAN && S.spb_q8 >> 10 > 1 ? S.spb_q8 >> 10 : 1;
-        dec_init(&S.dec, S.thresh, S.spb_q8 ? S.spb_q8 : 0x100, 8, 1);
-        S.dec.invert = (uint8_t)inv;
-        dec_begin(minrun - 1);
-        proto_init(&S.u.pr, pr, rate, S.spb_q8);
-        if (two) {
-            S.sum[2] = fifo_read2(n, feed_proto2, &c);
-        } else {                                  /* CAN: quarter-bit minimum pulse; others: band only */
-            struct slice_ctx sc;
-            slice_init(&sc.s, S.thresh, band, minrun);
-            sc.inner = feed_proto;
-            sc.ctx = &c;
-            S.sum[2] = fifo_read(ch, n, feed_slice, &sc);
+        /* The bit time from the signal is the shortest common run, and that can be two bits or three: a DMX universe
+         * of zeros has no run of one bit (start bit and eight zeros, then two stop bits), and the estimate lands on
+         * about twice the bit time. When the decode is not clean, DMX tries its nominal 250 kbit/s, UART and LIN half
+         * and a third of the estimate, and the best decode stays (2026-12-06, from the OpenOSC comparison). */
+        if (!baud && byte_score() <= 0) {         /* (each in both polarities: a wrong bit time can make either look better) */
+            uint16_t est = S.spb_q8, best = est, c[2];
+            int top = byte_score();
+            unsigned bpol = S.dec.invert, last = 4;
+            c[0] = pr == P_DMX ? (uint16_t)((rate / 250000u) * 256u + (rate % 250000u) * 256u / 250000u) : (uint16_t)(est / 2u);
+            c[1] = pr == P_DMX ? 0 : (uint16_t)(est / 3u);
+            for (unsigned k = 0; k < 4; k++) {
+                if (c[k >> 1] < 640 || c[k >> 1] == est)
+                    continue;
+                S.spb_q8 = c[k >> 1];
+                uart_pass(pr, ch, n, (k & 1) ^ inv, band);
+                last = k;
+                if (byte_score() > top) {
+                    top = byte_score();
+                    best = c[k >> 1];
+                    bpol = (k & 1) ^ inv;
+                }
+            }
+            if (last < 4 && (S.spb_q8 != best || S.dec.invert != bpol)) {
+                S.spb_q8 = best;
+                uart_pass(pr, ch, n, bpol, band);
+            }
         }
-        proto_finish(&S.u.pr, pr, &S.dec);
+    } else {
+        proto_pass(pr, two, ch, n, inv, band, band2, rate);
+        if (pr == P_CAN && !can_good()) {         /* (step 50) CANH - CANL: dominant is the high level there */
+            proto_pass(pr, two, ch, n, !inv, band, band2, rate);
+            if (!can_good())                      /* neither: the first, with its errors to see */
+                proto_pass(pr, two, ch, n, inv, band, band2, rate);
+        }
     }
     S.status = ST_OK;
 done:
@@ -926,7 +992,7 @@ static void emit_uart(void)
         uart_str("# ");
         uart_str(ana_name(S.proto));
         fw_uart0_putc('\n');
-        for (unsigned l = 0; l < 4; l++)
+        for (unsigned l = 0; l < ANA_LINES; l++)
             if (ana_line(ANA, S.proto, S.aopt, S.ch, l, line)) {
                 uart_str(line);
                 fw_uart0_putc('\n');
@@ -1074,7 +1140,7 @@ static void log_analysis(void)
     if (!log_ready(LOG_DECODE))
         return;
     log_time();
-    for (unsigned l = 0, n = 0; l < 4; l++)
+    for (unsigned l = 0, n = 0; l < ANA_LINES; l++)
         if (ana_line(ANA, S.proto, S.aopt, S.ch, l, line)) {
             if (n++)
                 log_str(" | ");
@@ -1139,10 +1205,26 @@ static void log_tick(void)
 
 /* ---- packet hunt ------------------------------------------------------------------------- */
 
+/* (step 52) 1 + the trigger sweep when the hunt began (0 Auto, 1 Normal, 2 Single), 0 = none: a hunt arms single shots,
+ * and one stopped without a find (STOP, the Stop key, a new Mode) sets this sweep again - a find keeps Single, so that
+ * its capture stays on the screen. Not when the hunt was given up because the scope left scope mode. */
+static RAM2 uint8_t hunt_sweep;
+static RAM2 uint16_t gen_at, gen_code;            /* (step 53) `:DECode GEN L`: the next table sample, the last run's code */
+
+static void hunt_cancel(void)                     /* after hunt_stop(), for a hunt stopped by hand */
+{
+    unsigned w = hunt_sweep;
+    hunt_sweep = 0;
+    if (w == 1 || w == 2)                         /* (Single before: nothing to put back) */
+        if (FW_MODE == 0 && FW_TRIG_SWEEP == 2)
+            fw_set_sweep(w == 1 ? "AUT" : "NORM");
+}
+
 static void hunt_start(void)
 {
     if (S.hunt >= HUNT_UPDATE)                    /* an update or restart is on its way */
         return;
+    hunt_sweep = (uint8_t)(1u + (FW_TRIG_SWEEP < 3 ? FW_TRIG_SWEEP : 0u));
     S.tries = 0;
     S.logged = 0;
     S.log_err = 0;
@@ -1399,6 +1481,17 @@ static unsigned weak_count(void)                  /* events flagged uncertain */
     return n;
 }
 
+/* " 3 glitches" (step 46): pulses under half a bit that the last decode dropped (decoder.h dec_t.glitch); where it fits */
+static char *glitch_text(char *p, const char *end)
+{
+    unsigned g = S.dec.glitch;
+    if (g && end - p > 16) {
+        p = put_uint(put_str(p, " "), g);
+        p = put_str(p, g == 1 ? " glitch" : g == 255 ? "+ glitches" : " glitches");
+    }
+    return p;
+}
+
 /* Hex view: every event, 36 per page, with the decoder's parameters in the header: samples per bit,
  * threshold, events ("+": more than the list holds), the page, and with the long list the sample
  * at which the page's first event begins ("@1234"). */
@@ -1421,6 +1514,7 @@ static void draw_hex(void *fb, int y0)
         p = put_uint(p, weak_count());
         *p++ = '?';
     }
+    p = glitch_text(p, line + sizeof line);
     if (pkt_get(&S.dec, 0, &pk) && pkt_kind(&S.dec, &pk, VIEW_AUTO) == PK_RDM) {
         int cs = pkt_rdm_cs(&S.dec, &pk);
         if (cs >= 0)
@@ -1534,8 +1628,15 @@ static __attribute__((noinline)) int draw_overlay(void *fb)
     } else if (none) {
         fw_draw_text(X0, y0, "No bytes decoded (Hex view shows details)", FONT, COLOUR0, 0, fb);
     } else {
-        for (unsigned l = 0; l < 4; l++)          /* the first line that is there */
+        for (unsigned l = 0; l < ANA_LINES; l++)          /* the first line that is there */
             if (S.proto >= P_COUNT ? ana_line(ANA, S.proto, S.aopt, S.ch, l, line) : pkt_line(&S.dec, S.pkt, PKT_HEAD, S.view, l, line)) {
+                if (S.proto < P_COUNT && S.dec.glitch) {   /* "  3 glitches" behind the packet's line */
+                    char *e = line;
+                    while (*e)
+                        e++;
+                    *e = ' ';
+                    *glitch_text(e + 1, line + sizeof line) = 0;
+                }
                 fw_draw_text(X0, y0, line, FONT, COLOUR0, 0, fb);
                 break;
             }
@@ -1587,7 +1688,7 @@ static void lane_span(unsigned i, int32_t *a, int32_t *b)
 {
     unsigned type = ev_type(&S.dec, i), val = ev_val(&S.dec, i);
     int32_t pos = (int32_t)ev_pos(&S.dec, i), len;
-    if (S.proto > P_LIN) {
+    if (S.proto > P_LIN && S.proto != P_MODBUS) {
         *a = i ? (int32_t)ev_pos(&S.dec, i - 1) + 1 : pos;
         *b = pos + 1;
         return;
@@ -1826,7 +1927,7 @@ static unsigned res_total(void)                   /* the rows the result has */
     unsigned first, n, r = 0;
     switch (res_kind(&p, &first, &n)) {
     case RES_ANA:
-        for (unsigned l = 1; l < 4; l++)
+        for (unsigned l = 1; l < ANA_LINES; l++)
             r += ana_line(ANA, S.proto, S.aopt, S.ch, l, res_count) != 0;
         break;
     case RES_HEX:
@@ -1866,7 +1967,7 @@ static const char *res_label(unsigned row)
     row += res_from();
     switch (res_kind(&p, &first, &n)) {
     case RES_ANA:
-        for (unsigned l = 1, k = 0; l < 4; l++)
+        for (unsigned l = 1, k = 0; l < ANA_LINES; l++)
             if (ana_line(ANA, S.proto, S.aopt, S.ch, l, res_text) && k++ == row)
                 return res_text;
         break;
@@ -2184,8 +2285,10 @@ const char *decode_r4_owner(void)
 /* new mode: stop a hunt, drop the old result, hide R4 if the old mode drew it */
 static void set_mode(int m)
 {
-    if (S.hunt)
+    if (S.hunt) {
         hunt_stop();
+        hunt_cancel();
+    }
     if (S.proto > M_MEAS && S.proto < M_PULSE)
         ana_ref_off();
     S.proto = (uint8_t)m;
@@ -2385,6 +2488,7 @@ static void stop_or_clear(void)
 {
     if (S.hunt) {
         hunt_stop();
+        hunt_cancel();
         if (S.status == ST_HUNTING)
             S.status = ST_NONE;
     } else {
@@ -2722,6 +2826,19 @@ static void reply_str(const char *s)
         reply_putc(*s++);
 }
 
+/* The factory block's internal model name, what `:MODel?` answers ("HDS2202S_LS", "HDS2102SE_LS", "HDS242S_1" ...):
+ * printable characters only, at most 19 and up to the first NUL; '?' for anything else and for an empty name. */
+static char *put_model(char *p)
+{
+    const char *m = FW_MODEL;
+    unsigned i = 0;
+    for (; i < 19 && m[i]; i++)
+        *p++ = m[i] > ' ' && m[i] < 0x7F ? m[i] : '?';
+    if (!i)
+        *p++ = '?';
+    return p;
+}
+
 /* Not inlined: its buffers must not sit in scpi_decode's frame under the capture readout. */
 static __attribute__((noinline)) void decode_report(void)
 {
@@ -2775,17 +2892,8 @@ static __attribute__((noinline)) void decode_report(void)
     /* step 24: " model=<the factory block's internal model>", what `:MODel?` answers ("HDS2202S_LS", "HDS2102SE_LS",
      * "HDS242S_1" ...): the PC can tell the models apart from the report alone. Printable characters only, at most 19
      * and up to the first NUL; '?' for anything else and for an empty name. */
-    {
-        char *p = put_str(t, " model=");
-        const char *m = FW_MODEL;
-        unsigned i = 0;
-        for (; i < 19 && m[i]; i++)
-            *p++ = m[i] > ' ' && m[i] < 0x7F ? m[i] : '?';
-        if (!i)
-            *p++ = '?';
-        *p = 0;
-        reply_str(t);
-    }
+    *put_model(put_str(t, " model=")) = 0;
+    reply_str(t);
     /* `:DECode X 6 / 7`, ms: " sf=<last>/<largest> sp=<last>/<largest>"; strip mode (strips.h):
      * " st=<1 = strips draw>/<generation>/<frames sent>/<ms of the last frame>/<display passes>" */
     for (unsigned i = 0; i < 9; i++) {
@@ -2801,6 +2909,9 @@ static __attribute__((noinline)) void decode_report(void)
         *put_uint(t, i < 4 ? (uint16_t)fw_fpga_read(reg[i]) : i == 4 ? FW_ROLL_TB : FW_TB_IDX) = 0;
         reply_str(t);
     }
+    reply_str(" glitch=");
+    *put_uint(t, S.dec.glitch) = 0;
+    reply_str(t);
     reply_str(" build=" STR(BUILD_ID) "\n");
     for (k = 0; k < np && !r.cut; k++) {          /* the packets, while the report has room */
         pkt_emit(&S.dec, k, reply_wrapped);
@@ -2818,7 +2929,7 @@ static __attribute__((noinline)) void decode_report(void)
         reply_putc('\n');
     }
     if (S.proto >= P_COUNT && S.status == ST_OK)
-        for (unsigned l = 0; l < 4; l++)
+        for (unsigned l = 0; l < ANA_LINES; l++)
             if (ana_line(ANA, S.proto, S.aopt, S.ch, l, t)) {
                 reply_str(t);
                 reply_putc('\n');
@@ -3268,6 +3379,110 @@ static __attribute__((noinline)) void sensor_report(void)
     reply_flush();
 }
 
+/* `:DECode? C` (step 47): what this build has, so that a client asks for a feature by name instead of comparing build
+ * numbers. "# caps build=<N> model=<as in the report> modes=<the Mode row's choices> fft=<the FFT windows>
+ * queries=<the letters :DECode? answers> has=<features>", then "# end". The features: strips (Screen memory), lane,
+ * plog (the packet log), themes (16, own slots), sensors (METER.TXT, :DEC? S), scope (the meter's line on the scope
+ * screen), meter (:DEC? M), hv (the high-voltage warning), keypad, guard (the stand-ins in the command table), glitch,
+ * dmxtimes (len= b2b=), lowrate (DMX at 1 and 2 samples a bit), rows (:DEC? R), flash (:MEMory? F, step 49). A build before
+ * this one answers C
+ * with the report: no "# caps" line. */
+#define CAPS_HAS "strips,lane,plog,themes,sensors,scope,meter,hv,keypad,guard,glitch,dmxtimes,lowrate,rows,flash"
+static __attribute__((noinline)) void caps_report(void)
+{
+    struct reply r;
+    char t[24];
+    reply_begin(&r);
+    reply_str("# caps build=" STR(BUILD_ID) " model=");
+    *put_model(t) = 0;
+    reply_str(t);
+    for (int m = 0; m < M_END; m++) {
+        reply_str(m ? "," : " modes=");
+        reply_str(mode_name(m));
+    }
+    for (int o = 0; o < ana_opts(M_FFT); o++) {
+        reply_str(o ? "," : " fft=");
+        reply_str(ana_opt(M_FFT, o));
+    }
+    reply_str(" queries=C,L,M,R,S,T has=" CAPS_HAS "\n# end\n");
+    reply_flush();
+}
+
+/* `:DECode? R <list>` (step 47): the rows of a list menu as the scope shows them. "# rows list=<name> n=<rows>
+ * [ch=<1|2>] title=<its title>" (the title last: it may hold blanks), then a line per row "<row>|<label>|<value>",
+ * with "|grey" behind it where the row does not apply now, then "# end". Channel and Items are the lists of the
+ * selected channel (ch=): reading the other one would mean switching the selection. A value that is a switch is
+ * "on" / "off"; the degree ring is "deg". The service list is not offered. Without a list, or with one not offered:
+ * "# lists <the names>", "# end". Reading changes nothing: it calls what drawing the list calls. */
+static const char *const LIST_NAME[12] = {"TRIGGER", "CH", "HORIZONTAL", "MEASURE", "ITEMS", "MULTIMETER", "SAVE",
+                                          "REFERENCES", "SYSTEM", "ABOUT", "DECODE", "METER"};
+
+static void reply_cell(const char *s)             /* a label or value: '|' and control characters would break the line */
+{
+    for (; *s; s++) {
+        if (*s == 1)
+            reply_str("deg");
+        else
+            reply_putc(*s == '|' ? '/' : (unsigned char)*s < 0x20 ? '?' : *s);
+    }
+}
+
+static __attribute__((noinline)) void rows_report(const char *a)
+{
+    struct reply r;
+    char v[MENU_VALUE_MAX], t[12];
+    const menu_def_t *d;
+    unsigned k = 0, len;
+    while (*a == ' ')
+        a++;
+    for (len = 0; a[len] > ' '; len++)
+        ;
+    for (; len >= 2 && k < 12; k++) {             /* the first three letters count ("CH": two) */
+        unsigned i = 0;
+        while (i < 3 && LIST_NAME[k][i] && (a[i] | 0x20) == (LIST_NAME[k][i] | 0x20))
+            i++;
+        if (i == 3 || !LIST_NAME[k][i])
+            break;
+    }
+    reply_begin(&r);
+    if (len < 2 || k >= 12) {
+        reply_str("# lists");
+        for (k = 0; k < 12; k++) {
+            reply_putc(' ');
+            reply_str(LIST_NAME[k]);
+        }
+        reply_str("\n# end\n");
+        reply_flush();
+        return;
+    }
+    d = k == 10 ? &DECODE_MENU : k == 11 ? meter_menu() : sm_def(k + SM_TRIGGER);
+    reply_str("# rows list=");
+    reply_str(LIST_NAME[k]);
+    reply_str(" n=");
+    *put_uint(t, d->nrows) = 0;
+    reply_str(t);
+    if (k + SM_TRIGGER == SM_CHANNEL || k + SM_TRIGGER == SM_ITEMS)
+        reply_str((k + SM_TRIGGER == SM_CHANNEL ? FW_SEL_CH : FW_MEAS_SRC) & 1 ? " ch=2" : " ch=1");
+    reply_str(" title=");
+    reply_cell(d->title);
+    for (unsigned row = 0; row < d->nrows; row++) {
+        int kv;
+        v[0] = 0;
+        kv = d->value(row, v);
+        reply_putc('\n');
+        *put_uint(t, row) = 0;
+        reply_str(t);
+        reply_putc('|');
+        reply_cell(d->label(row));
+        reply_putc('|');
+        reply_cell((kv & MV_KIND) == MV_ON ? "on" : (kv & MV_KIND) == MV_OFF ? "off" : v);
+        if (kv & MV_GREY)
+            reply_str("|grey");
+    }
+    reply_str("\n# end\n");
+    reply_flush();
+}
+
 int scpi_decode(const char *arg)
 {
     if (!ensure_init()) {                         /* safe mode: say so; only UPDATE and REBOOT are accepted */
@@ -3292,6 +3507,10 @@ int scpi_decode(const char *arg)
             theme_report();
         else if ((FW_SCPI_ARG[0] | 0x20) == 's')
             sensor_report();
+        else if ((FW_SCPI_ARG[0] | 0x20) == 'c')
+            caps_report();
+        else if ((FW_SCPI_ARG[0] | 0x20) == 'r')
+            rows_report(FW_SCPI_ARG + 1);
         else
             decode_report();
         return 0;
@@ -3324,8 +3543,31 @@ int scpi_decode(const char *arg)
                 theme_grid_set((unsigned)n);
             break;
         }
-        if (fw_has_generator())                   /* step 24: a model without one (HDS2202, HDS2102, HDS242 ...) is left alone */
+        if (!fw_has_generator())                  /* step 24: a model without one (HDS2202, HDS2102, HDS242 ...) is left alone */
+            break;
+        if (word3(w, "cle")) {                    /* (step 53) CLEAR, L <code> <count>, PLAY <ns>: a waveform from the PC */
+            gen_clear();
+            gen_at = gen_code = 0;
+        } else if (c == 'l' && w[1] == ' ') {
+            int code, n;
+            w += 2;
+            code = arg_num(&w, 5);
+            while (*w == ' ')
+                w++;
+            n = arg_num(&w, 4);
+            if (code >= 0 && code <= 16383 && n >= 1 && !*w) {
+                gen_at = (uint16_t)gen_run(gen_at, (unsigned)code, (unsigned)n);
+                gen_code = (uint16_t)code;
+            }
+        } else if (word3(w, "pla")) {
+            int ns;
+            w = word2(w);
+            ns = arg_num(&w, 7);
+            if (ns >= 40 && ns <= 1000000 && !*w)
+                gen_play(gen_at, gen_code, (uint32_t)ns);
+        } else {
             gen_signal(c == 'd' ? GEN_DMX : c == 'r' ? GEN_RDM : c == 'i' ? GEN_INV : GEN_OFF);
+        }
         break;
     }
     case 'o': {                                   /* OPT <n> */
@@ -3551,6 +3793,38 @@ static int mem_window(const char *w, int32_t *start, uint32_t *count)
     return 1;
 }
 
+/* `:MEMory? F <start> <count>` (step 49): a backup of the MCU's flash without a probe (the bootloader, the program, the
+ * settings, the factory calibration). The length (u32), then <count> bytes of the internal flash from 0x08000000 +
+ * <start>, decimal; 1 to 32768 bytes, all of them within the 512 KB, else the length 0 and nothing more. Plain loads from
+ * the flash's memory window: nothing outside it can be read this way, and nothing is written. Any mode, running or
+ * stopped (the capture is not touched); not in safe mode (scpi_memory answers 0 there first). */
+static __attribute__((noinline)) void flash_send(const char *w)
+{
+    struct usb_sink u;
+    int a, c;
+    w = word2(w);
+    a = arg_num(&w, 6);
+    while (*w == ' ')
+        w++;
+    c = arg_num(&w, 5);
+    uint32_t len = a >= 0 && c >= 1 && c <= 32768 && !*w && (uint32_t)a + (uint32_t)c <= FW_FLASH_SIZE ? (uint32_t)c : 0;
+    const uint8_t *p = FW_FLASH + (len ? a : 0);
+    for (int i = 0; i < 4; i++)                   /* the length, a packet of its own */
+        u.b[i] = (uint8_t)(len >> (8 * i));
+    usb_arm(u.b, 4);
+    if (!usb_taken() || !len)
+        return;
+    u.k = u.dead = 0;
+    u.total_ms = (uint16_t)(len / 8 < USB_TOTAL_MS ? USB_TOTAL_MS : len / 8 > USB_TOTAL_MAX ? USB_TOTAL_MAX : len / 8);
+    u.t0 = FW_MS;
+    for (uint32_t i = 0; i < len && !u.dead; i++)
+        feed_usb(&u, (int8_t)p[i]);
+    if (u.k)
+        sink_send(&u);
+    if (!u.dead)
+        usb_taken();                              /* the last packet: gone before anything else is sent */
+}
+
 int scpi_memory(const char *arg)
 {
     if (!ensure_init()) {                         /* safe mode: no samples (a query still gets its length) */
@@ -3570,6 +3844,10 @@ int scpi_memory(const char *arg)
     }
     if (!FW_SCPI_SRC_USB)
         return 0;
+    if ((FW_SCPI_ARG[0] | 0x20) == 'f') {         /* F <start> <count>: the internal flash */
+        flash_send(FW_SCPI_ARG);
+        return 0;
+    }
     /* n: samples of the record, 0 = no capture to read. pairs: CH1 / CH2 pairs to send from
      * `start` on (BOTH: the record; W: the window asked for), 0 = the decode channel alone.
      * A query's text is in FW_SCPI_ARG; `arg` is not set for a query. */
@@ -3665,5 +3943,22 @@ int scpi_snap(const char *arg)
 int scpi_noop(const char *arg)
 {
     (void)arg;
+    return 0;
+}
+
+/* The handlers the stock SCPI tree lacks: a set on a node without a setter, a query on one without a query, either on a
+ * pure branch. The stock dispatcher (FUN_08019F80) calls the missing one at address 0: a HardFault, and the scope
+ * switches off (analysis/device/scpi.md 1.7; the old `:MEAS?` crash). tools/build_patch.py (step 8b) puts these into
+ * every empty place of the command table in flash, so such a command is refused like an unknown node (status 2) and a
+ * query sends nothing. They are part of the table, so they work in safe mode too (2026-12-06, from the OpenOSC
+ * comparison: their parser checks what it is sent). */
+int scpi_no_set(const char *arg)
+{
+    (void)arg;
+    return 2;
+}
+
+const char *scpi_no_query(void)
+{
     return 0;
 }

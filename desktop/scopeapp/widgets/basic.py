@@ -23,6 +23,24 @@ def set_colour(widget, colour):
     widget.setStyleSheet(f"color: {colour};")
 
 
+def spin_box(lo, hi, value, suffix="", tip=""):
+    """A whole number in a field that looks like the app's other fields (the style sheet of the
+    application has no rule for spin boxes, so it carries its own)."""
+    out = QtWidgets.QSpinBox()
+    out.setRange(lo, hi)
+    out.setValue(value)
+    out.setSuffix(suffix)
+    out.setToolTip(tip)
+    out.setAccessibleName(tip)
+    out.setFont(theme.mono_font(12.5))
+    out.setStyleSheet(f"QSpinBox {{ border: 1px solid {theme.BORDER}; border-radius: 6px; background: {theme.INPUT}; "
+                      f"color: {theme.TEXT}; padding: 0 4px 0 8px; min-height: 28px; "
+                      f"selection-background-color: {theme.SELECT}; selection-color: {theme.BG}; }} "
+                      f"QSpinBox:focus {{ border-color: {theme.SELECT}; }} "
+                      f"QSpinBox:disabled {{ color: {theme.DISABLED}; border-color: {theme.BORDER_SOFT}; }}")
+    return out
+
+
 def button(text="", kind=None, icon=None, icon_size=14, tip=None, checkable=False):
     out = QtWidgets.QPushButton(text)
     if kind:

@@ -117,6 +117,85 @@ class Settings(unittest.TestCase):
         result = analyse(capture, DecoderSettings(protocol="uart", signal="A", format="8E1", baud=9600))
         self.assertEqual(table(result), [("parity error", "UART", "3 bytes: 81 7E 33")])
 
+    def test_a_measured_bit_rate_that_is_not_sure_is_said(self):
+        level = sp.uart(bytes([0xE6] * 20), 1e6 / 19_200)           # bit for bit also 10 x AD at 9600
+        capture = Capture.from_codes(sp.codes(level), None, offset=0)
+        result = analyse(capture, DecoderSettings(protocol="uart", signal="A"))
+        self.assertIn("bit rate measured: 9 6", result.decoded.note)
+        self.assertIn("unsure: 19 2", result.decoded.note)
+        plain = analyse(record_capture("uart"), DecoderSettings(protocol="uart"))
+        self.assertNotIn("unsure", plain.decoded.note)
+
+    def test_bytes_read_before_the_line_is_in_sync(self):
+        level = sp.uart(b"Hello, bus", 8.68, lead_bits=0, gap_before={5: 12})[30:]
+        capture = Capture.from_codes(sp.codes(level), None, offset=0)
+        result = analyse(capture, DecoderSettings(protocol="uart", signal="A", baud=115_200))
+        row, = result.rows
+        self.assertEqual((row.state, row.check, row.is_error), (rows.PART, "5 bytes unsure", False))
+        boxes = result.lane.bytes
+        self.assertEqual([b.style for b in boxes], ["doubt"] * 5 + ["byte"] * 5)
+        self.assertTrue(all(b.text.endswith("?") for b in boxes[:5]))
+        d = rows.detail(result.decoded, result.measured, 1)
+        self.assertEqual(d.checksum_state, rows.PART)
+        self.assertEqual([role for _, role in d.hex], ["doubt", "bright"])
+        self.assertTrue(d.hex[0][0].endswith("?"))
+        self.assertIn("Sync", dict(d.fields))
+
+    def test_more_uart_formats_and_msb_first(self):
+        level = sp.uart([0x1A5, 0x0FF, 0x100], 1e6 / 115_200, data_bits=9, msb_first=True)
+        capture = Capture.from_codes(sp.codes(level), None, offset=0)
+        result = analyse(capture, DecoderSettings(protocol="uart", signal="A", format="9N1", bit_order="msb"))
+        self.assertEqual(table(result), [("ok", "UART", "3 words: 1A5 0FF 100")])
+        self.assertEqual([b.text for b in result.lane.bytes], ["1A5", "0FF", "100"])
+        d = rows.detail(result.decoded, result.measured, 1)
+        self.assertEqual(" ".join(text for text, _ in d.hex), "1A5 0FF 100")
+        self.assertEqual(protocols.summary(DecoderSettings(protocol="uart", baud=115200, format="9N1", bit_order="msb")),
+                         "UART · A − B · 115200 9N1 MSB first")
+        self.assertEqual([v for v, _ in protocols.formats("uart")[:6]], ["8N1", "8N2", "8E1", "8O1", "7E1", "7O1"])
+        self.assertEqual(len(protocols.formats("uart")), 50)
+
+    def test_spi_mode_word_size_and_bit_order(self):
+        clock, mosi = sp.spi(((0xABC, 0x123), (0x0F0,)), mode=3, bits=12, msb_first=False, gap=400)
+        capture = Capture.from_codes(sp.codes(clock), sp.codes(mosi), offset=0, offset2=0)
+        result = analyse(capture, DecoderSettings(protocol="spi", spi_mode=3, spi_bits=12, spi_order="lsb"))
+        self.assertEqual(table(result), [("ok", "SPI", "2 words: ABC 123"), ("ok", "SPI", "1 word: 0F0")])
+        self.assertEqual(protocols.uses("spi"), ("clock", "spi_mode", "spi_bits", "order"))
+        self.assertEqual(protocols.summary(DecoderSettings(protocol="spi", spi_mode=3, spi_bits=12, spi_order="lsb")),
+                         "SPI · clock CH1 · mode 3, 12 bit, LSB first")
+        self.assertEqual(protocols.summary(DecoderSettings(protocol="spi")), "SPI · clock CH1 · mode 0, 8 bit")
+        wrong = analyse(capture, DecoderSettings(protocol="spi"))
+        self.assertNotEqual(table(wrong), table(result))
+
+    def test_i2c_ten_bit_address_in_the_table(self):
+        pair = [np.concatenate([wire, np.ones(100, dtype=np.uint8)]) for wire in sp.i2c([((0xF4, False), (0xA5, False),
+                                                                                           (0x12, False))])]
+        capture = Capture.from_codes(sp.codes(pair[0]), sp.codes(pair[1]), offset=0, offset2=0)       # past the read tail
+        self.assertEqual(table(analyse(capture, DecoderSettings(protocol="i2c"))),
+                         [("ok", "I2C write", "write to 2A5 (10 bit) · 12")])
+
+    def test_can_error_frame_and_sample_point(self):
+        frames = [sp.can_broken(sp.can_frame(0x123, [0x11, 0x22, 0x33]), 30), sp.can_frame(0x321, [0x55])]
+        capture = Capture.from_codes(sp.codes(sp.can(frames, gap=3, tail=40)), None, offset=0)
+        result = analyse(capture, DecoderSettings(protocol="can", signal="A", baud=125_000))
+        self.assertEqual([(r.check, r.kind) for r in result.rows],
+                         [("stuff error", "CAN"), ("error frame", "CAN error frame"), ("ok", "CAN")])
+        self.assertEqual(result.lane.packets[1].style, "bad")
+        self.assertEqual(hunt.match(hunt.HuntSettings(), result.decoded, result.measured), ["framing error"])
+        self.assertEqual(protocols.uses("can"), ("signal", "baud", "sample_point", "polarity"))
+        self.assertEqual(protocols.summary(DecoderSettings(protocol="can", signal="A", sample_point=87.5)),
+                         "CAN · A · auto · sample point 87.5 %")
+        slow = Capture.from_codes(sp.codes(sp.can(spb=8, slow_rise=0.6, tail=40)), None, offset=0)
+        given = dict(protocol="can", signal="A", baud=125_000)       # pulses this uneven cannot be measured
+        self.assertEqual([r.check for r in analyse(slow, DecoderSettings(**given)).rows], ["ok", "ok"])
+        self.assertNotEqual([r.check for r in analyse(slow, DecoderSettings(sample_point=50.0, **given)).rows], ["ok", "ok"])
+
+    def test_ws2812_unsure_bit(self):
+        levels = sp.ws2812(((0x10, 0xFF, 0x00),), rate=25_000_000, odd={(0, 1, 2): 0.6})
+        capture = Capture.from_codes(sp.codes(np.concatenate([levels, np.zeros(100, dtype=np.uint8)])), None,
+                                     sample_rate=25_000_000, offset=0)
+        row, = analyse(capture, DecoderSettings(protocol="ws2812", signal="A")).rows
+        self.assertEqual((row.state, row.check), (rows.PART, "1 byte unsure"))
+
     def test_can_as_a_pair_is_found_inverted(self):
         """CAN high on CH1 and CAN low on CH2: in A − B the dominant level is the high one."""
         level = sp.can(spb=8)
@@ -265,7 +344,7 @@ class ForTheViews(unittest.TestCase):
 
     def test_packets_csv(self):
         text = export.packets_csv(record_capture("can"), read("can"))
-        lines = text.strip().split("\r\n")
+        lines = [line for line in text.strip().split("\r\n") if not line.startswith("# ")]
         self.assertEqual(len(lines), 3)
         self.assertIn(",ok,CAN,,ID 123 · 3 bytes: 11 22 33,125 000 bit/s,,,01 23 03 11 22 33", lines[1])
 
@@ -315,30 +394,59 @@ class InTheWindow(BenchCase):
         before = sets(sim)
         self.assertEqual(s.mode.value, "dmx")
         self.assertEqual([text for _, text, _ in s.mode._options],
-                         ["DMX / RDM", "UART", "LIN", "I2C", "SPI", "CAN", "WS2812", "NEC IR"])
+                         ["DMX / RDM", "UART", "Modbus RTU", "LIN", "I2C", "SPI", "CAN", "WS2812", "NEC IR"])
         self.assertEqual((s.baud.text(), s.format.text()), ("250000", "8N2"))
         self.assertEqual(s.sections["decoder"]._summary_text, "DMX / RDM · A − B · 250000")
 
         s.mode.chosen.emit("uart")
         self.assertEqual((bench.decoder.protocol, s.mode.text()), ("uart", "UART"))
         self.assertEqual([text for _, text, _ in s.baud._options][:3], ["Auto", "9600", "19200"])
-        self.assertEqual([text for _, text, _ in s.format._options], ["8N1", "8N2", "8E1", "8O1", "7E1", "7O1"])
+        self.assertEqual([text for value, text, _ in s.format._options if value not in s.format._groups],
+                         ["8N1", "8N2", "8E1", "8O1", "7E1", "7O1"])                  # the scope's six at the top
         self.assertEqual((s.baud.text(), s.format.text()), ("Auto", "8N1"))
         self.assertEqual([key for key, row in s.decoder_rows.items() if not row.isHidden()],
-                         ["signal", "baud", "format", "polarity"])
+                         ["signal", "baud", "format", "order", "polarity"])
         s.baud.chosen.emit(115200)
         s.format.chosen.emit("8E1")
         self.assertEqual((bench.decoder.baud, bench.decoder.format), (115200, "8E1"))
         self.assertEqual((s.baud.text(), s.format.text()), ("115200", "8E1"))
         self.assertEqual(s.sections["decoder"]._summary_text, "UART · A − B · 115200 8E1")
+        self.assertEqual(s.format._groups["9S2"], "9 data bits")                    # the rest in a list per size
+        self.assertNotIn("8N1", s.format._groups)
+        self.assertEqual(s.order.value, "lsb")
+        s.order.chosen.emit("msb")
+        self.assertEqual(bench.decoder.bit_order, "msb")
+        self.assertEqual(s.sections["decoder"]._summary_text, "UART · A − B · 115200 8E1 MSB first")
+
+        s.mode.chosen.emit("modbus")                                # its own format list and setting
+        self.assertEqual([text for _, text, _ in s.format._options], ["Auto", "8E1", "8O1", "8N2", "8N1"])
+        self.assertEqual((s.format.text(), s.baud.text()), ("Auto", "115200"))
+        s.format.chosen.emit("8N2")
+        self.assertEqual((bench.decoder.modbus_format, bench.decoder.format), ("8N2", "8E1"))
+        self.assertEqual(s.sections["decoder"]._summary_text, "Modbus RTU · A − B · 115200 8N2")
+        s.mode.chosen.emit("uart")
+        self.assertEqual(s.format.text(), "8E1")
 
         s.mode.chosen.emit("i2c")
         self.assertEqual([key for key, row in s.decoder_rows.items() if not row.isHidden()], ["clock"])
         s.clock.chosen.emit("B")
         self.assertEqual((bench.decoder.clock, s.clock.text()), ("B", "CH2 clock · CH1 data"))
+        s.mode.chosen.emit("spi")
+        self.assertEqual([key for key, row in s.decoder_rows.items() if not row.isHidden()],
+                         ["clock", "spi_mode", "spi_bits", "order"])
+        self.assertEqual((s.order.value, s.spi_mode.text(), s.spi_bits.text()), ("msb", "0 · low, rising", "8 bit"))
+        s.order.chosen.emit("lsb")
+        s.spi_mode.chosen.emit(2)
+        s.spi_bits.chosen.emit(16)
+        self.assertEqual((bench.decoder.spi_order, bench.decoder.bit_order), ("lsb", "msb"))
+        self.assertEqual((bench.decoder.spi_mode, bench.decoder.spi_bits), (2, 16))
+        self.assertEqual(s.sections["decoder"]._summary_text, "SPI · clock CH2 · mode 2, 16 bit, LSB first")
         s.mode.chosen.emit("can")
-        self.assertEqual([key for key, row in s.decoder_rows.items() if not row.isHidden()], ["signal", "baud", "polarity"])
-        self.assertEqual(s.baud.text(), "115200")
+        self.assertEqual([key for key, row in s.decoder_rows.items() if not row.isHidden()],
+                         ["signal", "baud", "sample_point", "polarity"])
+        self.assertEqual((s.baud.text(), s.sample_point.text()), ("115200", "75 %"))
+        s.sample_point.chosen.emit(87.5)
+        self.assertEqual(bench.decoder.sample_point, 87.5)
         s.mode.chosen.emit("ws2812")
         self.assertEqual([key for key, row in s.decoder_rows.items() if not row.isHidden()], ["signal", "polarity"])
 

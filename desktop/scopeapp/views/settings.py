@@ -13,7 +13,8 @@ other control.
 Decoder and Hunt are settings of this program, not of the scope: changing them sends nothing.
 The Decoder section's Mode is the protocol a capture is read as; the rows under it are the ones
 that protocol has (scopeapp.protocols.uses): the signal or which channel is the clock, the bit
-rate, the frame format, the polarity. For DMX / RDM the bit rate and the format are fixed.
+rate, the frame format, the SPI mode and word size, the bit order, the polarity. For DMX / RDM the
+bit rate and the format are fixed.
 """
 import dataclasses
 import time
@@ -193,6 +194,19 @@ class SettingsPanel(QtWidgets.QFrame):
         self.format = Dropdown([("8N2", "8N2")], "Frame format")
         self.format.chosen.connect(lambda value: self._decoder_set("format", value))
         self.decoder_rows["format"] = section.add_row("Format", self.format)
+        self.spi_mode = Dropdown(list(protocols.SPI_MODES), "SPI mode: the level the clock rests at (low, high) and the "
+                                 "edge that takes a bit (rising, falling)")
+        self.spi_mode.chosen.connect(lambda value: self._decoder_set("spi_mode", value))
+        self.decoder_rows["spi_mode"] = section.add_row("SPI mode", self.spi_mode)
+        self.spi_bits = Dropdown(list(protocols.SPI_BITS), "SPI word size")
+        self.spi_bits.chosen.connect(lambda value: self._decoder_set("spi_bits", value))
+        self.decoder_rows["spi_bits"] = section.add_row("Word", self.spi_bits)
+        self.order = Segmented(list(protocols.ORDERS), px=12.5, tip="Bit order: the data bit sent first")
+        self.order.chosen.connect(lambda value: self._decoder_set("order", value))
+        self.decoder_rows["order"] = section.add_row("Bit order", self.order)
+        self.sample_point = Dropdown(list(protocols.SAMPLE_POINTS), "Sample point: where in the bit it is read")
+        self.sample_point.chosen.connect(lambda value: self._decoder_set("sample_point", value))
+        self.decoder_rows["sample_point"] = section.add_row("Sample point", self.sample_point)
         self.polarity = Segmented([("auto", "Auto"), ("normal", "Normal"), ("inverted", "Inverted")], px=12.5, tip="Polarity")
         self.polarity.chosen.connect(lambda value: self._decoder_set("polarity", value))
         self.decoder_rows["polarity"] = section.add_row("Polarity", self.polarity)
@@ -351,6 +365,10 @@ class SettingsPanel(QtWidgets.QFrame):
     def _decoder_set(self, key, value):
         if key in ("baud", "format") and self.decoder.protocol == "dmx":
             return                              # fixed for DMX / RDM: the one entry of the list stands for it
+        if key == "format":
+            key = protocols.format_key(self.decoder.protocol)       # Modbus keeps a format of its own
+        elif key == "order":
+            key = protocols.order_key(self.decoder.protocol)        # UART and SPI each keep their own
         setattr(self.decoder, key, value)
         self.refresh_decoder()
         self.decoderChanged.emit()
@@ -381,9 +399,13 @@ class SettingsPanel(QtWidgets.QFrame):
             self._offer(self.format, [("8N2", "8N2")], "8N2")
         else:
             self._offer(self.baud, [(b, protocols.baud_text(b)) for b in protocols.BAUDS], d.baud)
-            self._offer(self.format, [(f, f) for f in protocols.FORMATS], d.format)
+            self._offer(self.format, list(protocols.formats(d.protocol)), protocols.format_of(d))
         self.signal.set_value(d.signal)
         self.clock.set_value(d.clock)
+        self.spi_mode.set_value(d.spi_mode)
+        self.spi_bits.set_value(d.spi_bits)
+        self.order.set_value(getattr(d, protocols.order_key(d.protocol)))
+        self.sample_point.set_value(d.sample_point)
         self.polarity.set_value(d.polarity)
         self.decoder_note.set(note, "bad" if note_bad else None)
         self.sections["decoder"].set_summary(protocols.summary(d))

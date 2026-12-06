@@ -24,7 +24,8 @@ enum { SEN_OFF, SEN_TC, SEN_CLAMP, SEN_SCALE, SEN_RTD, SEN_DB, SEN_LOOP, SEN_KIN
 enum { AL_OFF, AL_ABOVE, AL_BELOW, AL_OUTSIDE, AL_MODES };   /* the limit alarm */
 #define SEN_NUM_MAX 13                            /* characters of m, b, a limit: "-1000.123456" */
 /* The settings by name: the keys of the file in their order (sensor.c), and what keypad.c edits */
-enum { SK_SENSOR, SK_TC, SK_CJ, SK_UNIT, SK_MVA, SK_RTD, SK_REF, SK_MA0, SK_MA100, SK_M, SK_B, SK_SUNIT, SK_ALARM, SK_HI, SK_LO, SK_SCOPE, SK_KEYS };
+enum { SK_SENSOR, SK_TC, SK_CJ, SK_UNIT, SK_MVA, SK_RTD, SK_REF, SK_MA0, SK_MA100, SK_M, SK_B, SK_SUNIT, SK_ALARM, SK_HI, SK_LO, SK_SCOPE,
+       SK_HV, SK_HVDC, SK_HVAC, SK_KEYS };
 /* ... and the 4-20 mA range's two ends, for the pad (no keys of the file): the loop shows m x % + b in Scale's unit
  * (Scale's m, b and unit: one sensor at a time; 1, 0 and none = the %), so its low end is b, its high end 100 m + b */
 enum { SK_LOOP_LO = SK_KEYS, SK_LOOP_HI, SK_ALL };
@@ -43,6 +44,8 @@ struct sen_set {
     uint8_t  alarm;                               /* AL_* */
     char     hi[SEN_NUM_MAX + 1], lo[SEN_NUM_MAX + 1];  /* the limits, in the base unit of what is shown */
     uint8_t  scope;                               /* 1 = the reading on the scope screen in scope mode (meter.c meter_scope_*) */
+    uint8_t  hv;                                  /* the high-voltage warning: 1 on (the default), 0 off (meter.c mm_hv_take) */
+    uint16_t hvdc, hvac;                          /* ... its thresholds in V: DC, AC (SEN_HV_MIN .. SEN_HV_MAX) */
 };
 
 #define SEN_CJ_DEF  25u
@@ -51,6 +54,11 @@ struct sen_set {
 #define SEN_UVA_MIN 100u                          /* 0.1 mV/A */
 #define SEN_UVA_MAX 10000000u                     /* 10 V/A */
 #define SEN_MA_MAX  50000u                        /* 4-20 mA: a point is 0 .. 50 mA */
+#define SEN_HV_MIN  10u                           /* the high-voltage warning's thresholds: 10 .. 1000 V, whole volts; */
+#define SEN_HV_MAX  1000u                         /* by default DC 60 V and AC 30 V (the usual safe-to-touch limits) */
+#define SEN_HV_DEF   1u                       /* on by default */
+#define SEN_HVDC_DEF 60u
+#define SEN_HVAC_DEF 30u
 #define SEN_WRITE_MS 3000u                        /* a change on the scope is written this long after the last one */
 
 extern struct sen_set sen;

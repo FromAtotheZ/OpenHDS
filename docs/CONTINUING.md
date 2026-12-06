@@ -106,13 +106,17 @@ These come from the firmware's code and from mistakes. They apply to anything yo
 
 **Commands**
 
+- **The commands OpenHDS adds**, their forms and replies: [SCPI.md](SCPI.md). Send those forms only.
 - **Factory commands.** The stock firmware has commands that erase calibration, rewrite the chip's protection
   settings or start factory procedures. Never send `:SECurity`, `:DOWNload`, `:DMMCAL`, `:Selfcorrec`,
   `:AUTocalibration`, `:CRC` or `:ADCTest`, nor anything on the do-not-send list in
   [device/scpi.md](../analysis/device/scpi.md). Never send a `#`: it starts a factory block download.
 - **Malformed commands crash the stock firmware.** A query to a node that only sets, a set to a node that only
-  answers, or anything sent to a branch node. Send documented forms only. Several commands in one packet are
-  allowed only if each ends with a line feed.
+  answers, or anything sent to a branch node: OWON's dispatcher calls the missing handler at address 0, and the
+  scope switches off. Since build 29344263 the patch fills every missing handler in its command table with a
+  stand-in (`scpi_no_set` refuses, `scpi_no_query` sends nothing; `tools/build_patch.py` step 8b), so such a
+  command is refused, also in safe mode. Older builds and OWON's own firmware still crash: send documented forms
+  only. Several commands in one packet are allowed only if each ends with a line feed.
 - **Never trigger these from a program**: "Default setting", the factory default (it formats the drive and
   deletes the calibration copy on it), "Auto Calibration", "Upgrade".
 
@@ -123,6 +127,9 @@ These come from the firmware's code and from mistakes. They apply to anything yo
 - **Never change the chip's protection settings and never mass-erase it.** The bootloader and the calibration
   go with it.
 - **Leave the FPGA's configuration flash alone.** The patch's package rewrites the application only.
+- `tools/check_package.py` fails a package whose own code names the flash controller or its unlock keys, reaches a
+  stock routine that erases or programs the flash (keepset's parameter page save is the one allowed), or holds a
+  system reset (AIRCR's key, the stock reset routines).
 
 **Builds**
 
@@ -177,11 +184,11 @@ The current build is in [release/](../release/). What it does is in the [README]
 
 **Limits to plan around**
 
-- Flash: about 29 KB are free (build 29300615), most of it in the regions `FLASH5`, `FLASH11` and `FLASH16`;
+- Flash: about 21.6 KB are free (build 29362076), most of it in the regions `FLASH5`, `FLASH11` and `FLASH16`;
   the others are full to a few dozen bytes. `tools/build_patch.py` prints the figures for each region.
-- RAM: the state struct is full, and so is `RAM2` (2,996 of 3,016 bytes). New state needs room found first; the
+- RAM: the state struct is full, and so is `RAM2` (3,008 of 3,016 bytes). New state needs room found first; the
   area strips free is there only while strips draw.
-- Stack: the deepest chain uses 512 of the 520 bytes.
+- Stack: the deepest chain uses 508 of the 520 bytes.
 - One pass over 4,000 samples takes 30 to 100 ms on the scope. A DMX decode takes about 200 ms.
 
 **Ideas not started**
@@ -228,8 +235,32 @@ older FPGA design: OpenHDS for it would be a port to that program, not a patch.
 relies on (the junk tail of a record, the readout settle, roll mode) were measured on the HDS2202S's FPGA design
 only. The 100 MHz boards and the older boards have other designs, and the older boards' bootloader was never seen.
 
+## Continuous integration
+
+GitHub Actions runs [.github/workflows/ci.yml](../.github/workflows/ci.yml) on every push and pull request, with
+read-only rights and no secrets:
+
+| Job | What it runs |
+|---|---|
+| Firmware host tests | `python fw/test/run_tests.py` with gcc on Linux, and a second time with AddressSanitizer and UndefinedBehaviorSanitizer (`CFLAGS_EXTRA`, see the script's head) |
+| Desktop app tests | `python -m unittest discover -s tests` in `desktop/` on Python 3.12, on the simulated scope (`SCOPEAPP_FORBID_REAL=1`, `QT_QPA_PLATFORM=offscreen`) |
+| Tool tests | `tools/test_fwpatch.py`, `test_model_package.py`, `test_make_release.py`, `test_theme.py`, `test_ram2.py` (with Ubuntu's Arm GCC), `test_check_package.py`, `test_usb_backup.py` and the emulator's `tools/emu/tests/test_build_id.py` on Linux; `test_usb_update.py` on Windows |
+| Publication guard | `tools/publish_guard.py` (below) |
+
+**What it cannot run:** everything that needs OWON's firmware, which is never in this repository. That is the
+build (`tools/build_patch.py` patches the stock image in `extracted/`), the stack check and the package check (they
+read a build), the emulator and its tests (`tools/emu/tests`), the release tool and the patcher page in browsers on
+real files, and the parts of the tool tests that say `skipped` without OWON's files. The decoder test on real-bus
+recordings (`test_decoder`) and the app tests marked `not_published` need data that is not published either. Run
+those on a PC that has the files, in the order of "Go from cheap to dear" above: a green CI run is not a tested build.
+
 ## Before you publish anything
 
 Check that nothing of OWON's firmware goes out with it: no update file, no image, no decompile, no long byte
 or text table lifted from the firmware. `.gitignore` covers the usual files. Give builds to others as a patch
 ([SETUP.md](SETUP.md), step 6).
+
+`python tools/publish_guard.py` checks the generic part of this on the files git tracks, the ones you have just
+added included: no update file, no flash image, no file that `.gitignore` keeps out, nothing over 5 MB (20 MB in
+`release/`), no names a decompiler gives its variables, no e-mail address. The CI runs it on every push. It cannot
+judge what a text says: read what you publish as well.

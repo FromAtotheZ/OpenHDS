@@ -18,6 +18,15 @@ back from the image itself, without the build script's bookkeeping:
     child lookup and the command loop, which alone read it, are the stock code.
 Package: file CRC, version, model, an empty FPGA slot (the bootloader then leaves the FPGA
 configuration flash alone), and an application slot that is exactly the image.
+The patch's own code, read in the package's application slot (own_code: in each code region, from
+its start to its last byte that differs from the stock slot): no register of the flash controller
+(FMC, 0x40022000..0x400223FF) and none of its unlock keys; no call of, or pointer to, a stock
+routine that erases or programs the flash or the option bytes (STOCK_FLASH; the parameter page save
+only from keepset, fw/keepset.c); no system reset (AIRCR's key 0x05FA, which SYSRESETREQ needs, nor
+the stock NVIC_SystemReset). fw/reboot.c restarts without one: a system reset switches the scope
+off. Values are found as literals, MOVW + MOVT pairs and BL / B.W targets; an address computed in
+another way is not (the unlock keys still are: no erase or program without them).
+Tests: tools/test_check_package.py.
 Exits non-zero if any check fails.
 """
 import os
@@ -99,6 +108,31 @@ KEEP_SITE = 0x0803F294                                                # was: ldr
 KEEP_ROUTINE = (0x0803F250, 0x0803F3E4)                               # the routine with its literals: stock but for those 4 bytes
 KEEP_STOCK = [(0x08040138, 0x08040190, "settings load FUN_08040138"), (0x08040190, 0x080401A8, "parameter page to RAM FUN_08040190"),
               (0x0804075C, 0x08040780, "parameter page save FUN_0804075C"), (0x0801C860, 0x0801C8E8, "SPI1 set-up FUN_0801C860")]
+# ---- the patch's own code: no way to write the flash, no system reset (docs/CONTINUING.md, "Rules that keep a scope
+# alive"). Read in the package's application slot, from the code regions only (own_code). Found: 32-bit values in the
+# literal pools and built by MOVW + MOVT, and BL / B.W targets. ----
+FMC = (0x40022000, 0x40022400)                    # the GD32F303's flash controller (FMC) registers
+FMC_KEYS = {0x45670123, 0xCDEF89AB}               # its unlock keys (KEY0/KEY1, OBKEY): no erase or program without them
+VECTKEY = 0x05FA                                  # AIRCR's key, without which it takes no write: SYSRESETREQ is a system
+#                                                   reset, the power latch drops, the scope switches off (fw/reboot.h).
+#                                                   The stock NVIC_SystemReset builds 0x05FA0000 and adds the 4.
+DRIVER = "stock flash routine: the flash driver (wait, erase, program, lock, unlock)"
+PARAM_SAVE = (0x0804075C, 0x08040780)             # FUN_0804075C: erase the parameter page, write it again
+# The stock routines that erase or program the flash or the option bytes, or reset the chip (from, to, what): every
+# routine that holds an FMC literal or a key, and the ones that call into them (tools/test_check_package.py checks this
+# list against OWON's image). The driver's word copy FUN_08038FE2 only reads (the flash CRC uses it) and is not listed.
+STOCK_FLASH = [(0x08038D5A, 0x08038FE2, DRIVER), (0x08039004, 0x08039108, DRIVER),
+               (0x080155CC, 0x080155EA, "stock flash routine: :SECurity's option-byte write FUN_080155CC"),
+               (0x0803E34C, 0x0803E3F4, "stock flash routine: option bytes erase and SPC write FUN_0803E34C / FUN_0803E3D0"),
+               (0x0804069C, 0x0804075C, "stock flash routine: the factory block to flash FUN_0804069C / FUN_08040730"),
+               (PARAM_SAVE[0], PARAM_SAVE[1], "the parameter page save FUN_0804075C (only keepset may call it)"),
+               (0x0803E324, 0x0803E338, "system reset: the stock AIRCR write FUN_0803E324 (priority grouping: AIRCR = "
+                                        "0x05FA0000 | its argument; 4 is SYSRESETREQ)"),
+               (0x08041958, 0x08041984, "system reset: the stock NVIC_SystemReset FUN_08041958")]
+# fw/keepset.c calls the parameter page save on purpose (step 7). keepset is the target of the start-up's call at
+# KEEP_SITE; it is 0x70 bytes with its literals (build 29344263). A reference to the save farther from its entry, or
+# with that call not leading to it, is someone else's.
+KEEPSET_MAX = 0x80
 ok = True
 
 
@@ -210,14 +244,21 @@ def scpi_tree(image, stock):
     check("SCPI tree: the dead builder and add_node still name the RAM (so the table can be rebuilt and checked)", len(named) == 3)
 
 
-def bl_target(image, addr):
-    """Where the Thumb-2 BL at addr goes, or None if there is none."""
+def branch_target(image, addr, kinds=(0xD000, 0x9000)):
+    """Where the Thumb-2 BL (T1) or B.W (T4) at addr goes, or None if there is none (kinds: which of the two)."""
+    if not BASE <= addr <= BASE + len(image) - 4:
+        return None
     hi, lo = struct.unpack_from("<HH", image, addr - BASE)
-    if (hi & 0xF800) != 0xF000 or (lo & 0xD000) != 0xD000:
+    if (hi & 0xF800) != 0xF000 or (lo & 0xD000) not in kinds:
         return None
     s, j1, j2 = (hi >> 10) & 1, (lo >> 13) & 1, (lo >> 11) & 1
     off = (s << 24) | ((1 - (j1 ^ s)) << 23) | ((1 - (j2 ^ s)) << 22) | ((hi & 0x3FF) << 12) | ((lo & 0x7FF) << 1)
     return addr + 4 + off - ((1 << 25) if s else 0)
+
+
+def bl_target(image, addr):
+    """Where the Thumb-2 BL at addr goes, or None if there is none."""
+    return branch_target(image, addr, kinds=(0xD000,))
 
 
 def keep_settings(image, stock):
@@ -232,6 +273,88 @@ def keep_settings(image, stock):
           "both branches)", a == b and image[KEEP_SITE + 4 - BASE:KEEP_SITE + 6 - BASE] == bytes.fromhex("a0b9"), f"{lo:08X}..{hi - 1:08X}")
     for lo, hi, what in KEEP_STOCK:
         check(f"start-up: stock code: {what}", image[lo - BASE:hi - BASE] == stock[lo - BASE:hi - BASE], f"{lo:08X}..{hi - 1:08X}")
+
+
+def own_code(image, stock):
+    """[(from, to)]: the patch's own bytes in the code regions. The build places each region's code from the region's
+    start (tools/build_patch.py place); behind it the region still holds what the stock image had there (glyphs,
+    tables, strings, never run). So a piece runs from the region's start to the region's last byte that differs from
+    the stock slot, rounded up to a word. The end of the slot (FLASH10) is written to its end: code, then 0xDE."""
+    blank = stock + b"\xff" * max(0, len(image) - len(stock))
+    out = []
+    for lo, hi in sorted(CODE_REGIONS):
+        hi = min(hi, BASE + len(image))
+        last = next((a for a in range(hi - 1, lo - 1, -1) if image[a - BASE] != blank[a - BASE]), None)
+        if last is not None:
+            out.append((lo, min(hi, (last + 4) & ~3)))
+    return out
+
+
+def mov16(image, addr):
+    """(movt, rd, imm16) of the Thumb-2 MOVW (movt False) or MOVT (movt True) at addr, or None."""
+    hw1, hw2 = struct.unpack_from("<HH", image, addr - BASE)
+    if hw1 & 0xFBF0 not in (0xF240, 0xF2C0) or hw2 & 0x8000:
+        return None
+    return hw1 & 0xFBF0 == 0xF2C0, (hw2 >> 8) & 0xF, \
+        (hw1 & 0xF) << 12 | ((hw1 >> 10) & 1) << 11 | ((hw2 >> 12) & 7) << 8 | hw2 & 0xFF
+
+
+def stock_routine(addr):
+    """(from, what) of the STOCK_FLASH routine that addr lies in, or None."""
+    return next(((lo, what) for lo, hi, what in STOCK_FLASH if lo <= addr < hi), None)
+
+
+def forbidden_refs(image, stock):
+    """[(address, what)], sorted: everything in the patch's own code (own_code) that names a register of the flash
+    controller, one of its unlock keys, AIRCR's key or a stock routine of STOCK_FLASH, as a literal (an aligned word), a
+    MOVW + MOVT pair (a MOVT alone for AIRCR's key) or the target of a BL or B.W. The parameter page save is allowed
+    inside keepset (KEEPSET_MAX bytes from the target of the start-up's call at KEEP_SITE)."""
+    keep = bl_target(image, KEEP_SITE)
+    out = set()
+
+    def judge(at, v, how):
+        if FMC[0] <= v < FMC[1]:
+            out.add((at, f"flash controller register {v:#010x} ({how})"))
+        elif v in FMC_KEYS:
+            out.add((at, f"flash unlock key {v:#010x} ({how})"))
+        elif v >> 16 == VECTKEY:
+            out.add((at, f"system reset: AIRCR's key in {v:#010x} ({how})"))
+        else:
+            r = stock_routine(v & ~1)
+            if r and not (r[0] == PARAM_SAVE[0] and keep is not None and keep <= at < keep + KEEPSET_MAX):
+                out.add((at, f"{r[1]} ({how} {v:#010x})"))
+
+    for lo, hi in own_code(image, stock):
+        for a in range(lo, hi - 3, 4):            # the literal pools: aligned words
+            judge(a, struct.unpack_from("<I", image, a - BASE)[0], "literal")
+        for a in range(lo, hi - 3, 2):            # the instructions: at every halfword
+            t = branch_target(image, a)
+            if t is not None and stock_routine(t):
+                judge(a, t, "call")
+            m = mov16(image, a)
+            if m and m[0]:                        # a MOVT: with the MOVW of its register in the 32 bytes before it
+                low = next((w[2] for w in (mov16(image, b) for b in range(a - 2, max(lo, a - 32) - 1, -2))
+                            if w and not w[0] and w[1] == m[1]), None)
+                if low is not None:
+                    judge(a, m[2] << 16 | low, "MOVW + MOVT")
+                elif m[2] == VECTKEY:
+                    judge(a, m[2] << 16, "MOVT")
+    return sorted(out)
+
+
+def own_code_checks(image, stock):
+    """The rules of docs/CONTINUING.md that a package can show: the patch's code cannot write the flash and cannot
+    reset the chip."""
+    pieces = own_code(image, stock)
+    found = forbidden_refs(image, stock)
+    print(f"      the patch's own code: {sum(hi - lo for lo, hi in pieces)} bytes in {len(pieces)} pieces of the code regions")
+    for name, kinds in (("the patch's code names no flash controller register and no unlock key", ("flash ",)),
+                        ("the patch's code reaches no stock routine that erases or programs the flash (keepset's "
+                         "parameter page save excepted)", ("stock flash routine", "the parameter page")),
+                        ("the patch's code holds no system reset (AIRCR's key, the stock routines that write AIRCR)",
+                         ("system reset",))):
+        hits = [(a, w) for a, w in found if w.startswith(kinds)]
+        check(name, not hits, "; ".join(f"{a:08X}: {w}" for a, w in hits[:6]) + (f"; {len(hits)} in all" if len(hits) > 6 else ""))
 
 
 def main():
@@ -288,6 +411,8 @@ def main():
     check("application slot is the built image", seg == image, f"{size} bytes at {off:#x}")
     check("application fits the slot the bootloader erases, in whole words", size <= APP_LEN and size % 4 == 0, f"{size} of {APP_LEN}")
     check("nothing after the application", off + size == len(plain), str(len(plain)))
+    if len(stock) == STOCK_LEN:                   # (in what the package will write, which is the image when all is well)
+        own_code_checks(seg, stock)
     print(f"app crc32 {zlib.crc32(image):#010x}; package {os.path.getsize(upp)} bytes")
     sys.exit(0 if ok else 1)
 
