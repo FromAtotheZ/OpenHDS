@@ -124,8 +124,15 @@ class FakeScope:
 # ---------------------------------------------------------------------------------- the files
 
 def test_theme_files():
-    files = sorted(n for n in os.listdir(THEMES))
+    files = sorted(n for n in os.listdir(THEMES) if n.endswith(".json"))
     check(files == sorted(f for _, f in PRESETS), f"themes/ holds {files}")
+    others = sorted(n for n in os.listdir(THEMES) if not n.endswith(".json"))
+    check(others == ["README.md", "all_themes.png", "previews"], f"themes/ also holds {others}")
+    shots = sorted(os.listdir(os.path.join(THEMES, "previews")))       # one picture per theme, as the README shows
+    check(shots == sorted(f[:-5] + ".png" for _, f in PRESETS), f"themes/previews/ holds {shots}")
+    readme = read(os.path.join(THEMES, "README.md"))
+    for _, fname in PRESETS:
+        check(f"]({fname})" in readme and f"](previews/{fname[:-5]}.png)" in readme, f"themes/README.md: {fname}")
     for name, fname in PRESETS:
         text = read(os.path.join(THEMES, fname))
         theme = ta.parse_theme(text)                        # the strict check of theme_apply.py

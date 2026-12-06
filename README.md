@@ -120,6 +120,8 @@ The scope draws its bars, labels and menus from 16 colours. The patch lets you c
 |---|---|---|---|
 | ![Matrix](docs/img/scope_theme1.png) | ![Synthwave](docs/img/scope_theme2.png) | ![Vaporwave](docs/img/scope_theme3.png) | ![Game Boy](docs/img/scope_theme4.png) |
 
+All 15 themes, the eight built in and seven presets, side by side: [themes/](themes/README.md).
+
 **Built-in themes.** Press **System** and change the **Theme** row: Stock, Matrix, Synthwave, Vaporwave,
 Game Boy, Amber, Ice or High contrast. Over USB the same is `:DECode THEme 0` to `7`.
 

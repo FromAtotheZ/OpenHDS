@@ -191,8 +191,9 @@ class Files(unittest.TestCase):
     def test_every_preset_file_loads(self):
         if not os.path.isdir(THEMES_DIR):
             self.skipTest("themes/ not found")
-        for name in os.listdir(THEMES_DIR):
-            st.load_file(os.path.join(THEMES_DIR, name))
+        for name in os.listdir(THEMES_DIR):                       # the theme files; README and pictures beside them
+            if name.endswith(".json"):
+                st.load_file(os.path.join(THEMES_DIR, name))
 
     def test_what_is_no_file(self):
         with self.assertRaisesRegex(st.ThemeFileError, "cannot read"):
