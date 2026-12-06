@@ -75,6 +75,24 @@ class Controller(ah.AppCase):
         self.assertIn("Range high", s.note[0])
         self.assertEqual(len(sensor_sets(sim)), len(words))
 
+    def test_show_on_screen_is_sent(self):
+        s, client, sim = self.make(build=sm.SCOPE_BUILD)
+        s.refresh()
+        self.settle(s, client)
+        self.assertEqual(s.state["scope"], "off")
+        words = s.send(dict(s.state, scope="on"))
+        self.settle(s, client)
+        self.assertEqual(words, ["SENsor SCOPE ON"])
+        self.assertEqual((sim.sensor["scope"], s.state["scope"]), ("on", "on"))
+
+    def test_show_on_screen_is_not_sent_to_a_build_without_it(self):
+        s, client, sim = self.make(build=sm.SCOPE_BUILD - 1)
+        s.refresh()
+        self.settle(s, client)
+        self.assertNotIn("scope", s.state)
+        self.assertEqual(s.send(dict(s.state, scope="on")), [])
+        self.assertEqual(sensor_sets(sim), [])
+
     def test_an_older_build_is_left_alone(self):
         s, client, sim = self.make(build=sm.SENSOR_BUILD - 50000)
         self.assertIn("build", s.why_not())
@@ -121,6 +139,21 @@ class Form(ah.AppCase):
         self.assertEqual(sm.commands(state, sm.with_loop_range(state, box.wanted())), [])
         box.fields["rhi"].setText("16")
         self.assertEqual(sm.commands(state, sm.with_loop_range(state, box.wanted())), ["SENsor M 0.16"])
+
+    def test_show_on_screen_in_the_form(self):
+        box = SensorBox()
+        box.show()
+        box.fill(dict(sm.DEFAULTS, scope="on"))
+        self.assertTrue(box.screen_section.isVisibleTo(box))
+        self.assertEqual(box.fields["scope"].value, "on")
+        self.assertEqual(box.wanted()["scope"], "on")
+        box.fields["scope"].chosen.emit("off")
+        self.assertTrue(box.edited)
+        self.assertEqual(box.wanted()["scope"], "off")
+        older = {k: v for k, v in sm.DEFAULTS.items() if k != "scope"}    # a build from before Show on screen
+        box.fill(older)
+        self.assertFalse(box.screen_section.isVisibleTo(box))
+        self.assertNotIn("scope", box.wanted())
 
     def test_the_scope_line(self):
         line = SensorBox.scope_line

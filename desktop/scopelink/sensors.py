@@ -12,6 +12,8 @@ The firmware's rules (docs/USING.md "Sensors"): one setting per command, behind 
     MA0 / MA100 <0 .. 50, 3 decimals>              4-20 mA: the currents of 0 % and 100 %, in mA
     M <num> | B <num> | SU <unit, - for none>      Scale: m x + b in a unit of up to 4 characters
     ALARM OFF|ABOVE|BELOW|OUTSIDE | HI <num> | LO <num>    the limit alarm
+    SCOPE ON|OFF                                   Show on screen: the meter's reading on the scope screen
+                                                   (builds from SCOPE_BUILD on; `scope=` in the answer)
 A <num> is [-]digits[.digits]: 1 to 9 digits before the point, 0 to 6 after it, 13 characters at most.
 
 The table spells each word one way (upper case, as above). The firmware takes a Scale unit of any 4 printable
@@ -23,6 +25,7 @@ read as STOP.
 import re
 
 SENSOR_BUILD = 29202363
+SCOPE_BUILD = 29255684                                  # the first build with SCOPE (Show on screen)
 KINDS = ("off", "tc", "clamp", "scale", "rtd", "db", "loop")
 KIND_NAMES = ("Off", "Thermocouple", "Clamp / shunt", "Scale", "RTD", "dB", "4-20 mA")
 TC_TYPES = ("K", "J", "T", "E", "N")
@@ -32,16 +35,19 @@ REFS = ("600", "50", "75", "8", "4", "v")
 REF_NAMES = ("dBm 600 Ohm", "dBm 50 Ohm", "dBm 75 Ohm", "dBm 8 Ohm", "dBm 4 Ohm", "dBV")
 ALARMS = ("off", "above", "below", "outside")
 ALARM_NAMES = ("Off", "Above", "Below", "Outside")
+SCOPES = ("off", "on")
 FUNCTIONS = ("", "DC mV", "V or mV", "any", "Ohm", "AC V", "DC A")      # what each sensor needs of the meter
 
 # The settings as `:DECode? S` names them, with the firmware's defaults (fw/sensor.c sen_defaults); numbers as
 # their texts, cj as an int, an empty Scale unit as "".
 DEFAULTS = {"kind": "off", "type": "K", "cj": 25, "tunit": "C", "mva": "10.000", "rtd": "100", "ref": "600",
-            "ma0": "4.000", "ma100": "20.000", "m": "1", "b": "0", "sunit": "", "alarm": "off", "hi": "0", "lo": "0"}
+            "ma0": "4.000", "ma100": "20.000", "m": "1", "b": "0", "sunit": "", "alarm": "off", "hi": "0", "lo": "0",
+            "scope": "off"}
 SETTINGS = tuple(DEFAULTS)
+NEWER = ("scope",)                      # settings an older sensor build does not have: sent only to a scope that reports them
 # the command word of each setting (the kind is its own word)
 WORD = {"type": "TYPE", "cj": "CJ", "tunit": "UNIT", "mva": "MVA", "rtd": "PT", "ref": "REF", "ma0": "MA0",
-        "ma100": "MA100", "m": "M", "b": "B", "sunit": "SU", "alarm": "ALARM", "hi": "HI", "lo": "LO"}
+        "ma100": "MA100", "m": "M", "b": "B", "sunit": "SU", "alarm": "ALARM", "hi": "HI", "lo": "LO", "scope": "SCOPE"}
 
 _NUMBER = re.compile(r"-?\d{1,9}(?:\.\d{1,6})?")
 _FIXED3 = re.compile(r"\d{1,9}(?:\.\d{1,3})?")
@@ -166,14 +172,14 @@ def word_of(name, value):
         return f"SENsor CJ {value}"
     ok = {"type": lambda v: v in TC_TYPES, "tunit": lambda v: v in UNITS, "mva": mva_ok, "rtd": lambda v: v in RTD_TYPES,
           "ref": lambda v: v in REFS, "ma0": ma_ok, "ma100": ma_ok, "m": number_ok, "b": number_ok, "sunit": unit_ok,
-          "alarm": lambda v: v in ALARMS, "hi": number_ok, "lo": number_ok}.get(name)
+          "alarm": lambda v: v in ALARMS, "hi": number_ok, "lo": number_ok, "scope": lambda v: v in SCOPES}.get(name)
     if ok is None:
         raise ValueError(f"no setting {name!r}")
     if not ok(value):
         raise ValueError(f"{value!r} is not a value of {name}")
     if name == "sunit":
         value = value or "-"
-    elif name in ("alarm", "ref"):
+    elif name in ("alarm", "ref", "scope"):
         value = value.upper()
     return f"SENsor {WORD[name]} {value}"
 
@@ -196,7 +202,7 @@ def command_ok(rest):
             return word_of(name, int(value)) == "SENsor " + rest
         if name == "sunit":
             return value == "-" or (value != "" and word_of(name, value) == "SENsor " + rest)
-        if name in ("alarm", "ref"):
+        if name in ("alarm", "ref", "scope"):
             if value != value.upper():
                 return False
             return word_of(name, value.lower()) == "SENsor " + rest
@@ -207,10 +213,13 @@ def command_ok(rest):
 
 def commands(current, wanted):
     """The `:DECode` words that make the scope's settings `current` into `wanted` (two dicts of SETTINGS; a setting
-    missing from wanted stays): the settings first, the sensor last. ValueError if a wanted value is no value."""
+    missing from wanted stays): the settings first, the sensor last. ValueError if a wanted value is no value.
+    A NEWER setting goes only to a scope whose answer has it (an older build would not know the word)."""
     out, kind = [], None
     for name in SETTINGS:
         if name not in wanted or (current is not None and current.get(name) == wanted[name]):
+            continue
+        if name in NEWER and (current is None or name not in current):
             continue
         if name == "kind":
             kind = word_of(name, wanted[name])
@@ -247,7 +256,7 @@ def parse_report(text):
                     continue
             elif name == "sunit" and value == "-":
                 value = ""
-            elif name in ("kind", "alarm", "ref"):
+            elif name in ("kind", "alarm", "ref", "scope"):
                 value = value.lower()
             out[name] = value
     if "kind" not in out:
@@ -261,13 +270,16 @@ def parse_report(text):
     return out
 
 
-def apply(state, rest):
+def apply(state, rest, build=None):
     """The simulator: `:DECode SENsor <rest>` on the settings dict `state` as the firmware takes it (either case,
-    blanks before the value); True if it was a command. Units and numbers as the firmware checks them."""
+    blanks before the value); True if it was a command. Units and numbers as the firmware checks them. `build`: a
+    build from before SCOPE_BUILD does not know SCOPE (None = the newest)."""
     rest = rest.strip() if isinstance(rest, str) else ""
     first, _, value = rest.partition(" ")
     value = value.strip()
     up = first.upper()
+    if up == "SCOPE" and build is not None and build < SCOPE_BUILD:
+        return False
     if up in tuple(k.upper() for k in KINDS) and not value:
         state["kind"] = up.lower()
         return True
@@ -287,7 +299,8 @@ def apply(state, rest):
             return False
         state["sunit"] = value
         return True
-    for name2, choices in (("type", TC_TYPES), ("tunit", UNITS), ("rtd", RTD_TYPES), ("ref", REFS), ("alarm", ALARMS)):
+    for name2, choices in (("type", TC_TYPES), ("tunit", UNITS), ("rtd", RTD_TYPES), ("ref", REFS), ("alarm", ALARMS),
+                           ("scope", SCOPES)):
         if name == name2:
             match = [c for c in choices if c.lower() == value.lower()]
             if not match:
@@ -304,11 +317,12 @@ def apply(state, rest):
     return False
 
 
-def report(state, fits=False, val=None, vunit=None, trip=0, file="ok"):
-    """The simulator's `:DECode? S` line (without `# end`)."""
+def report(state, fits=False, val=None, vunit=None, trip=0, file="ok", build=None):
+    """The simulator's `:DECode? S` line (without `# end`); `scope=` from SCOPE_BUILD on (build None = the newest)."""
     s = dict(DEFAULTS)
     s.update(state)
+    scope = "" if build is not None and build < SCOPE_BUILD else " scope=" + s["scope"]
     return ("# sensor kind=%s type=%s cj=%d tunit=%s mva=%s rtd=%s ref=%s ma0=%s ma100=%s m=%s b=%s sunit=%s alarm=%s "
-            "hi=%s lo=%s fits=%d val=%s vunit=%s trip=%d file=%s"
+            "hi=%s lo=%s%s fits=%d val=%s vunit=%s trip=%d file=%s"
             % (s["kind"], s["type"], s["cj"], s["tunit"], s["mva"], s["rtd"], s["ref"], s["ma0"], s["ma100"], s["m"], s["b"],
-               s["sunit"] or "-", s["alarm"], s["hi"], s["lo"], 1 if fits else 0, val or "-", vunit or "-", trip, file))
+               s["sunit"] or "-", s["alarm"], s["hi"], s["lo"], scope, 1 if fits else 0, val or "-", vunit or "-", trip, file))

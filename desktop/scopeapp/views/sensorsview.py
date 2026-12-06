@@ -7,6 +7,10 @@ per setting that differs (scopeapp.sensors). The same values can be typed on the
 setting of its own: the scope keeps it in Scale's m and b (the value is m x % + b), so the range shown is worked out
 from them and a changed range is sent as m and b (scopelink.sensors.loop_range / with_loop_range).
 
+Scope screen: Show on screen, the meter's reading as one line at the bottom of the plot while the scope is in
+oscilloscope mode (the MULTIMETER list's first row on the scope). Shown only for a scope whose answer has `scope=`
+(builds from scopelink.sensors.SCOPE_BUILD on); for an older one the setting is neither shown nor sent.
+
 A Scale unit can be letters, digits and `. + -` from here (the command gate); `%` or `m/s` go into METER.TXT on the
 scope's drive. The rows shown follow the chosen sensor; the limits follow the chosen alarm."""
 from PySide6 import QtCore, QtWidgets
@@ -77,6 +81,14 @@ class SensorBox(QtWidgets.QWidget):
             self.rows[name] = self.alarm_section.add_row(title, self.fields[name])
         layout.addWidget(self.alarm_section)
 
+        self.screen_section = Section("Scope screen")
+        self.fields["scope"] = Segmented(list(zip(sm.SCOPES, ("Off", "On"))),
+                                         tip="The meter's reading as one line at the bottom of the plot in oscilloscope mode")
+        self.screen_section.add_row("Show", self.fields["scope"])
+        self.screen_section.setVisible(False)          # until the scope's answer says it has the setting
+        self._has_scope = False
+        layout.addWidget(self.screen_section)
+
         for name, w in self.fields.items():
             if isinstance(w, QtWidgets.QLineEdit):
                 w.textEdited.connect(self._touched)
@@ -143,6 +155,8 @@ class SensorBox(QtWidgets.QWidget):
         for name in ("mva", "ma0", "ma100", "m", "b", "sunit", "hi", "lo"):
             out[name] = f[name].text().strip()
         out["range_lo"], out["range_hi"] = f["rlo"].text().strip(), f["rhi"].text().strip()
+        if self._has_scope and f["scope"].value is not None:
+            out["scope"] = f["scope"].value
         return out
 
     def fill(self, state):
@@ -159,6 +173,10 @@ class SensorBox(QtWidgets.QWidget):
             for name in ("mva", "ma0", "ma100", "m", "b", "sunit", "hi", "lo"):
                 if name in state:
                     f[name].setText(str(state[name]))
+            self._has_scope = "scope" in state
+            if self._has_scope:
+                f["scope"].set_value(state["scope"])
+            self.screen_section.setVisible(self._has_scope)
             lo, hi = sm.loop_range(state.get("m"), state.get("b"))     # the range the scope's m and b make
             f["rlo"].setText(lo)
             f["rhi"].setText(hi)
@@ -173,7 +191,7 @@ class SensorBox(QtWidgets.QWidget):
         """What the controller knows: the fields (unless they hold edits not sent), the scope's line, the note."""
         why = controller.why_not()
         state = controller.state
-        for w in (self.send, self.read, self.section, self.alarm_section):
+        for w in (self.send, self.read, self.section, self.alarm_section, self.screen_section):
             w.setEnabled(not why)
         if state is not None and not self.edited:
             self.fill(state)

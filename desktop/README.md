@@ -229,7 +229,10 @@ with the sensor's settings, the limit alarm's (`alarm= hi= lo=`), the value and 
   rows of the scope's own list: Range low, Range high, Unit, Low current, High current. The scope keeps the range in
   Scale's m and b (the value is m x % + b), so the range shown is worked out from them (low = b, high = 100 m + b)
   and a changed range is sent as `M` and `B`, as the scope's keypad sets them (m = (high - low) / 100, b = low; each
-  end a sign, up to 9 digits, up to 4 decimals); a range left as it was sends nothing. **Send to the scope**
+  end a sign, up to 9 digits, up to 4 decimals); a range left as it was sends nothing. Under them, **Scope screen**
+  has **Show** Off / On: Show on screen, the meter's reading as one line at the bottom of the plot while the scope
+  is in oscilloscope mode (`:DECode SENsor SCOPE ON|OFF`, `scope=` in the answer; builds from 29255684 on, for an
+  older build the section is hidden and the setting never sent). **Send to the scope**
   sends one `:DECode SENsor ...` per setting that differs from the scope's (the sensor last), each through the
   table and the gate, and reads the settings again; a value the firmware would not take is not sent at all (the
   note says which). **Read again** drops what was not sent. A Scale unit can be letters, digits and `. + -`

@@ -240,7 +240,7 @@ class DecodeArg:
                              18 Run/Stop. Not 9, System: its menu holds the factory reset.
     SENsor <word> [<value>]  one setting of the multimeter's sensors and limit alarm (builds from 29202363 on; an
                              older build from 29186088 knows some, one from before reads it as STOP): the words of
-                             scopelink.sensors, spelled as there"""
+                             scopelink.sensors, spelled as there; SCOPE ON|OFF (Show on screen) from 29255684 on"""
 
     SINGLE = ("RUN", "HUNT", "STOP", "CH1", "CH2", "DIFF", "LEARN", "UPDATE", "REBOOT")   # (TEST went with build 29194953)
     SECOND = {
@@ -311,7 +311,8 @@ class DecodeArg:
                    "THEme P 2 14 12345678", "THEme N 1 A", "THEme N 8 Night shift 2.0", "THEme N 5 a+b-c.d"]
                 + [f"THEme {word} {s}" for word in ("SAVE", "DEL") for s in (1, self.OWN_SLOTS)]
                 + ["SENsor TC", "SENsor LOOP", "SENsor CJ 30", "SENsor MVA 66.7", "SENsor M -1.25", "SENsor SU bar",
-                   "SENsor SU -", "SENsor ALARM OUTSIDE", "SENsor HI 130", "SENsor REF V", "SENsor PT 1000", "SENsor MA100 20"])
+                   "SENsor SU -", "SENsor ALARM OUTSIDE", "SENsor HI 130", "SENsor REF V", "SENsor PT 1000", "SENsor MA100 20",
+                   "SENsor SCOPE ON", "SENsor SCOPE OFF"])
 
 
 # ---- entries ----

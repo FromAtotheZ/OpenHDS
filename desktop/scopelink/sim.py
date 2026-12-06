@@ -1141,7 +1141,7 @@ class SimScope:
             if w[:1].isdigit():
                 d["opt"] = int(w[0]) % 4
         elif arg[:3].lower() == "sen" and self.build is not None and self.build >= sensors.SENSOR_BUILD:
-            sensors.apply(self.sensor, w)                        # (before STOP, as the firmware checks it)
+            sensors.apply(self.sensor, w, build=self.build)      # (before STOP, as the firmware checks it)
         elif first == "s":                                       # stop_or_clear
             if d["hunt"]:
                 d["hunt"] = False
@@ -1319,7 +1319,7 @@ class SimScope:
         elif self._query_text[:1].lower() == "t" and self._has_themes():
             return self._theme_report()
         elif self._query_text[:1].lower() == "s" and self.build is not None and self.build >= sensors.SENSOR_BUILD:
-            text = sensors.report(self.sensor)
+            text = sensors.report(self.sensor, build=self.build)
         else:
             d = self.dec
             done = d["status"] == "ok"

@@ -201,7 +201,8 @@ Sensor = thermocouple K the first time.)
 
 **From the desktop app**: the Multimeter page's side column has **Sensor** and **Limit alarm**, with fields for
 every setting and a Send button (desktop/README.md). For 4-20 mA it has the scope's rows: Range low, Range high, Unit,
-Low current and High current; the range goes to the scope as Scale's m and b, as the keypad sets it. A Scale unit with other characters than letters, digits and
+Low current and High current; the range goes to the scope as Scale's m and b, as the keypad sets it. Its **Scope
+screen** section switches Show on screen (below) on and off. A Scale unit with other characters than letters, digits and
 `. + -` (`%`, `m/s`) goes into the file instead.
 
 **Over USB**, for the desktop app or your own scripts (each a command of its own, as `:DECode` commands are):
@@ -302,7 +303,9 @@ MULTIMETER list:
 | Relative | REL, as the Trigger key does in multimeter mode (not in AC, not during Hold) |
 | Sensor, Limit alarm, Reset statistics | The same rows as in the METER list of multimeter mode |
 
-The meter's rows are grey while Show on screen is off: the scope doesn't listen to the meter then. A change of
+Show on screen can also be switched from the desktop app (Multimeter page, Scope screen) or over USB
+(`:DECode SENsor SCOPE ON`). The meter's rows are grey while Show on screen is off: the scope doesn't listen to the
+meter then. A change of
 function or input takes about half a second, as on the meter's own keys. MIN and MAX run on across scope and
 multimeter mode, and start again with another function, as on the multimeter screen.
 

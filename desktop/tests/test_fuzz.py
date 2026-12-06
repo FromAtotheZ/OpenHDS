@@ -28,7 +28,7 @@ THEME_NAME = re.compile(r"THEme N [1-8] ([A-Za-z0-9.+-]+(?: [A-Za-z0-9.+-]+)*)")
 # the sensors' words (docs/USING.md "Sensors"), written out here on their own, not taken from scopelink.sensors:
 # a superset (the ranges of MVA and the 4-20 mA points are the firmware's to check), every value in one spelling
 SENSOR_ARG = re.compile(r"SENsor (?:OFF|TC|CLAMP|SCALE|RTD|DB|LOOP|TYPE [KJTEN]|CJ (?:[0-9]|[1-4][0-9]|50)|UNIT [CFK]|PT 1000?"
-                        r"|REF (?:600|50|75|8|4|V)|ALARM (?:OFF|ABOVE|BELOW|OUTSIDE)|SU [A-Za-z0-9.+-]{1,4}"
+                        r"|REF (?:600|50|75|8|4|V)|ALARM (?:OFF|ABOVE|BELOW|OUTSIDE)|SCOPE (?:ON|OFF)|SU [A-Za-z0-9.+-]{1,4}"
                         r"|(?:M|B|HI|LO) -?\d{1,9}(?:\.\d{1,6})?|MVA \d{1,5}(?:\.\d{1,3})?|MA(?:0|100) \d{1,2}(?:\.\d{1,3})?)")
 
 

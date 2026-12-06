@@ -21,14 +21,14 @@ class Words(unittest.TestCase):
             "SENsor MA100 50", "SENsor M 2", "SENsor M -1.25", "SENsor M 0.000123", "SENsor M 123456789",
             "SENsor B -123456789.12", "SENsor SU bar", "SENsor SU kPa", "SENsor SU m3", "SENsor SU -", "SENsor SU a.b",
             "SENsor ALARM OFF", "SENsor ALARM ABOVE", "SENsor ALARM BELOW", "SENsor ALARM OUTSIDE", "SENsor HI 130",
-            "SENsor LO -40.5"]
+            "SENsor LO -40.5", "SENsor SCOPE ON", "SENsor SCOPE OFF"]
     BAD = ["SENsor", "SENsor ", "SENsor off", "SENsor Tc", "SENsor TCX", "SENsor TC 1", "SENsor TYPE", "SENsor TYPE k",
            "SENsor TYPE X", "SENsor CJ", "SENsor CJ 51", "SENsor CJ -1", "SENsor CJ 025", "SENsor CJ 2.5", "SENsor UNIT c",
            "SENsor MVA 0.05", "SENsor MVA 10001", "SENsor MVA 1.2345", "SENsor MVA 5.", "SENsor PT 500", "SENsor PT",
            "SENsor REF 10", "SENsor REF v", "SENsor MA0 50.001", "SENsor MA0 -1", "SENsor MA100 1.2345", "SENsor M 1e3",
            "SENsor M 1.2.3", "SENsor M -", "SENsor M 1234567890", "SENsor B 1.1234567", "SENsor SU", "SENsor SU abcde",
            "SENsor SU a b", "SENsor SU %", "SENsor SU m/s", "SENsor ALARM", "SENsor ALARM up", "SENsor ALARM above",
-           "SENsor HI", "SENsor HI x", "SENsor  TC", "SENsor TC ", "SENSOR TC", "SEN TC", "sensor TC"]
+           "SENsor HI", "SENsor HI x", "SENsor SCOPE on", "SENsor SCOPE", "SENsor SCOPE YES", "SENsor  TC", "SENsor TC ", "SENSOR TC", "SEN TC", "sensor TC"]
 
     def test_the_words_of_the_firmware_in_one_spelling(self):
         for word in self.GOOD:
@@ -107,6 +107,20 @@ class Model(unittest.TestCase):
         with self.assertRaises(ValueError):
             sensors.with_loop_range(current, dict(current, range_lo="a", range_hi="10"))
 
+    def test_show_on_screen(self):
+        # the meter's reading on the scope screen (fw/sensor.c `scope=`, builds from SCOPE_BUILD on)
+        self.assertEqual(word_of("scope", "on"), "SENsor SCOPE ON")
+        self.assertEqual(word_of("scope", "off"), "SENsor SCOPE OFF")
+        with self.assertRaises(ValueError):
+            word_of("scope", "yes")
+        self.assertEqual(commands(dict(DEFAULTS), dict(DEFAULTS, scope="on")), ["SENsor SCOPE ON"])
+        older = {k: v for k, v in DEFAULTS.items() if k != "scope"}        # a build from before: no scope= in its answer
+        self.assertEqual(commands(older, dict(older, scope="on")), [])
+        self.assertEqual(commands(None, {"scope": "on"}), [])
+        line = "# sensor kind=off alarm=off hi=0 lo=0 scope=ON fits=0 val=- vunit=- trip=0 file=ok"
+        self.assertEqual(parse_report(line)["scope"], "on")
+        self.assertEqual(sensors.SCOPE_BUILD, 29255684)
+
     def test_parse_report(self):
         line = ("# sensor kind=scale type=K cj=25 tunit=C mva=100.000 rtd=1000 ref=v ma0=4.000 ma100=20.000 m=2 b=0 sunit=bar "
                 "alarm=above hi=2 lo=0 fits=1 val=2.468 vunit=bar trip=1 file=ok\n# end\n")
@@ -135,6 +149,16 @@ class Simulator(unittest.TestCase):
         r = parse_report(self.ask(sim, b":DECode? S"))
         self.assertEqual((r["kind"], r["m"], r["sunit"], r["alarm"], r["hi"], r["ref"], r["ma100"]),
                          ("scale", "2", "bar", "above", "2", "v", "10.500"))
+
+    def test_show_on_screen_from_its_build(self):
+        sim = SimScope(build=sensors.SCOPE_BUILD)
+        self.assertEqual(parse_report(self.ask(sim, b":DECode? S"))["scope"], "off")
+        sim.feed(b":DECode SENsor SCOPE ON")
+        self.assertEqual(parse_report(self.ask(sim, b":DECode? S"))["scope"], "on")
+        older = SimScope(build=sensors.SCOPE_BUILD - 1)                 # sensors, but no Show on screen yet
+        older.feed(b":DECode SENsor SCOPE ON")
+        self.assertNotIn("scope", parse_report(self.ask(older, b":DECode? S")))
+        self.assertNotIn("scope=", self.ask(older, b":DECode? S"))
 
     def test_an_older_build_knows_no_sensors(self):
         sim = SimScope(build=SENSOR_BUILD - 100000)
