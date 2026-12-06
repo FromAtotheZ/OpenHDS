@@ -200,7 +200,8 @@ last key press, and at once when an update or a restart is asked for over USB. (
 Sensor = thermocouple K the first time.)
 
 **From the desktop app**: the Multimeter page's side column has **Sensor** and **Limit alarm**, with fields for
-every setting and a Send button (desktop/README.md). A Scale unit with other characters than letters, digits and
+every setting and a Send button (desktop/README.md). For 4-20 mA it has the scope's rows: Range low, Range high, Unit,
+Low current and High current; the range goes to the scope as Scale's m and b, as the keypad sets it. A Scale unit with other characters than letters, digits and
 `. + -` (`%`, `m/s`) goes into the file instead.
 
 **Over USB**, for the desktop app or your own scripts (each a command of its own, as `:DECode` commands are):

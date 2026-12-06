@@ -224,8 +224,12 @@ with the sensor's settings, the limit alarm's (`alarm= hi= lo=`), the value and 
   alarm as the scope has them, read with `:DECode? S` when the page comes on show and every 2 s while it is on
   show, with a line saying what the scope shows ("on the scope: Scale · 2.468 bar · ALARM: above the high limit",
   "the meter is not in Ohm", "METER.TXT: pending"). The fields are where the values are typed: the thermocouple's
-  type, cold junction and unit, the clamp's factor, the RTD's type, dB's reference, the 4-20 mA points, Scale's m,
-  b and unit, the alarm and its two limits; the rows follow the chosen sensor and alarm. **Send to the scope**
+  type, cold junction and unit, the clamp's factor, the RTD's type, dB's reference, 4-20 mA's range and currents,
+  Scale's m, b and unit, the alarm and its two limits; the rows follow the chosen sensor and alarm. 4-20 mA has the
+  rows of the scope's own list: Range low, Range high, Unit, Low current, High current. The scope keeps the range in
+  Scale's m and b (the value is m x % + b), so the range shown is worked out from them (low = b, high = 100 m + b)
+  and a changed range is sent as `M` and `B`, as the scope's keypad sets them (m = (high - low) / 100, b = low; each
+  end a sign, up to 9 digits, up to 4 decimals); a range left as it was sends nothing. **Send to the scope**
   sends one `:DECode SENsor ...` per setting that differs from the scope's (the sensor last), each through the
   table and the gate, and reads the settings again; a value the firmware would not take is not sent at all (the
   note says which). **Read again** drops what was not sent. A Scale unit can be letters, digits and `. + -`

@@ -1,6 +1,11 @@
 """The Sensors part of the Multimeter page: the scope's sensor and its settings, and the limit alarm, as the scope
 has them (`:DECode? S`), with the fields to change them. Nothing is sent until "Send to the scope": then one command
-per setting that differs (scopeapp.sensors). Values are typed here, not on the scope (docs/USING.md "Sensors").
+per setting that differs (scopeapp.sensors). The same values can be typed on the scope's own keypad (docs/USING.md
+"Typing a value on the scope"); the page reads them back.
+
+4-20 mA shows the rows of the scope's list: Range low, Range high, Unit, Low current, High current. The range is not a
+setting of its own: the scope keeps it in Scale's m and b (the value is m x % + b), so the range shown is worked out
+from them and a changed range is sent as m and b (scopelink.sensors.loop_range / with_loop_range).
 
 A Scale unit can be letters, digits and `. + -` from here (the command gate); `%` or `m/s` go into METER.TXT on the
 scope's drive. The rows shown follow the chosen sensor; the limits follow the chosen alarm."""
@@ -14,11 +19,17 @@ from ..widgets.controls import Dropdown, Segmented
 from ..widgets.section import Section
 
 ROWS = {"off": (), "tc": ("type", "cj", "tunit"), "clamp": ("mva",), "scale": ("m", "b", "sunit"), "rtd": ("rtd", "tunit"),
-        "db": ("ref",), "loop": ("ma0", "ma100")}
+        "db": ("ref",), "loop": ("rlo", "rhi", "sunit", "ma0", "ma100")}
+# the order of the rows: Scale's m, b, Unit and 4-20 mA's Range low, Range high, Unit, Low current, High current
+ORDER = ("type", "cj", "tunit", "rtd", "ref", "mva", "rlo", "rhi", "m", "b", "sunit", "ma0", "ma100")
 LABELS = {"type": "Type", "cj": "Cold junction", "tunit": "Unit", "mva": "Factor", "rtd": "Type", "ref": "Reference",
-          "ma0": "0 %", "ma100": "100 %", "m": "m", "b": "b", "sunit": "Unit"}
-HINTS = {"mva": "mV per A, 0.1 to 10000", "ma0": "mA, 0 to 50", "ma100": "mA, 0 to 50", "m": "e.g. 6250",
-         "b": "e.g. -25", "sunit": "up to 4: letters, digits, . + -", "hi": "in the unit shown", "lo": "in the unit shown"}
+          "rlo": "Range low", "rhi": "Range high", "ma0": "Low current", "ma100": "High current", "m": "m", "b": "b",
+          "sunit": "Unit"}
+TEXTS = ("mva", "rlo", "rhi", "ma0", "ma100", "m", "b", "sunit")      # the rows typed into a line
+HINTS = {"mva": "mV per A, 0.1 to 10000", "ma0": "mA at Range low, 0 to 50", "ma100": "mA at Range high, 0 to 50",
+         "rlo": "e.g. 0 (0-10 bar)", "rhi": "e.g. 10 (0-10 bar)", "m": "e.g. 6250", "b": "e.g. -25",
+         "sunit": "up to 4: letters, digits, . + -", "hi": "in the unit shown", "lo": "in the unit shown"}
+UNIT_HINT_LOOP = "none: the reading in %"
 
 
 def _edit(hint):
@@ -51,9 +62,9 @@ class SensorBox(QtWidgets.QWidget):
         self.fields["tunit"] = Segmented([("C", "°C"), ("F", "°F"), ("K", "K")], tip="The temperature's unit")
         self.fields["rtd"] = Segmented([("100", "PT100"), ("1000", "PT1000")], tip="The RTD's type")
         self.fields["ref"] = Dropdown(list(zip(sm.REFS, sm.REF_NAMES)), tip="dBm against a load, or dBV")
-        for name in ("mva", "ma0", "ma100", "m", "b", "sunit"):
+        for name in TEXTS:
             self.fields[name] = _edit(HINTS[name])
-        for name in ("type", "cj", "tunit", "rtd", "ref", "mva", "ma0", "ma100", "m", "b", "sunit"):
+        for name in ORDER:
             self.rows[name] = self.section.add_row(LABELS[name], self.fields[name])
         layout.addWidget(self.section)
 
@@ -119,9 +130,11 @@ class SensorBox(QtWidgets.QWidget):
                 row.setVisible(alarm in ("below", "outside"))
             else:
                 row.setVisible(name in ROWS.get(kind, ()))
+        self.fields["sunit"].setPlaceholderText(UNIT_HINT_LOOP if kind == "loop" else HINTS["sunit"])
 
     def wanted(self):
-        """The settings as the fields have them (scopelink.sensors.SETTINGS)."""
+        """The settings as the fields have them (scopelink.sensors.SETTINGS), and the 4-20 mA range's ends as
+        `range_lo` / `range_hi` (sent as m and b: scopelink.sensors.with_loop_range)."""
         f = self.fields
         out = {"kind": self.kind.value or "off", "alarm": self.alarm.value or "off", "cj": f["cj"].value()}
         for name in ("type", "tunit", "rtd", "ref"):
@@ -129,6 +142,7 @@ class SensorBox(QtWidgets.QWidget):
                 out[name] = f[name].value
         for name in ("mva", "ma0", "ma100", "m", "b", "sunit", "hi", "lo"):
             out[name] = f[name].text().strip()
+        out["range_lo"], out["range_hi"] = f["rlo"].text().strip(), f["rhi"].text().strip()
         return out
 
     def fill(self, state):
@@ -145,6 +159,9 @@ class SensorBox(QtWidgets.QWidget):
             for name in ("mva", "ma0", "ma100", "m", "b", "sunit", "hi", "lo"):
                 if name in state:
                     f[name].setText(str(state[name]))
+            lo, hi = sm.loop_range(state.get("m"), state.get("b"))     # the range the scope's m and b make
+            f["rlo"].setText(lo)
+            f["rhi"].setText(hi)
         finally:
             self._filling = False
         self.edited = False

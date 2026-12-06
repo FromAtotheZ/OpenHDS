@@ -61,6 +61,20 @@ class Controller(ah.AppCase):
             self.assertIn("not sent", s.note[0])
         self.assertEqual(sensor_sets(sim), [])
 
+    def test_the_loop_range_is_sent_as_m_and_b(self):
+        s, client, sim = self.make()
+        s.refresh()
+        self.settle(s, client)
+        words = s.send(dict(s.state, kind="loop", range_lo="-50", range_hi="150", sunit="C"))
+        self.settle(s, client)
+        self.assertEqual(words, ["SENsor M 2", "SENsor B -50", "SENsor SU C", "SENsor LOOP"])
+        self.assertEqual((sim.sensor["kind"], sim.sensor["m"], sim.sensor["b"], sim.sensor["sunit"]), ("loop", "2", "-50", "C"))
+        self.assertEqual(sm.loop_range(s.state["m"], s.state["b"]), ("-50", "150"))
+        self.assertEqual(s.send(dict(s.state, range_lo="-50", range_hi="150")), [])     # the same range: nothing sent
+        self.assertEqual(s.send(dict(s.state, range_lo="-50", range_hi="1e3")), [])     # no number: not sent
+        self.assertIn("Range high", s.note[0])
+        self.assertEqual(len(sensor_sets(sim)), len(words))
+
     def test_an_older_build_is_left_alone(self):
         s, client, sim = self.make(build=sm.SENSOR_BUILD - 50000)
         self.assertIn("build", s.why_not())
@@ -84,7 +98,8 @@ class Form(ah.AppCase):
     def test_the_rows_follow_the_sensor_and_the_alarm(self):
         box = SensorBox()
         box.show()
-        for kind, rows in (("tc", {"type", "cj", "tunit"}), ("rtd", {"rtd", "tunit"}), ("db", {"ref"}), ("loop", {"ma0", "ma100"}),
+        for kind, rows in (("tc", {"type", "cj", "tunit"}), ("rtd", {"rtd", "tunit"}), ("db", {"ref"}),
+                           ("loop", {"rlo", "rhi", "sunit", "ma0", "ma100"}),
                            ("scale", {"m", "b", "sunit"}), ("clamp", {"mva"}), ("off", set())):
             box.fill(dict(sm.DEFAULTS, kind=kind))
             shown = {n for n, r in box.rows.items() if r.isVisibleTo(box) and n not in ("hi", "lo")}
@@ -92,6 +107,20 @@ class Form(ah.AppCase):
         for alarm, rows in (("off", set()), ("above", {"hi"}), ("below", {"lo"}), ("outside", {"hi", "lo"})):
             box.fill(dict(sm.DEFAULTS, alarm=alarm))
             self.assertEqual({n for n in ("hi", "lo") if box.rows[n].isVisibleTo(box)}, rows, alarm)
+
+    def test_the_loop_range_in_the_form(self):
+        box = SensorBox()
+        box.show()
+        state = dict(sm.DEFAULTS, kind="loop", m="0.1", b="0", sunit="bar", ma0="4.000", ma100="20.000")
+        box.fill(state)
+        self.assertEqual((box.fields["rlo"].text(), box.fields["rhi"].text()), ("0", "10"))
+        visible = sorted((n for n in box.rows if box.rows[n].isVisibleTo(box) and n not in ("hi", "lo")),
+                         key=lambda n: box.section.rows.indexOf(box.rows[n]))
+        self.assertEqual([box.rows[n].layout().itemAt(0).widget().text() for n in visible],
+                         ["Range low", "Range high", "Unit", "Low current", "High current"])   # as the scope's list has them
+        self.assertEqual(sm.commands(state, sm.with_loop_range(state, box.wanted())), [])
+        box.fields["rhi"].setText("16")
+        self.assertEqual(sm.commands(state, sm.with_loop_range(state, box.wanted())), ["SENsor M 0.16"])
 
     def test_the_scope_line(self):
         line = SensorBox.scope_line

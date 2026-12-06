@@ -8,7 +8,8 @@ The page asks while it is on show (bench: every POLL seconds), so a change made 
 Changing: `send(wanted)` sends one `:DECode SENsor ...` for each setting that differs from the last answer
 (scopelink.sensors.commands: the settings first, the sensor last), each through the client and its gate, then reads
 the answer again. A setting the user gives that is no value of the firmware's is not sent at all (the note says
-which). The scope writes the changes to its file METER.TXT on its next pass.
+which). The 4-20 mA range (Range low / high) goes out as Scale's m and b, worked out as the scope's keypad does
+(m = (high - low) / 100, b = low). The scope writes the changes to its file METER.TXT on its next pass.
 
 Only for a patched scope from scopelink.sensors.SENSOR_BUILD on (an older build reads `:DECode SEN...` as STOP), and
 never while the capture loop or a firmware update has the link (`blocked`, as the multimeter's controller).
@@ -71,7 +72,8 @@ class Sensors(QtCore.QObject):
         return True
 
     def send(self, wanted):
-        """Make the scope's settings `wanted` (a dict of scopelink.sensors.SETTINGS; the ones left out stay).
+        """Make the scope's settings `wanted` (a dict of scopelink.sensors.SETTINGS; the ones left out stay; for
+        4-20 mA also `range_lo` / `range_hi`, sent as Scale's m and b: scopelink.sensors.with_loop_range).
         Returns the words sent."""
         why = self.why_not()
         if why:
@@ -79,7 +81,7 @@ class Sensors(QtCore.QObject):
             self.changed.emit()
             return []
         try:
-            words = sensors.commands(self.state, wanted)
+            words = sensors.commands(self.state, sensors.with_loop_range(self.state, wanted))
         except ValueError as e:
             self.note = (f"not sent: {e}", False)
             self.changed.emit()

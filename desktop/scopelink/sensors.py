@@ -77,6 +77,82 @@ def unit_ok(text):
     return text == "" or (isinstance(text, str) and bool(_UNIT_GATE.fullmatch(text)))
 
 
+_RANGE = re.compile(r"-?\d{1,9}(?:\.\d{1,4})?")        # an end of the 4-20 mA range, as the scope's keypad takes it
+NUM_MAX = 13                                            # fw/sensor.h SEN_NUM_MAX
+
+
+def micro(text):
+    """A number's text (number_ok's form) in micro-units, exactly; None if it is no such number."""
+    if not number_ok(text):
+        return None
+    neg = text.startswith("-")
+    whole, _, frac = text.lstrip("-").partition(".")
+    v = int(whole) * 1_000_000 + int((frac + "000000")[:6])
+    return -v if neg else v
+
+
+def micro_text(v, most=NUM_MAX):
+    """Micro-units as the firmware writes them (fw/sensor.c sen_put_micro): no trailing zeros ("-2.5", "625"),
+    decimals dropped (cut, not rounded) to fit `most` characters, "OL" when the whole part does not fit."""
+    whole, frac = divmod(abs(v), 1_000_000)
+    w, dec = str(whole), 6
+    while dec and frac % 10 == 0:
+        frac //= 10
+        dec -= 1
+    sign = 1 if v < 0 else 0
+    if len(w) + sign > most:
+        return "OL"
+    while dec and len(w) + sign + 1 + dec > most:
+        frac //= 10
+        dec -= 1
+    out = ("-" if v < 0 and (w != "0" or dec) else "") + w
+    return out + (f".{frac:0{dec}d}" if dec else "")
+
+
+def loop_range(m, b):
+    """4-20 mA: the ends of the sensor's range from Scale's m and b (the value is m x % + b, fw/sensor.c sen_loop):
+    (Range low, Range high) = (b, 100 m + b) as the scope shows them; ("", "") if m or b is no number."""
+    mm, bb = micro(m), micro(b)
+    if mm is None or bb is None:
+        return "", ""
+    return micro_text(bb), micro_text(bb + 100 * mm)
+
+
+def loop_mb(low, high):
+    """The other way, as the scope's keypad sets it (fw/sensor.c sen_key_set): m = (high - low) / 100 to the
+    micro-unit (halves away from zero), b = low. Each end: a sign, up to 9 digits, up to 4 decimals; ValueError
+    naming the end otherwise."""
+    ends = []
+    for name, text in (("Range low", low), ("Range high", high)):
+        if not isinstance(text, str) or len(text) > NUM_MAX or not _RANGE.fullmatch(text):
+            raise ValueError(f"{name} {text!r} is no number of the scope's: a sign, up to 9 digits, up to 4 decimals")
+        ends.append(micro(text))
+    d = ends[1] - ends[0]
+    m = -((50 - d) // 100) if d < 0 else (d + 50) // 100
+    m_text, b_text = micro_text(m), micro_text(ends[0])
+    if not (number_ok(m_text) and number_ok(b_text)):
+        raise ValueError(f"Range low {low} and Range high {high} do not fit Scale's m and b")
+    return m_text, b_text
+
+
+def with_loop_range(current, wanted):
+    """`wanted` (a dict of SETTINGS) with the Sensors panel's Range low / high (`range_lo`, `range_hi`) turned into
+    m and b when the sensor is 4-20 mA; without those two keys in any case. A range that is what the scope's m and b
+    (or the wanted ones) already make leaves m and b as they are, so nothing is sent for it. ValueError (naming the
+    range's end) if an end is no number."""
+    out = {k: v for k, v in wanted.items() if k not in ("range_lo", "range_hi")}
+    if out.get("kind") != "loop" or "range_lo" not in wanted or "range_hi" not in wanted:
+        return out
+    ends = (wanted["range_lo"], wanted["range_hi"])
+    if ends == loop_range(out.get("m"), out.get("b")):
+        return out
+    m, b = loop_mb(*ends)
+    for name, text in (("m", m), ("b", b)):               # the scope's own text, if it is the same number ("0.10")
+        have = (current or {}).get(name)
+        out[name] = have if have is not None and micro(have) == micro(text) else text
+    return out
+
+
 def word_of(name, value):
     """The text behind `:DECode ` that sets one setting (name in SETTINGS), or ValueError if the value is none of
     the firmware's."""

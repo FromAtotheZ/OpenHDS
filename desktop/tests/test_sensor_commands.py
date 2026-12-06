@@ -75,6 +75,38 @@ class Model(unittest.TestCase):
         with self.assertRaises(ValueError):
             commands(current, {"m": "x"})
 
+    def test_the_loop_range_from_scales_m_and_b(self):
+        # fw/sensor.c sen_key_text: Range low = b, Range high = 100 m + b, no trailing zeros
+        for m, b, want in (("1", "0", ("0", "100")), ("0.1", "0", ("0", "10")), ("2", "-50", ("-50", "150")),
+                           ("6250", "-25", ("-25", "624975")), ("-0.1", "10", ("10", "0")), ("0.16", "4.0", ("4", "20")),
+                           ("0", "5", ("5", "5")), ("x", "0", ("", ""))):
+            self.assertEqual(sensors.loop_range(m, b), want, (m, b))
+
+    def test_the_loop_ranges_m_and_b_as_the_firmware_sets_them(self):
+        # fw/sensor.c sen_key_set: m = (high - low) / 100 to the micro-unit, b = low; texts without trailing zeros
+        for lo, hi, want in (("0", "10", ("0.1", "0")), ("-50", "150", ("2", "-50")), ("4", "20", ("0.16", "4")),
+                             ("0", "0.0001", ("0.000001", "0")), ("10", "0", ("-0.1", "10")), ("5", "5", ("0", "5")),
+                             ("-0.5", "-0.25", ("0.0025", "-0.5")), ("0", "999999999", ("9999999.99", "0"))):
+            self.assertEqual(sensors.loop_mb(lo, hi), want, (lo, hi))
+        for lo, hi in (("1e3", "5"), ("0", "1.12345"), ("1234567890", "0"), ("", "10"), ("0", "-"), ("0", "+5")):
+            with self.assertRaises(ValueError, msg=(lo, hi)) as e:
+                sensors.loop_mb(lo, hi)
+            self.assertIn("Range", str(e.exception))
+
+    def test_the_loop_range_goes_out_as_m_and_b(self):
+        current = dict(DEFAULTS, kind="loop")
+        wanted = sensors.with_loop_range(current, dict(current, range_lo="0", range_hi="10", sunit="bar"))
+        self.assertNotIn("range_lo", wanted)
+        self.assertEqual(commands(current, wanted), ["SENsor M 0.1", "SENsor SU bar"])
+        same = sensors.with_loop_range(current, dict(current, range_lo="0", range_hi="100"))   # what m 1, b 0 make
+        self.assertEqual(commands(current, same), [])
+        typed = dict(current, m="0.10")                    # the scope's own text stays when the range is the same
+        self.assertEqual(commands(typed, sensors.with_loop_range(typed, dict(typed, range_lo="0", range_hi="10"))), [])
+        scale = sensors.with_loop_range(current, dict(current, kind="scale", m="3", range_lo="0", range_hi="10"))
+        self.assertEqual(commands(current, scale), ["SENsor M 3", "SENsor SCALE"])   # another sensor: the range is not used
+        with self.assertRaises(ValueError):
+            sensors.with_loop_range(current, dict(current, range_lo="a", range_hi="10"))
+
     def test_parse_report(self):
         line = ("# sensor kind=scale type=K cj=25 tunit=C mva=100.000 rtd=1000 ref=v ma0=4.000 ma100=20.000 m=2 b=0 sunit=bar "
                 "alarm=above hi=2 lo=0 fits=1 val=2.468 vunit=bar trip=1 file=ok\n# end\n")
