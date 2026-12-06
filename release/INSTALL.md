@@ -45,8 +45,11 @@ error 4" and starts as before, unchanged. A scope only takes files of its own fi
 
 ## What you need
 
-- **Your scope's current firmware version:** on the About page of the System menu. Its first number must be the
-  one in the table (2, 4 or 8). Your scope already runs a version of that line, so it has the right FPGA part.
+- **Your scope's current firmware version:** on the About page of the System menu (*System*, then *System*, the
+  soft key *1/2* to turn to page 2/2, then *About*). Its first number must be the one in the table (2, 4 or 8). Your
+  scope already runs a version of that line, so it has the right FPGA part.
+
+  ![OWON's About page: model and version](../docs/img/owon_about.png)
 - **OWON's own update file for your model**, from OWON's download page
   [en.owon.com.cn/download.html](https://en.owon.com.cn/download.html):
   1. Under *Exact Search*, choose *Digital Oscilloscope* and *Handheld Oscilloscope*, then the model from the
@@ -78,7 +81,9 @@ error 4" and starts as before, unchanged. A scope only takes files of its own fi
 
   OpenHDS does not contain OWON's firmware: it only works together with OWON's exact file.
 - **The patcher page** `OpenHDS_patcher_build<N>.html` from the release, and a web browser (Firefox, Edge or
-  Chrome).
+  Chrome). It holds the patches for every model, so it and OWON's `Scope.upp` are the only two files you need. The
+  release's `patch-files-for-python_build<N>.zip` holds the same patches for the Python tool (below); you do not
+  need it with the page.
 - **A USB cable and a charged battery.**
 
 ## 1. Bring the scope to OWON's current version first
@@ -90,19 +95,35 @@ the way step 3 describes.
 
 ## 2. Make the patched file
 
-1. Open the patcher page in a browser. It works without a network, and no file is sent anywhere.
-2. Choose OWON's `Scope.upp` for your model. The page recognises which model's file it is and uses that model's
-   patch. For OWON's HDS272 V8 file it asks first whether your scope is the HDS272 or the HDS272S (see above).
-3. Save the result. It is also called `Scope.upp`, so save it in another folder.
+1. Open the patcher page in a browser (double-click the file). It works without a network, and no file is sent
+   anywhere. It lists the scopes it has patches for, each with the OWON file it needs.
+2. Click **Choose File** (1) and choose OWON's `Scope.upp` for your model. The page recognises which model's file
+   it is and uses that model's patch.
 
-The page checks OWON's file before it starts and the result when it is done. If it says "Not done", it tells you
-what is wrong with the file and makes nothing. A file of a model or version it has no patch for is refused, with
-the list of the files it does patch.
+   ![The patcher page as it opens](../docs/img/patcher_1_open.png)
+
+3. The result shows in green. Click **Save the patched Scope.upp** (2). The file is also called `Scope.upp`, so
+   save it in another folder than OWON's.
+
+   ![The patcher page after choosing OWON's HDS2202S file](../docs/img/patcher_2_done.png)
+
+For OWON's HDS272 V8 file the page asks first which scope it is for: the HDS272, the HDS272S with OpenHDS, or the
+HDS272S with OWON's own firmware (the way back). Pick yours; the Save button comes after that.
+
+![The patcher page asks which scope OWON's HDS272 V8 file is for](../docs/img/patcher_3_choice.png)
+
+The page checks OWON's file before it starts and the result when it is done. If it says "Not done" (in red), it
+tells you what is wrong with the file and makes nothing. A file of a model or version it has no patch for is
+refused, with the list of the files it does patch.
+
+![The patcher page refuses a file it has no patch for](../docs/img/patcher_4_not_done.png)
 
 Keep OWON's file. You need it to go back.
 
-**With Python instead of a browser:** `python fwpatch.py apply Scope.upp <the .hdspatch file for your model>` writes
-`patched/Scope.upp`.
+**With Python instead of a browser:** unzip `patch-files-for-python_build<N>.zip` from the release. Its `patches/`
+folder has one file per model, named after the model and the OWON file it needs, for example
+`HDS3202S_build<N>_needs-OWON-HDS3202S_V2.hdspatch`. Then
+`python tools/fwpatch.py apply Scope.upp patches/<the file for your model>` writes `patched/Scope.upp`.
 
 ## 3. Put it on the scope
 
@@ -112,11 +133,16 @@ Keep OWON's file. You need it to go back.
    up on the PC as a USB drive and is now set to install an update at its next start.
 
    Or use OWON's menu:
-   - Press **System**, turn to page 2/2 with the soft key *1/2*, and press the *USB* key until it shows **MSC**.
+   - Press **System**, turn to page 2/2 with the soft key *1/2*, and press the *USB* key (1) until it shows **MSC**.
      The scope shows up on the PC as a USB drive.
-   - Turn back to page 1/2, press *System*, turn to its page 2/2 and press **Upgrade**. The update is now armed.
-   - Do not press *Default* or *Auto Calibration* on the way. *Default* is the factory reset: it erases the drive
-     and the calibration.
+   - Do not press *Default* or *Auto Calibration* on the way (marked red). *Default* is the factory reset: it erases
+     the drive and the calibration.
+
+     ![OWON's System menu, page 2/2: USB set to MSC](../docs/img/owon_arm_usb.png)
+
+   - Turn back to page 1/2, press *System*, turn to its page 2/2 and press **Upgrade** (2). The update is now armed.
+
+     ![OWON's System menu, its page 2/2: Upgrade](../docs/img/owon_arm_upgrade.png)
 3. **Copy the file.** Copy the patched `Scope.upp` to the top folder of that drive. The name has to be `Scope.upp`.
 4. **Restart.** Eject the drive on the PC, then switch the scope off and on.
 5. **Wait.** Leave it alone for about 15 seconds. It installs the file and then starts.
@@ -127,6 +153,10 @@ damaged copy) and has changed nothing.
 ## 4. Check
 
 Press **System**. With OpenHDS, the menu opens as a list at the side of the screen.
+
+![The System list of OpenHDS](../docs/img/scope_system.png)
+
+The pictures of the scope's screen come from the project's emulator, which shows the menus without traces.
 
 ## Safe mode
 

@@ -187,8 +187,10 @@ that model.
 
 ## Installing the patch
 
-You need OWON's own `Scope.upp` for your model (from OWON's download page) and a web browser. The steps, the
-risks and the way back are in [release/INSTALL.md](release/INSTALL.md). In short:
+You need two files: OWON's own `Scope.upp` for your model (from OWON's download page:
+[step by step](https://github.com/FromAtotheZ/OpenHDS/wiki/Getting-OWON-firmware)) and the patcher page
+`OpenHDS_patcher_build<N>.html` from the release, which holds the patches for every model. The steps, with a picture
+for each, the risks and the way back are in [release/INSTALL.md](release/INSTALL.md). In short:
 
 1. Open the patcher page from the [latest release](https://github.com/FromAtotheZ/OpenHDS/releases/latest) and choose OWON's `Scope.upp`.
    The page recognises which model's file it is and gives you a patched `Scope.upp` for that model. It runs on
@@ -213,7 +215,7 @@ risks and the way back are in [release/INSTALL.md](release/INSTALL.md). In short
 | [desktop/](desktop/) | The PC app, its simulator and its tests |
 | [themes/](themes/) | Colour themes |
 | [analysis/](analysis/) | The findings: hardware, memory map, FPGA registers, bootloader, storage, SCPI, menus, and the working notes |
-| [release/](release/) | The patch files (one per model), the patcher page and the install notes for the current build |
+| [release/](release/) | The patcher page, the install notes and the table of OWON's files for the current build; the patch files in [release/patches/](release/patches/), one per model, named after the model and the OWON file it needs |
 | [docs/](docs/) | Setup, tools, and how to continue the work |
 
 ## What is not here, and why

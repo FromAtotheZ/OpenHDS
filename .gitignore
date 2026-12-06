@@ -25,3 +25,4 @@ __pycache__/
 /desktop/logs/
 /tools/emu/.cache/
 /patched/
+/release/*.zip

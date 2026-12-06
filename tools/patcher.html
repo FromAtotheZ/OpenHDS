@@ -241,7 +241,7 @@ async function matchPatches(stockFile, patches) {
     metas.push(meta);
   }
   if (found.length) return found;
-  const list = [...new Set(metas.map((m) => `${m.stock.model} ${m.stock.version}`))].join(", ");
+  const list = owonFiles(metas).map((f) => f.entry).join(", ");
   if (metas.some((m) => m.result.sha256 === got))
     throw new PatchError(`This file is already a patched one. Give OWON's own update file. This page patches OWON's files for: ${list}.`);
   const names = uppNames(decode(stockFile));
@@ -269,10 +269,32 @@ async function pickPatch(stockFile, patches, choice) {
                                   : `"${choice}" is none of the patches for this file: ${list}.`);
 }
 
+// OWON's files that the patches are made from, one entry each, named as people know them: `sold` the scopes it makes
+// packages for, by the names they are sold under ("OpenHDS build N for the HDS3202S (HDS2202SE_LS, OWON V2.5.1)" says
+// HDS3202S; inside, OWON calls it HDS2202SE_LS), `entry` the file as OWON's download page shows it (HDS3202S_V2). A
+// patch whose name says neither (an older patch, OWON's own firmware renamed) adds nothing; a file with none keeps
+// OWON's internal name and version.
+function owonFiles(metas) {
+  const files = new Map();
+  for (const m of metas) {
+    if (!files.has(m.stock.sha256)) files.set(m.stock.sha256, { stock: m.stock, sold: [], entry: null });
+    const f = files.get(m.stock.sha256);
+    const hit = /^OpenHDS build \d+ for the (\S+) \((\S+), OWON /.exec(patchName(m));
+    if (!hit) continue;
+    if (!f.sold.includes(hit[1])) f.sold.push(hit[1]);
+    if (hit[2] === m.stock.model) f.entry = `${hit[1]}_V${m.stock.version.replace(/^V/, "").split(".")[0]}`;
+  }
+  for (const f of files.values()) {
+    if (!f.entry) f.entry = `${f.stock.model} ${f.stock.version}`;
+    if (!f.sold.length) f.sold.push(f.stock.model);
+  }
+  return [...files.values()];
+}
+
 function describePatches(metas) {
-  const files = [...new Map(metas.map((m) => [m.stock.sha256, m])).values()];
-  return [`This page holds patches for ${files.length} OWON files. Choose OWON's own Scope.upp for your model:`]
-    .concat(files.map((m) => `  ${m.stock.model.padEnd(14)} ${m.stock.version.padEnd(8)} (OWON's file of ${num(m.stock.size)} bytes)`))
+  const files = owonFiles(metas);
+  return [`This page holds patches for ${files.length} OWON files. Choose OWON's own Scope.upp for your scope:`]
+    .concat(files.map((f) => `  ${f.sold.join(", ").padEnd(17)} OWON's file ${f.entry} (${f.stock.version}, ${num(f.stock.size)} bytes)`))
     .join("\n");
 }
 

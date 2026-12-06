@@ -30,7 +30,7 @@ the first lines, for its options. Run them from the project folder.
 | `tools/fwpatch.py info` | Says what a patch file needs and makes |
 | `tools/fwpatch.py page` | Puts one or more patches into the patcher page: one HTML file to hand out. With one patch per model the page picks the right one from the OWON file the user chooses; when one OWON file has several patches (the HDS272 V8 file: HDS272, HDS272S, HDS272S way back) the page asks which to make |
 | `tools/model_package.py` | Our package for another model: the same program with that model's name and version, cut to the length of OWON's program. `model_name=` puts another name on it, `rename()` puts another name on OWON's own file |
-| `tools/make_release.py` | One build and a folder of OWON's files: a patch file per model, the page with all of them, and a table of the OWON files they need. `DERIVED` lists models made from another model's file (the HDS272S on V8) |
+| `tools/make_release.py` | One build and a folder of OWON's files: the page with all patches, a table of the OWON files they need (`models.md`), a patch file per model in `patches/` (`<model>_build<N>_needs-OWON-<OWON's entry>.hdspatch`), and `patch-files-for-python_build<N>.zip` of them. Attach the app zip, the page and that zip to a release: GitHub lists a release's files by name, so they show in that order. `DERIVED` lists models made from another model's file (the HDS272S on V8) |
 | `tools/patcher.html` | The patcher page: the same as `apply`, in a browser, with nothing sent anywhere |
 | `tools/patcher_node.js` | Runs the page's code on files with Node; a fifth argument chooses when the OWON file has several patches |
 | `tools/test_fwpatch.py` | Tests of the patch tool and of the page's code |
