@@ -931,6 +931,17 @@ slot table, the RDM lists, the recorder, and the session report as a browser sho
 one needs Edge or Chrome on the PC, and is left out without). `tools\shoot.py --only panels` takes
 the pictures of the Multimeter and the Generator page (`Meter-...`, `Gen-...`; about two minutes).
 
+On the CI (and with `QT_QPA_PLATFORM=offscreen`) the log shows "This plugin does not support raise()" between the
+dots: Qt without a screen cannot bring a window to the front. It is not a failure; a failure ends the run with
+`FAILED (...)` or `Fatal Python error`.
+
+A test that checks that nothing more is asked after something stops (a page left, the meter switched off) must not
+count the simulated scope's packets from the stop: a question can already be on its way then (its reply is dropped),
+and on a slow PC it arrives after the stop. Call `app_helpers.answered(client, prefix)` first: it waits until every
+question asked so far (with that path prefix, such as `:DMM`) has its reply. (The CI's Linux runner showed this on
+2026-12-06; two passes of the event loop per `pump` step and a simulated link that takes each packet a few
+milliseconds late show it on any PC.)
+
 ## Running without Python
 
 The app can be built into a Windows program that needs no Python on the PC it runs on (the build
