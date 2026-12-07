@@ -233,6 +233,32 @@ int ana_col16(int32_t i)
     return c < -32000.0f ? -32000 : c > 32000.0f ? 32000 : (int)c;
 }
 
+int32_t ana_trig_index(uint32_t depth, uint32_t rate, const char *tb, int32_t hpos)
+{
+    float s = 0.0f, f = 1.0f;
+    unsigned digits = 0;
+    if (!tb || !rate)
+        return ANA_NO_TRIG;
+    for (; *tb >= '0' && *tb <= '9'; tb++, digits++)
+        s = s * 10.0f + (float)(*tb - '0');
+    if (*tb == '.')
+        for (tb++; *tb >= '0' && *tb <= '9'; tb++)
+            s += (float)(*tb - '0') * (f *= 0.1f);
+    switch (*tb) {                                   /* the unit's first letter: ns us ms s */
+    case 'n': s *= 1e-9f; break;
+    case 'u': s *= 1e-6f; break;
+    case 'm': s *= 1e-3f; break;
+    case 's': break;
+    default: return ANA_NO_TRIG;
+    }
+    if (!digits)
+        return ANA_NO_TRIG;
+    float at = (float)(depth / 2u) - (depth >= 8000u ? 64.0f : 48.0f) - (float)hpos / 25.0f * (float)rate * s;
+    if (!(at > -2.0e9f && at < 2.0e9f))
+        return ANA_NO_TRIG;
+    return (int32_t)(at + (at >= 0.0f ? 0.5f : -0.5f));
+}
+
 int ana_vratio_q8(void)
 {
     float va = vdiv(0), vb = vdiv(1);

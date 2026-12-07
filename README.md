@@ -50,8 +50,9 @@ The software comes "as is", without any warranty. The [licence](LICENSE) has the
 
 - **Protocol decoding** from the capture memory, in nine modes: DMX512 with RDM, UART / RS485, LIN, I2C, SPI,
   CAN, WS2812, NEC infrared codes and Modbus RTU. Decoded bytes are drawn under the waveform, or shown as packets.
-  DMX frames get their refresh rate and break-to-break time, CAN finds its polarity on a CANH-CANL pair, and short
-  glitches are counted. [How decoding works, the settings and each protocol](docs/DECODING.md).
+  DMX frames get their refresh rate and break-to-break time, CAN finds its polarity on a CANH-CANL pair, short
+  glitches are counted, and every packet has its time from the trigger (in Details and over USB).
+  [How decoding works, the settings and each protocol](docs/DECODING.md).
   Every one-wire protocol was tried on a real scope with its own generator as the signal.
 - **Packet hunt**: the scope arms, captures, decodes and repeats until a packet matches what you asked for.
   A packet log keeps what went by.

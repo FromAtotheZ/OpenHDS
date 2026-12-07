@@ -99,6 +99,22 @@ int pkt_get(const dec_t *d, unsigned k, pkt_t *p)
     return walk(d, k, p) > k;
 }
 
+unsigned pkt_at(const dec_t *d, unsigned k)
+{
+    pkt_t p;
+    if (!pkt_get(d, k, &p))
+        return EV_NO_POS;
+    unsigned i = p.first;
+    if (p.brk && i) {                              /* the BREAK, behind a MAB if there is one (as frame_times finds it) */
+        unsigned j = i - 1u;
+        if (ev_type(d, j) == EV_MAB && j)
+            j--;
+        if (ev_type(d, j) == EV_BREAK)
+            i = j;
+    }
+    return ev_pos(d, i);
+}
+
 unsigned pkt_count(const dec_t *d)
 {
     pkt_t p;

@@ -55,6 +55,12 @@ int         ana_vratio_q8(void);                                 /* CH2 V/div / 
  * 0, by the firmware's window (first sample, samples per column); limited to +-32000. The plot has
  * columns 0..299. -32768 if the window's values are not usable. */
 int         ana_col16(int32_t i);
+/* (item 10) The trigger's sample index in the record: depth / 2 - K - offset x samples per division, K = 64 at 8K and
+ * 48 at 4K (measured on an HDS2202S, 2026-12-06: analysis/NOTES.md "Trigger position in the true record"); offset =
+ * hpos / 25 divisions (FW_HPOS), samples per division = rate x the time base named by `tb` ("500us", "1.0ms", "5.0ns",
+ * "1.0s"). ANA_NO_TRIG for a name it cannot read, a rate of 0 or an index past +-2^31. */
+#define ANA_NO_TRIG INT32_MIN
+int32_t     ana_trig_index(uint32_t depth, uint32_t rate, const char *tb, int32_t hpos);
 
 enum { GEN_OFF, GEN_DMX, GEN_RDM, GEN_INV };                     /* INV: the DMX frame upside down */
 

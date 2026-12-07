@@ -39,6 +39,9 @@ enum { F_ANY, F_RDM, F_RESP, F_NACK, F_ERR, F_PID, F_UID, F_DMX, F_DISC, F_COUNT
 void     pkt_proto(int proto);                                  /* P_* (proto.h) of the event list */
 unsigned pkt_count(const dec_t *d);
 int      pkt_get(const dec_t *d, unsigned k, pkt_t *p);          /* 0 if there is no packet k */
+/* (item 10) where packet k begins in the record: its BREAK's first sample, else its first byte's start bit; EV_NO_POS
+ * without positions (the short list) or without packet k */
+unsigned pkt_at(const dec_t *d, unsigned k);
 int      pkt_kind(const dec_t *d, const pkt_t *p, int view);    /* PK_*, as shown in this view */
 unsigned pkt_pages(const dec_t *d, const pkt_t *p, int view);
 /* Overlay line `line` (0..3) of packet k, page `page`; 0 if the line is empty / absent. Line 0 says

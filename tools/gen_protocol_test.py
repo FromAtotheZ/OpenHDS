@@ -93,7 +93,7 @@ def cases():
         ("dmx_firmware_250k", "DMX", None, "2.0ms", 4, "FALL", ["PROTO DMX", "BAUD AUTO"],
          [" len=8152us b2b=8192us: 1 2 3 4 5 6 7 8 9 10 "], "hunt"),
         ("dmx_1M_refresh", (dmx_levels(range(1, 51), [500, 4596]), 1000), None, "500us", 2, "FALL", ["PROTO DMX", "BAUD 250000"],
-         ["DMX n=50 brk=176us mab=12us len=", " b2b=4096us: 1 2 3 "], "hunt"),
+         ["DMX n=50 brk=176us mab=12us len=", r"re: b2b=409[567]us: 1 2 3 "], "hunt"),   # (each break to a sample: +-1 us)
         ("dmx_firmware_1M", "DMX", None, "500us", 4, "FALL", ["PROTO DMX", "BAUD AUTO"],
          ["DMX n=", " brk=176us mab=12us"], "hunt"),
         ("fft_of_dmx", "DMX", None, "500us", 0, "FALL", ["PROTO FFT", "OPT 0"], ["peak ", "THD"], "analyse"),
@@ -235,7 +235,7 @@ def main(argv=None):
                 b.send(":RUNNing RUN", 0.8)
                 rep = hunt(b) if how == "hunt" else analyse(b)
                 rate = next((w for w in rep.split() if w.startswith("rate=")), "rate=?")
-                ok = all(w in rep for w in want)
+                ok = all(re.search(w[3:], rep) if w.startswith("re:") else w in rep for w in want)   # ("re:" = a regex)
                 results.append((name, ok))
                 b.note(f"{'PASS' if ok else 'FAIL'}  {name}  ({nruns} runs, {tb}, {rate}; wanted {want})")
                 for line in rep.splitlines()[:12]:

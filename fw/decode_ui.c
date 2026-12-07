@@ -193,6 +193,69 @@ static uint32_t sample_rate(void)
     return i < sizeof RATES / sizeof RATES[0] ? RATES[i] : 1;
 }
 
+/* (item 10) Each packet's time from the trigger. trig_note, at the start of every decode, keeps the trigger's index in the
+ * record (analyze.c ana_trig_index: the rule measured on the scope, analysis/NOTES.md "Trigger position in the true
+ * record") from the settings at that moment - the capture's, when the decode follows it (a hunt, Decode while running) -
+ * and the rate's index + 1; 0 = not known (roll mode, under 1 kSa/s, a time base name it cannot read, an index past 16
+ * bits). A later pan or zoom of the stopped capture does not move the times. In RAM2: written by a decode, read by the
+ * report, the log and USART0, all after a user's or a USB command. */
+static RAM2 struct {                              /* three small ones in one: in the padding before the next 4-byte object */
+    uint8_t stream_x;                             /* (the bench instrument of step 20, below at STREAM_RUNNING) */
+    uint8_t trig_rate;
+    int16_t trig_at;
+} few;                                            /* (apart, GCC put them where RAM2 overflowed by 4 bytes) */
+#define stream_x  few.stream_x
+#define trig_rate few.trig_rate
+#define trig_at   few.trig_at
+static char *put_str(char *p, const char *s);       /* (below) */
+static char *put_uint(char *p, unsigned v);
+
+static __attribute__((noinline)) void trig_note(void)
+{
+    unsigned i = FW_RATE_IDX, tb = FW_TB_IDX;
+    int32_t at = ANA_NO_TRIG;
+    if (!FW_ROLL && tb < 37u && i < sizeof RATES / sizeof RATES[0] && RATES[i] >= 1000u)
+        at = ana_trig_index(FW_DEPTH_TABLE[FW_DEPTH_IDX & 1], RATES[i], FW_TB_TEXT(tb), FW_HPOS);
+    trig_rate = 0;
+    if (at >= -32768 && at <= 32767) {
+        trig_at = (int16_t)at;
+        trig_rate = (uint8_t)(i + 1u);
+    }
+}
+
+/* d samples at `rate` as "+184us" / "-60.416us": microseconds, with the nanoseconds as three decimals above 1 MSa/s (every
+ * rate of RATES from 1 kSa/s up is a whole number of ns a sample) */
+static char *trig_text(char *t, int32_t d, uint32_t rate)
+{
+    uint32_t ns = rate ? 1000000000u / rate : 0u, a = (uint32_t)(d < 0 ? -d : d);
+    *t++ = d < 0 ? '-' : '+';
+    if (ns < 1000u) {
+        a *= ns;
+        t = put_uint(t, a / 1000u);
+        *t++ = '.';
+        *t++ = (char)('0' + a / 100u % 10u);
+        *t++ = (char)('0' + a / 10u % 10u);
+        *t++ = (char)('0' + a % 10u);
+    } else {
+        t = put_uint(t, a * (ns / 1000u));
+    }
+    return put_str(t, "us");
+}
+
+/* "trig=<time> " for packet k, in front of its line; nothing when the time is not known */
+static void put_trig(void (*put)(int), unsigned k)
+{
+    char t[28], *e;
+    unsigned at = pkt_at(&S.dec, k);
+    if (!trig_rate || at == EV_NO_POS)
+        return;
+    e = trig_text(put_str(t, "trig="), (int32_t)at - trig_at, RATES[trig_rate - 1u]);
+    *e++ = ' ';
+    *e = 0;
+    for (e = t; *e; e++)
+        put(*e);
+}
+
 /* tools/device_decode_test.py reads S over SWD with these offsets */
 _Static_assert(offsetof(__typeof__(S), status) == 7, "S layout");
 _Static_assert(offsetof(__typeof__(S), tries) == 14, "S layout");
@@ -393,7 +456,7 @@ static void feed_dec(void *c, int8_t s) { dec_feed(c, s); }
  * `:DECode X 411` / `X 410` write the FPGA's roll flag (0x26) 1 / 0; the stock firmware writes it
  * only at 100 ms/div and slower and keeps its own copy, so the value stays until that changes. */
 enum { STREAM_RUNNING = 1, STREAM_NO_MODE = 2, STREAM_NO_RESTORE = 4 };
-static RAM2 uint8_t stream_x;
+/* (stream_x: one byte of `few`, above) */
 /* Its high four bits: bench probes, `:DECode X 600 + d` (d 0 .. 15; none after a start): 1 :SNAP? reads the FPGA back in
  * multimeter mode too (the picture the display shows, not the framebuffer's: how the letter keyboard's bottom rows were
  * found wrong, 2026-12-06 - the FPGA keeps about 8192 colour runs a frame, analysis/NOTES.md). ui_probe: those bits. */
@@ -573,6 +636,33 @@ static int byte_score(void)
     return s;
 }
 
+/* (step 55) The polarity's measure: the bytes framed after the decoder was in step - after an idle of a whole frame or a
+ * BREAK (no EV_WEAK in the long list; the short list keeps no flag: after its first BREAK, or every byte when it has
+ * none - a UART line has no BREAK, and read upside down its idle becomes one). A record that begins inside a frame has
+ * framing errors before that in the right polarity too, and a DMX line read upside down can be rubbish without one
+ * (the idle between frames becomes a long break): those first bytes say nothing about the polarity.
+ * A decode that got in step beats one that did not; of two, fewer errors after it; neither: byte_score. */
+static int sync_score(void)
+{
+    unsigned bad = 0, synced = 0, brk = 1;
+    if (!S.dec.use_ll)
+        for (unsigned k = 0; k < ev_count(&S.dec); k++)
+            if (ev_type(&S.dec, k) == EV_BREAK) {
+                brk = 0;                          /* in step from its first BREAK on */
+                break;
+            }
+    for (unsigned k = 0; k < ev_count(&S.dec); k++) {
+        unsigned ty = ev_type(&S.dec, k);
+        if (ty == EV_BREAK)
+            brk = 1;
+        else if (ty <= EV_BYTE_ERR && (S.dec.use_ll ? !ev_weak(&S.dec, k) : brk)) {
+            synced++;
+            bad += ty == EV_BYTE_ERR;
+        }
+    }
+    return synced ? (1 << 20) - (int)bad : byte_score();
+}
+
 static int decode_capture(int pr, int two, int ch, uint32_t n);
 
 /* One decode of the other protocols (not UART-type) with polarity `inv`: I2C and SPI through a slicer per line, CAN with
@@ -668,6 +758,7 @@ static int run_decode(void)
 {
     uint32_t n = record_len();
     S.page = S.pkt = S.sub = 0;
+    trig_note();
     dec_clear();
     S.sum[0] = S.sum[1] = S.sum[2] = 0;
     S.warn = 0;
@@ -763,13 +854,13 @@ static __attribute__((noinline)) int decode_capture(int pr, int two, int ch, uin
         /* A pair wired the other way round (or the B line probed) reads as rubbish, and rubbish
          * can hold more good bytes than bad ones (the generator's frame upside down: 94 good, 80
          * bad). So when a pass that saw activity has any bad byte, or no good one, the other
-         * polarity is decoded too, and the better result stays (byte_score); a tie keeps the
-         * polarity that was set. */
+         * polarity is decoded too, and the better result stays (sync_score, step 55: by the bytes
+         * after the decoder got in step); a tie keeps the polarity that was set. */
         uart_pass(pr, ch, n, inv, band);
-        int first = byte_score();
-        if (ev_count(&S.dec) && first <= 0) {
+        if (ev_count(&S.dec) && byte_score() <= 0) {
+            int first = sync_score();
             uart_pass(pr, ch, n, !inv, band);
-            if (byte_score() <= first)
+            if (sync_score() <= first)
                 uart_pass(pr, ch, n, inv, band);
         }
         /* The bit time from the signal is the shortest common run, and that can be two bits or three: a DMX universe
@@ -1013,6 +1104,7 @@ static void emit_uart(void)
     uart_str(line);
     fw_uart0_putc('\n');
     for (unsigned k = 0; k < np; k++) {
+        put_trig(fw_uart0_putc, k);
         pkt_emit(&S.dec, k, fw_uart0_putc);
         fw_uart0_putc('\n');
     }
@@ -1090,12 +1182,13 @@ static void log_done(unsigned rows)
         S.logged = (uint16_t)(S.logged + rows);
 }
 
-/* Append packet k: "t=<s since power-on> <packet line>" */
+/* Append packet k: "t=<s since power-on> [trig=<time from the trigger> ]<packet line>" */
 static void log_packet(unsigned k)
 {
     if (!log_ready(LOG_DECODE))
         return;
     log_time();
+    put_trig(log_putc, k);
     pkt_emit(&S.dec, k, log_putc);
     log_str("\r\n");
     log_done(1);
@@ -2059,6 +2152,23 @@ static void res_change(unsigned row, int dir)     /* left / right: the part, the
     S.menu.sel = S.menu.top = 0;
 }
 
+/* (step 56) " <time>" behind the Details title of a packet: its time from the trigger as `trig=` has it ("PACKET 1/10
+ * -3776us"); nothing when it is not known or would not fit the 24 characters of the title */
+static char *res_trig(const char *title, char *t)
+{
+    char x[16], *e;
+    unsigned at = pkt_at(&S.dec, S.pkt);
+    if (!trig_rate || at == EV_NO_POS)
+        return t;
+    e = trig_text(x, (int32_t)at - trig_at, RATES[trig_rate - 1u]);
+    if ((t - title) + 1 + (e - x) > 23)
+        return t;
+    *t++ = ' ';
+    for (const char *s = x; s < e; s++)
+        *t++ = *s;
+    return t;
+}
+
 static void res_def(menu_def_t *def, char *title) /* (title: 24 characters) */
 {
     char *t;
@@ -2076,6 +2186,8 @@ static void res_def(menu_def_t *def, char *title) /* (title: 24 characters) */
         *t++ = '/';
         t = put_uint(t, res_parts());
     }
+    if (S.proto < P_COUNT && S.view != VIEW_HEX)  /* (step 56) the packet's time from the trigger, where it fits */
+        t = res_trig(title, t);
     *t = 0;
     def->title = title;
     def->nrows = (uint8_t)res_rows();
@@ -2914,6 +3026,7 @@ static __attribute__((noinline)) void decode_report(void)
     reply_str(t);
     reply_str(" build=" STR(BUILD_ID) "\n");
     for (k = 0; k < np && !r.cut; k++) {          /* the packets, while the report has room */
+        put_trig(reply_wrapped, k);
         pkt_emit(&S.dec, k, reply_wrapped);
         reply_wrapped('\n');
     }

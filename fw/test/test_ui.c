@@ -2877,6 +2877,8 @@ static void section50(void);
 static void section51(void);
 static void section52(void);
 static void section53(void);
+static void section54(void);
+static void section55(void);
 static int report_of(const char *path, int strips);
 
 /* test_ui                              every test
@@ -10918,6 +10920,8 @@ int main(int argc, char **argv)
     section51();
     section52();
     section53();
+    section54();
+    section55();
     CHECK(!n_skewed, "%u samples were read from one FIFO register alone (the skewed record)", n_skewed);
 
     printf(failures ?"%d FAILURES\n" : "all passed\n", failures);
@@ -11189,6 +11193,8 @@ static void show31(const char *title, int with_report)   /* SHOW31=1 test_ui: wh
 }
 
 /* the report without what differs between two runs of the same decode (time, strips, the store) */
+static char *untrig(char *s);                            /* below */
+static unsigned unwrap(const char *in, char *out);        /* below */
 static void report_core(char *out, unsigned max)
 {
     static const char *const cut[] = {" list=", " up=", " sf=", " sp=", " st="};
@@ -11201,6 +11207,8 @@ static void report_core(char *out, unsigned max)
             memmove(p, e, strlen(e) + 1);
         }
     }
+    unwrap(out, out);                                    /* (a longer line wraps elsewhere: in place, it only takes out) */
+    untrig(out);                                         /* (only the long list has positions) */
 }
 
 /* the reply as the host must read it: every line break that is followed by '+' taken out with the '+';
@@ -11225,6 +11233,27 @@ static unsigned unwrap(const char *in, char *out)
     }
     *out = 0;
     return longest;
+}
+
+/* the report without each packet's time from the trigger (section 54, "trig=<time> " in front of a packet line): for
+ * comparing the packets' text with a store that has no positions (the short list) or a reply recorded before it */
+static char *untrig(char *s)
+{
+    char *r = s, *w = s;
+    int bol = 1;
+    while (*r) {
+        if (bol && !strncmp(r, "trig=", 5)) {
+            while (*r && *r != ' ' && *r != '\n')
+                r++;
+            if (*r == ' ')
+                r++;
+            continue;
+        }
+        bol = *r == '\n';
+        *w++ = *r++;
+    }
+    *w = 0;
+    return s;
 }
 
 static int same_but_cut(const char *mine, size_t n, const char *theirs);   /* below, with report_of */
@@ -11672,6 +11701,7 @@ static void section31(void)
                 strips_set((int)k);
                 set("RUN");
                 unwrap(report(), core_a);
+                untrig(core_a);                          /* (the replies of that day have no times) */
                 mine = strchr(core_a, '\n');
                 end = strstr(core_a, "# end");
                 if (better)
@@ -11718,12 +11748,14 @@ static void section31(void)
         /* the report: the packet's line as pkt_emit writes it, in lines of at most 240 characters; a
          * line that starts with '+' continues the one before */
         unsigned longest = unwrap(report(), core_a);
+        int timed = !strncmp(strchr(core_a, '\n') + 1, "trig=", 5);     /* (the time from the trigger first, section 54) */
+        untrig(core_a);
         char *w = want + sprintf(want, "DMX n=512 brk=100us mab=12us len=22684us:");
         for (unsigned s = 1; s <= 512; s++)
             w += sprintf(w, " %u", s & 255);
         sprintf(w, "\n# end\n");
         const char *nl = strchr(core_a, '\n');
-        CHECK(strstr(reply, " events=515 lost=0 weak=0 list=long packets=1 ") && nl && !strcmp(nl + 1, want) && longest <= 240 && longest >= 200 &&
+        CHECK(strstr(reply, " events=515 lost=0 weak=0 list=long packets=1 ") && nl && timed && !strcmp(nl + 1, want) && longest <= 240 && longest >= 200 &&
               count_str(reply, "\n+") >= 8 && reply_n < 4400, "the whole frame's report: %u characters, longest line %u, %u continuation lines",
               reply_n, longest, count_str(reply, "\n+"));
     }
@@ -11748,7 +11780,10 @@ static void section31(void)
         sdraw();
         CHECK(!list_open() && drawn_is("4/4 DMX  180 slots  brk 100 mab 12"), "four frames, the last one's line: '%s'", drawn[0]);
         longest = unwrap(report(), core_a);
-        CHECK(strstr(reply, " events=732 lost=0 weak=0 list=long packets=4 ") && count_str(core_a, "\nDMX n=180 brk=100us mab=12us len=8076us b2b=8316us: 1 2 3 ") == 3 &&
+        unsigned timed = count_str(core_a, "\ntrig=");
+        untrig(core_a);
+        CHECK(strstr(reply, " events=732 lost=0 weak=0 list=long packets=4 ") && timed == 4 &&
+              count_str(core_a, "\nDMX n=180 brk=100us mab=12us len=8076us b2b=8316us: 1 2 3 ") == 3 &&
               count_str(core_a, "\nDMX n=180 brk=100us mab=12us: 1 2 3 ") == 1 &&
               count_str(core_a, " 178 179 180\n") == 4 && count_str(core_a, "\n") == 6 && longest <= 240 && reply_n < 4400 && !strstr(reply, "# cut"),
               "four frames, report: %u characters, longest line %u", reply_n, longest);
@@ -11800,8 +11835,10 @@ static void section31(void)
         /* the report: 4000 characters of packet lines at most, then the line that says where it was cut */
         unsigned longest = unwrap(report(), core_a);
         const char *cut = strstr(reply, "\n# cut at packet 1 of 1\n# end\n"), *nl = strchr(reply, '\n');
+        int timed = nl && !strncmp(nl + 1, "trig=", 5);
+        untrig(core_a);
         CHECK(strstr(reply, " events=2048 lost=52 weak=0 list=long packets=1 ") && cut && nl && cut - nl - 1 <= 4000 && cut - nl - 1 >= 3990 && !cut[30] && reply_n < 4400 &&
-              longest <= 240 && !strncmp(nl + 1, "UART n=2048: 8B B0 D5 FA 9F ", 28), "a report that is cut: %u characters, longest line %u, %s", reply_n,
+              longest <= 240 && timed && !strncmp(strchr(core_a, '\n') + 1, "UART n=2048: 8B B0 D5 FA 9F ", 28), "a report that is cut: %u characters, longest line %u, %s", reply_n,
               longest, cut ? "cut line there" : "no cut line");
     }
     set("PROTO DMX");
@@ -11971,6 +12008,7 @@ static void section32(void)
     set("RUN");
     bad = against_reference("case gen_dmx_inverted_500k_0.bin 1 0 0 1 2");
     unwrap(report(), text);
+    untrig(text);
     CHECK(S.status == ST_OK && S.spb_q8 == 0x200 && S.dec.use_ll && S.dec.invert == 1 && !bad && !area_changed(AREA_LIST_BYTES + 16000) &&
           strstr(text, " status=ok spb=2.00 ") && strstr(text, " weak=0 list=long ") && strstr(text, " pol=inv ") &&
           strstr(text, "\nDMX n=180 brk=176us mab=12us: 1 2 3 4 5 6 7 8 9 10 "), "500 kSa/s: status %u, spb %x, %d events differ from the reference's\n%.300s",
@@ -11988,6 +12026,7 @@ static void section32(void)
         set("RUN");
         bad = against_reference("case gen_dmx_inverted_250k_0.bin 1 0 0 1 1");
         unwrap(report(), text);
+        untrig(text);
         sdraw();
         show31("the generator's frames at 250 kSa/s", 1);
         CHECK(S.status == ST_OK && S.spb_q8 == 0x100 && S.dec.invert == 1 && !bad && strstr(text, " status=ok spb=1.00 ") && strstr(text, " weak=0 list=long ") &&
@@ -17071,7 +17110,7 @@ static void section46(void)
     sdraw();
     CHECK(drawn_is("4/4 DMX  180 slots  brk 100 mab 12"), "46.1 the last frame: no next BREAK: '%s'", drawn[0]);
     S.pkt = 0;
-    unwrap(report(), rep);
+    untrig((unwrap(report(), rep), rep));
     CHECK(count_str(rep, "\nDMX n=180 brk=100us mab=12us len=8076us b2b=8316us: 1 2 3 ") == 3 &&
           count_str(rep, "\nDMX n=180 brk=100us mab=12us: 1 2 3 ") == 1 && strstr(rep, " glitch=0 build="),
           "46.1 the report:\n%.400s", rep);
@@ -17080,13 +17119,13 @@ static void section46(void)
     deep_n = syn_dmx(deep, sizeof deep, 4 << 8, 40, bytes, 513, 20, 1);
     depth_table[1] = deep_n;
     set("RUN");
-    unwrap(report(), rep);
+    untrig((unwrap(report(), rep), rep));
     CHECK(strstr(rep, "\nDMX n=512 brk=100us mab=12us len=22684us: 1 2 3 ") != NULL, "46.2 512 slots: %.200s", strchr(rep, '\n'));
     deep_n = syn_dmx(deep, sizeof deep, 4 << 8, 40, bytes, 514, 20, 1);
     depth_table[1] = deep_n;
     set("RUN");
     sdraw();
-    unwrap(report(), rep);
+    untrig((unwrap(report(), rep), rep));
     CHECK(drawn_is("1/1 DMX  513 slots!  brk 100 mab 12") && strstr(rep, "\nDMX n=513! brk=100us mab=12us len=22728us: 1 2 3 ") != NULL,
           "46.2 513 slots: '%s' / %.200s", drawn[0], strchr(rep, '\n'));
     deep_n = 0;
@@ -17097,14 +17136,14 @@ static void section46(void)
     syn_dmx(sig[0], 8000, 4 << 8, 40, bytes, 10, 20, 10);
     set("RUN");
     sdraw();
-    unwrap(report(), rep);
+    untrig((unwrap(report(), rep), rep));
     CHECK(S.dec.use_ll && drawn_is("1/10 DMX  9 slots  brk 100 mab 12  1262.6Hz!") &&
           strstr(rep, "\nDMX n=9 brk=100us mab=12us len=552us b2b=792us!: 1 2 3 4 5 6 7 8 9\n") != NULL,
           "46.3 frames 792 us apart: '%s' / %.200s", drawn[0], strchr(rep, '\n'));
     strips_set(0);
     set("RUN");
     sdraw();
-    unwrap(report(), rep);
+    untrig((unwrap(report(), rep), rep));
     CHECK(!S.dec.use_ll && drawn_is("1/10 DMX  9 slots  brk 100 mab 12") && strstr(rep, "\nDMX n=9 brk=100us mab=12us: 1 2 3 4 5 6 7 8 9\n") != NULL,
           "46.3 the short list: '%s' / %.200s", drawn[0], strchr(rep, '\n'));
 
@@ -17652,4 +17691,166 @@ static void section53(void)
     set("GEN DMX");
     CHECK(gen_n == 8192 && gen_table[0] == 0 && gen_table[176] == 0x3FFF, "53.5 GEN DMX: %u samples", gen_n);
     set("GEN OFF");
+}
+
+/* ---- section 54: each packet's time from the trigger (item 10) ---------------------------------------------------
+ * "trig=<time> " in front of a packet's line in `:DECode?` and DECODE.TXT (and on USART0): the packet's first sample (its
+ * BREAK, else its first byte) less the trigger's index (ana_trig_index: n/2 - K - offset x samples per division, from the
+ * settings at the decode), over the sample rate; in us, with ns as three decimals above 1 MSa/s, a sign always. Only with
+ * positions (Screen memory = Strips) and settings it can read: not in roll mode, not for a time base name it cannot read. */
+static void section54(void)
+{
+    static char rep[20000];
+    static uint8_t bytes[16];
+    const char *keep_tb = tb_text[f_tb_idx];
+    printf("section 54\n");
+    f_mode = 0;
+    f_stopped = 1;
+    f_roll = 0;
+    f_hpos = 0;
+    f_rate_idx = 13;                                     /* 1 MSa/s */
+    f_depth_idx = 1;
+    depth_table[1] = 8000;
+    tb_text[f_tb_idx] = "500us";
+    for (unsigned k = 0; k < sizeof bytes; k++)
+        bytes[k] = (uint8_t)k;
+    set("PROTO DMX");
+    set("BAUD 250000");
+
+    /* 54.1 ten frames 792 us apart, the first BREAK at sample 160 (40 bits of lead at 4 samples a bit); 8K, 500 us/div,
+     * offset 0: the trigger at 3936 */
+    strips_set(1);
+    memset(sig[0], 26, sizeof sig[0]);
+    syn_dmx(sig[0], 8000, 4 << 8, 40, bytes, 10, 20, 10);
+    set("RUN");
+    unwrap(report(), rep);
+    CHECK(S.status == ST_OK && S.dec.use_ll && strstr(rep, "\ntrig=-3776us DMX n=9 brk=100us mab=12us len=552us b2b=792us!: 1 2 3 ") &&
+          strstr(rep, "\ntrig=-2984us DMX n=9 ") && strstr(rep, "\ntrig=+184us DMX n=9 ") && count_str(rep, "\ntrig=") == pkt_count(&S.dec),
+          "54.1 the frames' times: %.300s", strchr(rep, '\n'));
+
+    /* 54.2 offset +2 div (hpos 50): the trigger 1000 samples earlier. The times are the decode's: a change of the offset after
+     * it (a pan of the stopped capture) does not move them */
+    f_hpos = 50;
+    set("RUN");
+    f_hpos = 0;
+    unwrap(report(), rep);
+    CHECK(strstr(rep, "\ntrig=-2776us DMX n=9 ") && strstr(rep, "\ntrig=+1184us DMX n=9 "), "54.2 offset +2 div: %.200s", strchr(rep, '\n'));
+
+    /* 54.3 4K: K = 48, the trigger at 1952 */
+    f_depth_idx = 0;
+    set("RUN");
+    unwrap(report(), rep);
+    CHECK(strstr(rep, "\ntrig=-1792us DMX n=9 ") != NULL, "54.3 4K: %.200s", strchr(rep, '\n'));
+    f_depth_idx = 1;
+
+    /* 54.4 none: the short list (no positions), roll mode, a time base name it cannot read */
+    strips_set(0);
+    set("RUN");
+    CHECK(S.status == ST_OK && !strstr(report(), "trig="), "54.4 the short list: %.200s", strchr(reply, '\n'));
+    strips_set(1);
+    f_roll = 1;
+    set("RUN");
+    CHECK(S.status == ST_OK && !strstr(report(), "trig="), "54.4 roll mode: %.200s", strchr(reply, '\n'));
+    f_roll = 0;
+    tb_text[f_tb_idx] = "?";
+    set("RUN");
+    CHECK(S.status == ST_OK && !strstr(report(), "trig="), "54.4 a time base it cannot read: %.200s", strchr(reply, '\n'));
+    tb_text[f_tb_idx] = "500us";
+
+    /* 54.5 the text: us, three decimals (ns) above 1 MSa/s, a sign always */
+    {
+        char t[24];
+        static const struct { int32_t d; uint8_t rate; const char *want; } c[] = {
+            {-3776, 13, "-3776us"}, {0, 13, "+0us"}, {184, 13, "+184us"}, {-3776, 5, "-60.416us"}, {7, 3, "+0.056us"},
+            {-1, 0, "-0.001us"}, {4000, 22, "+800000us"}, {-1234, 9, "-123.400us"},
+        };
+        for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+            *trig_text(t, c[i].d, RATES[c[i].rate]) = 0;
+            CHECK(!strcmp(t, c[i].want), "54.5 %d samples at %u Sa/s: '%s' ('%s')", (int)c[i].d, (unsigned)RATES[c[i].rate], t, c[i].want);
+        }
+    }
+
+    /* 54.6 DECODE.TXT: "t=<s since power-on> trig=<time> DMX ..." */
+    log_len = 0;
+    log_text[0] = 0;
+    set("FILTER DMX");
+    set("LOG ON");
+    f_stopped = 0;
+    set("HUNT");
+    decode_task(2);
+    f_stopped = 1;
+    decode_task(2);
+    CHECK(S.logged >= 1 && strstr(log_text, " trig=-3776us DMX n=9 ") != NULL, "54.6 the log: %u rows, %.200s", S.logged, log_text);
+    set("STOP");
+    set("LOG OFF");
+    set("FILTER ANY");
+
+    /* 54.7 the Details list's title has the packet's time ("PACKET 1/10 -3776us"); the Hex view's (every event) has none */
+    set("RUN");
+    S.view = VIEW_AUTO;
+    S.pkt = 0;
+    res_toggle();
+    sdraw();
+    CHECK(list_open() && any_drawn("PACKET 1/10 -3776us"), "54.7 Details of the first frame: '%s'", drawn[0]);
+    res_toggle();
+    S.pkt = 5;
+    res_toggle();
+    sdraw();
+    CHECK(list_open() && any_drawn("PACKET 6/10 +184us"), "54.7 Details of the sixth frame: '%s'", drawn[0]);
+    res_toggle();
+    S.pkt = 0;
+    S.view = VIEW_HEX;
+    res_toggle();
+    sdraw();
+    {
+        int timed = 0;
+        for (unsigned i = 0; i < n_draws; i++)
+            timed |= strstr(drawn[i], "EVENTS ") && strstr(drawn[i], "us");
+        CHECK(list_open() && any_drawn("EVENTS ") && !timed, "54.7 the Hex view's Details: '%s'", drawn[0]);
+    }
+    res_toggle();
+    S.view = VIEW_AUTO;
+
+    strips_set(0);
+    tb_text[f_tb_idx] = keep_tb;
+    set("BAUD AUTO");
+}
+
+/* ---- section 55: the polarity of a UART-type decode (step 55) ---------------------------------------------------
+ * Records of the generator's DMX frames (50 slots, 4096 us apart, a long idle between them) taken on the scope at 1 MSa/s
+ * (tools/gen_protocol_test.py dmx_1M_refresh, 2026-12-07): two that begin inside a frame and one that begins in the
+ * idle. Read the right way up, the bytes before the decoder is in step (no idle of a whole frame, no BREAK yet) have
+ * framing errors; read upside down the rest is rubbish without framing errors. The polarity is chosen by the bytes after
+ * the decoder got in step: both clean = the set polarity stays. Before step 55 the two first records came out pol=inv. */
+static void section55(void)
+{
+    static char rep[20000];
+    static const char *const rec[] = {"data/gen_dmx50_1M_pol_inv_0.bin", "data/gen_dmx50_1M_pol_inv_1.bin",
+                                      "data/gen_dmx50_1M_pol_norm.bin"};
+    printf("section 55\n");
+    f_mode = 0;
+    f_stopped = 1;
+    f_rate_idx = 13;                                     /* 1 MSa/s */
+    f_depth_idx = 1;
+    depth_table[1] = 8000;
+    set("PROTO DMX");
+    set("BAUD 250000");
+    set("FORMAT 8N1");
+    for (unsigned r = 0; r < 3; r++) {
+        if (!load(rec[r], 0)) {
+            SKIP("55 %s missing", rec[r]);
+            continue;
+        }
+        for (int strips = 1; strips >= 0; strips--) {
+            strips_set(strips);
+            set("RUN");
+            unwrap(report(), rep);
+            untrig(rep);
+            CHECK(S.status == ST_OK && !S.dec.invert && strstr(rep, " pol=norm ") && strstr(rep, "\nDMX n=50 brk=176us mab=12us") &&
+                  !strstr(rep, "\nSC "), "55 %s, strips %s: pol=%s\n%.300s", rec[r], strips ? "on" : "off", S.dec.invert ? "inv" : "norm",
+                  strchr(rep, '\n'));
+        }
+    }
+    strips_set(0);
+    set("BAUD AUTO");
 }

@@ -80,7 +80,13 @@ def core(report):
     """A :DECode? reply without what differs between two machines: time, strips, build, sample rate."""
     lines = report.replace("\r", "").strip().split("\n")
     lines[0] = re.sub(r" (up|sf|sp|st|build|rate|tries|logged|theme)=\S+", "", lines[0])
-    return "\n".join(lines)
+    return untrig("\n".join(lines))
+
+
+def untrig(text):
+    """Without each packet line's time from the trigger (`trig=<time> `, build 29372294 on): it comes from the time
+    base and offset of the machine that decoded, which differ between the emulator and the host test."""
+    return re.sub(r"(^|\n)trig=\S+ ", r"\1", text)
 
 
 def host_report(path, strips):
@@ -186,7 +192,7 @@ def decodes(new, out):
     want_line = "DMX n=235 brk=100us mab=12us: " + " ".join(str(k) for k in range(1, 236))
     for strips in (0, 1):
         reply, rec = decode(new, frame_3spb(), strips)
-        joined = reply.replace("\n+", "")
+        joined = untrig(reply.replace("\n+", ""))
         print("      " + reply.split("\n")[0])
         if strips:
             check(" spb=3.00 events=238 lost=0 weak=0 list=long packets=1 " in reply and joined.split("\n")[1] == want_line and

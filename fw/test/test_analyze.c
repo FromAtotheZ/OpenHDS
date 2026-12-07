@@ -522,10 +522,37 @@ static int run_file(int argc, char **argv)
     return 0;
 }
 
+/* item 10: the trigger's index, against captures measured on the scope (tools/trigger_position.py, 2026-12-06: the one
+ * rising edge of the generator's pulse in a single-shot record) */
+static void test_trig(void)
+{
+    static const struct { uint32_t depth, rate; const char *tb; int32_t hpos, at; } m[] = {
+        {8000, 1000000, "500us", 0, 3936},       {8000, 1000000, "500us", 50, 2936},     {8000, 1000000, "500us", -50, 4936},
+        {4000, 500000, "500us", 0, 1952},        {4000, 500000, "500us", -50, 2452},     {8000, 5000000, "100us", 50, 2936},
+        {8000, 62500000, "10us", 150, 186},      {8000, 62500000, "10us", -150, 7686},   {4000, 62500000, "5.0us", 150, 77},
+        {4000, 62500000, "5.0us", -150, 3827},   {8000, 125000000, "5.0us", 0, 3936},    {8000, 12500000, "50us", -150, 7686},
+        {8000, 10000, "50ms", -150, 6936},       {4000, 12500, "20ms", 150, 452},        {8000, 250000, "2.0ms", -50, 4936},
+    };
+    for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++) {
+        int32_t at = ana_trig_index(m[i].depth, m[i].rate, m[i].tb, m[i].hpos);
+        CHECK(at == m[i].at, "trigger %u: %u samples, %u Sa/s, %s, hpos %d: %d (measured %d)", i, (unsigned)m[i].depth,
+              (unsigned)m[i].rate, m[i].tb, (int)m[i].hpos, (int)at, (int)m[i].at);
+    }
+    /* a whole second, nanoseconds; what it cannot read */
+    CHECK(ana_trig_index(8000, 100, "1.0s", 25) == 3836, "1.0s: %d", (int)ana_trig_index(8000, 100, "1.0s", 25));
+    CHECK(ana_trig_index(8000, 1000000000, "500ns", 25) == 3436, "500ns: %d", (int)ana_trig_index(8000, 1000000000, "500ns", 25));
+    CHECK(ana_trig_index(8000, 1000000, "", 0) == ANA_NO_TRIG && ana_trig_index(8000, 1000000, "us", 0) == ANA_NO_TRIG &&
+          ana_trig_index(8000, 1000000, "500xs", 0) == ANA_NO_TRIG && ana_trig_index(8000, 1000000, NULL, 0) == ANA_NO_TRIG &&
+          ana_trig_index(8000, 0, "500us", 0) == ANA_NO_TRIG, "an unreadable time base or no rate gave an index");
+    CHECK(ana_trig_index(8000, 1000000000, "1000s", -2000000000) == ANA_NO_TRIG, "an index past 2^31 was given");
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 3)
         return run_file(argc, argv);
+    printf("Trigger index:\n");
+    test_trig();
     printf("Meas:\n");
     test_meas();
     printf("FFT:\n");

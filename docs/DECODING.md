@@ -187,6 +187,21 @@ the decode counts them (UART, DMX and LIN; since build 29349437): the result lin
 view's header says the same, and `:DECode?` has `glitch=3`. A glitch count on a quiet line points at
 interference or a missing termination.
 
+**Time from the trigger** (since build 29372294). With Screen memory = Strips, each packet's line over USB and in
+`DECODE.TXT` starts with the time from the trigger to the packet's start (its break, else its first byte's start
+bit): `trig=-3776us DMX n=9 ...`, `trig=+0.080us UART n=1: 00`. In µs, with the nanoseconds as three decimals
+above 1 MSa/s; a packet before the trigger has a minus. On the scope, the Details list's title has the same time
+behind the packet's number (`PACKET 1/10 -3776us`, since build 29377627; left out where the title has no room). The scope does not say where its trigger is in the record:
+the time comes from a rule measured on an HDS2202S (analysis/NOTES.md, "Trigger position in the true record") and
+the settings at the decode - memory depth, time base and horizontal offset. Pan or zoom a stopped capture after
+its decode and the times stay the decode's; decode a capture after panning it and they are off by the pan. Not
+there in roll mode, under 1 kSa/s, or with Screen memory = Full (that list has no positions). Checked on the scope
+with its generator (`tools/trig_time_test.py`): a byte whose start bit fired the trigger reads `trig=+0.000us`
+(one case -0.080 µs, one sample) at 4K and 8K, 250 kSa/s to 12.5 MSa/s, offsets -2 to +3 divisions. Other models
+than the HDS2202S were not measured.
+
+![Details of a DMX frame on the scope: the title "PACKET 2/3 -320us", the frame began 320 µs before the trigger](img/decode_details_trig.png)
+
 ## The analysis modes
 
 These modes measure the captured signal instead of decoding it. The first line of the result is on the screen;
@@ -251,6 +266,12 @@ THD, the five peaks and Blackman came with build 29347535, as did the Meas marks
   position in the capture.
 - About one read of the sample memory in a hundred is one sample early or late as a whole. It does not change
   what is decoded.
+- Upside down: when a UART, DMX, LIN or Modbus decode has errors, the scope also reads the line upside down (a pair
+  wired the other way round) and keeps the better reading; `:DECode?` then says `pol=inv`. Since build 29374159 it
+  judges only by the bytes after the decoder got in step (after an idle of a whole frame, or a break): a capture
+  that begins inside a frame has errors before that either way, and a DMX line read upside down can look clean
+  (its idle between frames becomes a long break). Before, such captures could come out `pol=inv` now and then. If
+  both readings are equally clean, the one set in Format stays.
 - An RS-485 bus can show three levels: the strongest transmitter's high and low, and the released bus in between,
   where nobody drives. The scope's threshold lies between the lowest level and the next one up, so a released bus
   reads as idle. A weaker transmitter whose low level is as high as the released level cannot be told from a

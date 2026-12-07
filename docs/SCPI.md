@@ -96,7 +96,7 @@ untaken for 100 ms, or takes more than 2 s for the whole transfer, gets no more 
 | `:DECode FILTER <name>` | What a hunt stops on: `Any`, `RDM`, `Resp`, `NACK`, `Error`, `PID`, `UID`, `DMX`, `Disc` (the first three letters count) | every release |
 | `:DECode OPT <n>` | The option of an analysis mode, one digit: Math 0 = CH1 - CH2, 1 = CH1 + CH2, 2 = average, 3 = envelope; FFT 0 = Hann, 1 = rectangle, 2 = Blackman (since 29347535); Mask: the tolerance, 0 to 3 = 2, 4, 8, 16 codes; Pulse 0 to 3 = any, short, long, runt. Taken modulo the mode's number of options; nothing outside an analysis mode | every release |
 | `:DECode LEARN` | Mask: takes the stopped capture as the good example; Pulse: takes its limits from it | every release |
-| `:DECode LOG ON`, `LOG OFF` | Log to file. With it on, a hunt does not stop at a match: it goes on and appends what it decodes to `DECODE.TXT` on the scope's drive, until `STOP`. In multimeter mode the same switch is the meter's Log to file (`DMM.TXT`) | every release |
+| `:DECode LOG ON`, `LOG OFF` | Log to file. With it on, a hunt does not stop at a match: it goes on and appends what it decodes to `DECODE.TXT` on the scope's drive, until `STOP` (a line per packet: `t=<s since power-on> `, since 29372294 with Strips `trig=<time> `, then the packet's text). In multimeter mode the same switch is the meter's Log to file (`DMM.TXT`) | every release |
 | `:DECode LOG CLEAR` | Empties the packet log (the list on the scope, and `:DECode? L`) | every release |
 | `:DECode GEN DMX`, `RDM`, `INV`, `OFF` | The signal generator plays a DMX frame (180 slots, slot k holds k), an RDM discovery request (DISC_UNIQUE_BRANCH) every 8.192 ms, the DMX frame upside down (to test the polarity handling), or its own waveform again. A model without a generator ignores it | every release |
 | `:DECode GEN CLEAR`, `GEN L <code> <count>`, `GEN PLAY <ns>` | A waveform from the PC in the generator's table (8,192 samples), for testing a decoder with a known signal: `CLEAR` starts at the table's first sample; each `L` adds `count` (1 to 9999) samples of the level `code` (0 = the generator's low level, 16383 its high one, values between in proportion: three-level signals are possible); `PLAY` fills the rest of the table with the last level and plays it at one sample per `ns` nanoseconds (40 to 1,000,000). The output switch, amplitude and offset stay as set (`:CHANnel ON` switches the output on). The scope keeps only a few commands queued: send the next `L` only after the reply to a short query (`:MODe?`), or some are lost. `tools/gen_protocol_test.py` uses it. A model without a generator ignores it | 29362076 |
@@ -193,7 +193,11 @@ reply that starts with `# caps` says what the build has; one that starts with `#
 Then one data line per packet, as the Serial out setting sends it (`DMX n=180 brk=176us mab=12us: 1 2 3 ...`; the
 text is meant for people). Since 29349437 a DMX frame's line can also have `len=` (from its break to the end of its
 last slot) and `b2b=` (to the next frame's break; `!` under 1196 µs) in µs, with Screen memory = Strips, and `n=513!`
-marks more than 512 slots. The packet lines of one report are at most 4,000 characters; where that runs out comes
+marks more than 512 slots. Since 29372294, with Screen memory = Strips, a packet line starts with `trig=<time> `:
+the time from the trigger to the packet's start (its break, else its first byte's start bit) in µs with a sign, the
+nanoseconds as three decimals above 1 MSa/s (`trig=-3776us`, `trig=+0.080us`); from the depth, time base and
+horizontal offset at the decode (DECODING.md, "Time from the trigger"); not in roll mode or under 1 kSa/s. A reader
+that wants the old text takes the first word off when it starts with `trig=`. The packet lines of one report are at most 4,000 characters; where that runs out comes
 `# cut at packet <k> of <n>` (packet k is not whole, the ones after it are missing; the scope's own views have them
 all). In an analysis mode, its result lines follow. Then `# end`.
 
