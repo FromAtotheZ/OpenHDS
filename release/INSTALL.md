@@ -5,8 +5,8 @@ firmware file for your model, you copy it onto the scope, and switch it off and 
 with OWON's own file ([Going back to OWON's firmware](#going-back-to-owons-firmware)).
 
 **Good to know**
-- OpenHDS has been developed and used on an **HDS2202S**. The other models in the table run the same program but
-  have not been tried on their hardware yet: if you try yours, a short report helps
+- OpenHDS has been developed and used on an **HDS2202S**. The other models in the table run the same program and
+  should work, but have not been tried yet: if you try yours, a short report helps
   ([If you try it on an untested model](#if-you-try-it-on-an-untested-model)).
 - Should an install ever leave the scope dark, it can be written back with a debug probe (SWD). If you have one,
   a backup before the first install makes that easy: [docs/RECOVERY.md](../docs/RECOVERY.md).
@@ -21,11 +21,11 @@ each model gets the same OpenHDS, made from OWON's own file for that model.
 | Your model | OWON's file you need (entry on OWON's download page) | Status |
 |---|---|---|
 | HDS2202S | HDS2202S_V2 (V2.5.1) | **tested** |
-| HDS3202S | HDS3202S_V2 (V2.5.1) | not tested; the same FPGA design as the tested model |
-| HDS2202 | HDS2202_V2 (V2.5.1) | not tested; the same FPGA design; no generator, so the generator features do nothing |
-| HDS2102S, HDS2102, HDS310S | HDS2102S_V4, HDS2102_V4, HDS310S_V4 (V4.7.1) | not tested; 100 MHz board with its own FPGA design |
-| HDS242S, HDS242, HDS272, HDS307S | HDS242S_V8, HDS242_V8, HDS272_V8, HDS307S_V8 (V8.8.2) | not tested; older board generation with its own FPGA design |
-| HDS272S, **only if its About page shows V8.x** | HDS272_V8 (V8.8.2): the HDS272's file | not tested; see below |
+| HDS3202S | HDS3202S_V2 (V2.5.1) | should work; not tried on one yet |
+| HDS2202 | HDS2202_V2 (V2.5.1) | should work; not tried on one yet. It has no generator, so the generator features do nothing |
+| HDS2102S, HDS2102, HDS310S | HDS2102S_V4, HDS2102_V4, HDS310S_V4 (V4.7.1) | should work; not tried on one yet |
+| HDS242S, HDS242, HDS272, HDS307S | HDS242S_V8, HDS242_V8, HDS272_V8, HDS307S_V8 (V8.8.2) | should work; not tried on one yet |
+| HDS272S, **only if its About page shows V8.x** | HDS272_V8 (V8.8.2): the HDS272's file | should work; not tried on one yet (see below) |
 
 **The HDS272S on V8.** OWON offers no V8 file for the HDS272S. Its files of every other version are the HDS272's
 with another model name and nothing else changed, so the page makes the HDS272S file from OWON's HDS272 V8 file.

@@ -49,14 +49,12 @@ def entry(model, version):
     return f"{DISPLAY.get(model, model)}_V{version.lstrip('V').split('.')[0]}"
 
 
+TESTED_TEXT = "tested: developed and used on one"
+UNTRIED_TEXT = "should work; not tried on one yet"
+
+
 def tier(model):
-    if model in TESTED:
-        return "tested on real hardware"
-    if model.startswith("HDS2202"):
-        return "not tested: same FPGA design as the tested model"
-    if model.endswith("_LS"):
-        return "not tested: 100 MHz board, other FPGA design"
-    return "not tested: older board generation, other FPGA design"
+    return TESTED_TEXT if model in TESTED else UNTRIED_TEXT
 
 
 def sha256_file(path):
@@ -134,7 +132,7 @@ def main(argv):
                 patches.append(p2)
                 print(f"  {file_name}.hdspatch  {len(p2):,} bytes  (from OWON's {DISPLAY.get(model, model)} file; {when})")
             rows.append((f"{disp} ({start[:-1]} only)", derived, f"{entry(model, version)} ({version})", len(stock),
-                         hashlib.sha256(stock).hexdigest(), f"not tested: {when}; older board generation, other FPGA design",
+                         hashlib.sha256(stock).hexdigest(), f"{UNTRIED_TEXT} ({when})",
                          f"{head}_build{n}{tail}"))
     if not patches:
         print("Not done. No OWON file in the folder carries the program our patch is built on.")
@@ -146,7 +144,7 @@ def main(argv):
     with open(os.path.join(out, "models.md"), "w", encoding="utf-8", newline="\n") as f:
         f.write("| Model | OWON's file (download page entry) | Patch file | Internal name | Its size | Its SHA-256 | Status |\n"
                 "|---|---|---|---|---|---|---|\n")
-        for disp, model, version, size, sha, t, name in sorted(rows, key=lambda r: (r[5] != "tested on real hardware", r[0])):
+        for disp, model, version, size, sha, t, name in sorted(rows, key=lambda r: (r[5] != TESTED_TEXT, r[0])):
             f.write(f"| {disp} | {version} | `{name}.hdspatch` | `{model}` | {size:,} | `{sha}` | {t} |\n")
         for derived, (source, start, when) in sorted(DERIVED.items()):
             if any(r[1] == derived for r in rows):
