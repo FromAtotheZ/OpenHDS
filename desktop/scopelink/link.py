@@ -52,6 +52,8 @@ from .transport import UsbTransport
 
 READ_SLICE = 0.05                        # seconds per read while waiting for a reply
 TEXT_LIMIT = 5.0                         # a multi-line reply is never read for longer than this
+LATE_QUIET = 1.0                         # after a read-back asked more than once: quiet this long, so a late
+LATE_LIMIT = 6.0                         # answer to an earlier question is dropped (the held-back ones come at once, right after)
 DMM_OFF_MODES = {0: "OSC", 1: "AG"}      # `# dmm off mode=<n>` (fw/meter.c meter_reply) in the words of :MODe?
 TEXT_END = (b"\n# end\n", b"\n# end\r\n")   # the last line of a :DECode? report: a whole line, behind another
 
@@ -584,10 +586,20 @@ class Link:
         if not (entry.readback and entry.can_query):
             return None
         readback = build_query(entry.path)
-        try:
-            return self._exchange(readback)
-        except ReplyTimeout:
-            raise ReplyTimeout(f"{command} was sent once; no answer to the read-back {readback}", sent=True) from None
+        deadline, asked = time.perf_counter() + entry.readback_wait * self._scale, 0
+        while True:                                                  # (a scope deaf after the set: ask again, readback_wait)
+            asked += 1
+            try:
+                value = self._exchange(readback)
+            except ReplyTimeout:
+                if time.perf_counter() < deadline:
+                    continue
+                more = f" ({asked} times in {entry.readback_wait:g} s)" if asked > 1 else ""
+                raise ReplyTimeout(f"{command} was sent once; no answer to the read-back {readback}{more}",
+                                   sent=True) from None
+            if asked > 1:                                            # an earlier question may be answered late: not
+                self._drain(max(self._drain_quiet, LATE_QUIET * self._scale), LATE_LIMIT * self._scale)   # a reply
+            return value
 
     def _recover(self):
         """After a timeout: drain, then one *IDN? probe. False = the link is lost."""

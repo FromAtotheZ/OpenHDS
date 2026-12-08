@@ -276,7 +276,13 @@ The first page (called Bench before December 2026).
   again later without a scope. The file is a numpy `.npz` archive with a JSON description inside;
   the format is written down at the top of `scopeapp/session.py`.
 - **Compact window.** A small window with only the picture, Run / Stop and the four settings used
-  most.
+  most. On the Multimeter, Generator and Bode pages it keeps the page's main display; the mode strip
+  (which mode the scope is in, and the switches) is left out there and comes back with the full window.
+  **Show** on its bar picks what it keeps, per page: the Oscilloscope's controls, picture and packet
+  line; the Multimeter's reading, Min / Max / Avg and trend (the reading alone makes a small voltage
+  display); the Generator's output and preview; the Bode plot's gain and phase. One part always stays.
+  With everything ticked the window is 760 × 520 as before; with less it fits what is left. The choice
+  is kept per page in `settings.json` beside the `sessions` folder, also after a restart.
 
 ### Remote
 
@@ -343,9 +349,10 @@ with the sensor's settings, the limit alarm's (`alarm= hi= lo=`), the value and 
 
 - **The mode strip** at the top says which mode the scope is in. In any other mode the multimeter
   does not answer, so nothing is read or set and the page says so; "Switch to multimeter mode"
-  asks first and then switches. "Switch to oscilloscope mode" is there, on this page and on the
-  Generator page, whenever the scope is not an oscilloscope. The app never changes the mode by
-  itself, and it does not switch back when you leave the page.
+  asks first and then switches. "Switch to oscilloscope mode" is there, on this page, on the
+  Generator page and in the line under the Oscilloscope page's plot, whenever the scope is not an
+  oscilloscope. The app never changes the mode by itself, and it does not switch back when you leave
+  the page.
 - **The reading**, large, with the function, the range, HOLD and REL. With the combined reply it
   is the scope's own digits and unit (`12.34 mV`), and an overload is "OL", in red, and in none of
   the numbers.
@@ -488,6 +495,10 @@ mode strip at the top has the switch.
   the phase where the gain falls through 0 dB). The phase is unwrapped from the lowest frequency.
   Figures are interpolated between the two points around them in log frequency: use 10 points a
   decade or more for corners within about 1 %.
+- **The plots** keep still while a sweep comes in: the frequency axis shows the sweep's whole span from
+  the first point on, and the points fill it in from the left; the gain and phase axes only grow as
+  new values need room (at least 6 dB and 30° tall, so a flat curve is not blown up). Drag sideways
+  to look closer; a refresh keeps that, a new sweep shows its span again.
 - **Points**: a table of frequency, gain, phase, both amplitudes (Vpp), repeats and a note (no
   trigger, clipped, too weak). **Export CSV** writes the points and the figures.
 - **What it changes on the scope**, all of it written down first and put back at the end (also after

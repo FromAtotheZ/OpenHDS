@@ -127,8 +127,8 @@ class RemoteView(QtWidgets.QWidget):
         self.status = StatusLine()
         outer.addWidget(self.status)
 
-    def set_compact(self, on):
-        """Compact mode of the window: the scope's screen with its F keys; the key panel goes."""
+    def set_compact(self, on, parts=None):
+        """Compact mode of the window: the scope's screen with its F keys; the key panel goes (nothing to pick)."""
         self.keys_holder.setVisible(not on)
 
     # ---- building ----

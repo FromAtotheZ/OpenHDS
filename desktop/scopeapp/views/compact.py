@@ -14,6 +14,7 @@ STEPPERS = (  # path, prefix, colour, tip
     (":CH2:SCALe", "2 ", theme.CH2, "Channel 2 volts per division"),
     (":TRIGger:EDGe:LEVel", "T ", theme.TRIGGER, "Trigger level"),
 )
+COMPACT_PARTS = (("controls", "Controls"), ("picture", "Picture"), ("packet", "Packet line"))   # what it can keep (Show)
 
 
 class CompactView(QtWidgets.QWidget):
@@ -26,7 +27,7 @@ class CompactView(QtWidgets.QWidget):
         outer = vbox(self, 0)
         bar = frame("toolbar")
         top = hbox(bar, 6, (8, 8, 8, 8))
-        pill = QtWidgets.QFrame()
+        pill = self.pill = QtWidgets.QFrame()
         pill.setFixedHeight(32)
         pill.setStyleSheet(f"QFrame {{ background: {theme.RAIL}; border: 1px solid {theme.LINE}; border-radius: 6px; }} "
                            f"QLabel {{ border: 0; }}")
@@ -50,17 +51,21 @@ class CompactView(QtWidgets.QWidget):
             top.addWidget(stepper)
             self.steppers[path] = (stepper, prefix)
         top.addStretch(1)
+        self.parts_button = button("Show", "tiny", tip="What compact mode shows")      # (its menu: the window fills it in)
+        self.parts_button.setStyleSheet("QPushButton { min-height: 30px; max-height: 30px; padding: 0 10px; }")
+        self.parts_button.setMenu(QtWidgets.QMenu(self.parts_button))
+        top.addWidget(self.parts_button)
         self.back = button("", icon="expand", tip="Back to the full window")
         self.back.setStyleSheet("QPushButton { min-height: 30px; max-height: 30px; padding: 0 8px; }")
         self.back.clicked.connect(self.backAsked)
         top.addWidget(self.back)
         outer.addWidget(bar)
-        holder = QtWidgets.QWidget()
+        holder = self.holder = QtWidgets.QWidget()
         inside = vbox(holder, 0, (8, 8, 8, 8))
         self.plot = PlotBlock(with_lane=False, compact=True)
         inside.addWidget(self.plot)
         outer.addWidget(holder, 1)
-        foot = frame("statusbar")
+        foot = self.foot = frame("statusbar")
         foot.setMinimumHeight(30)
         line = hbox(foot, 12, (10, 4, 10, 4))
         self.state_icon = IconLabel(None, 12)
@@ -80,6 +85,14 @@ class CompactView(QtWidgets.QWidget):
         outer.addWidget(foot)
         state.changed.connect(self.refresh)
         self.refresh()
+
+    def set_parts(self, parts=None):
+        """Which of COMPACT_PARTS show (all when None). Show and the way back stay whatever is chosen."""
+        keep = set(parts) if parts else {key for key, _ in COMPACT_PARTS}
+        for widget in (self.pill, self.run, *(stepper for stepper, _ in self.steppers.values())):
+            widget.setVisible("controls" in keep)
+        self.holder.setVisible("picture" in keep)
+        self.foot.setVisible("packet" in keep)
 
     def refresh(self):
         for path, (stepper, prefix) in self.steppers.items():

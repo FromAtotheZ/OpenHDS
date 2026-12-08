@@ -72,11 +72,12 @@ class Hint(QtWidgets.QFrame):
         layout.addWidget(self.link)
         self.link.clicked.connect(self.linkClicked)
 
-    def set(self, text, link=""):
+    def set(self, text, link="", enabled=True):
         self.text.setText(text)
         self.text.setToolTip(text)
         self.link.setText(link)
         self.link.setVisible(bool(link))
+        self.link.setEnabled(enabled)
 
 
 class BenchView(QtWidgets.QWidget):

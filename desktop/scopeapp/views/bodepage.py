@@ -26,6 +26,10 @@ pg.setConfigOptions(antialias=False, useOpenGL=False)
 COLUMNS = [Column("Frequency", 108, True), Column("Gain", 92, True), Column("Phase", 84, True), Column("CH1 Vpp", 92, True),
            Column("CH2 Vpp", 92, True), Column("n", 36, True), Column("Note")]
 GAIN_COLOUR, PHASE_COLOUR, MARK_COLOUR = theme.CH2, theme.CH1, theme.TRIGGER
+X_PAD = 0.03                                            # room either side of the sweep's span, of its width in decades
+Y_PAD = 0.08                                            # room above and below the values
+COMPACT_PARTS = (("gain", "Gain"), ("phase", "Phase"))             # what compact mode can keep
+GAIN_MIN_SPAN, PHASE_MIN_SPAN = 6.0, 30.0               # dB, degrees: the least height of the value axes
 FIELDS = (("start", "Start", "freq", "e.g. 10, 1k, 2.5 MHz"), ("stop", "Stop", "freq", "e.g. 100k"),
           ("amplitude", "Amplitude", "volt", "Vpp, e.g. 1, 500 mV"))
 
@@ -80,6 +84,7 @@ class BodePlot(QtWidgets.QWidget):
                 line.hide()
                 plot.addItem(line, ignoreBounds=True)
                 self.marks.setdefault(name, []).append(line)
+        self._span, self._shown, self._y = None, 0, {}          # what the ranges were set for (set_points)
         self.labels = {}
         for name in ("f1", "f2", "f0"):
             text = pg.TextItem(name, color=MARK_COLOUR, anchor=(0.5, 0.0))
@@ -88,8 +93,12 @@ class BodePlot(QtWidgets.QWidget):
             self.gain.addItem(text, ignoreBounds=True)
             self.labels[name] = text
 
-    def set_points(self, points, analysis):
-        """Draw a sweep's points (bode.Point) and mark its figures (bode.Analysis)."""
+    def set_points(self, points, analysis, span=None):
+        """Draw a sweep's points (bode.Point) and mark its figures (bode.Analysis). `span` = (first, last) frequency
+        the sweep plans: the frequency axis shows all of it from the first point on, so the points fill it in from the
+        left instead of the axis widening with every point (2026-12-07). The gain and phase axes only grow while
+        points come in, and get a least height (a flat curve is not blown up). A refresh with nothing new changes no
+        range, so a zoom stays; a new sweep (a span or fewer points than before) starts the ranges anew."""
         drawn = [p for p in points if p.gain is not None]
         f = np.array([p.freq for p in drawn], dtype=float)
         g = np.array([p.gain for p in drawn], dtype=float)
@@ -107,9 +116,32 @@ class BodePlot(QtWidgets.QWidget):
             self.labels[name].setVisible(value is not None)
             if value is not None:
                 self.labels[name].setPos(math.log10(value), top)
-        if len(f):
-            for plot in (self.gain, self.phase):
-                plot.getPlotItem().enableAutoRange()
+        if not len(f):
+            return
+        lo, hi = span if span else (float(f.min()), float(f.max()))
+        if (lo, hi) != self._span or len(points) < self._shown:      # a new sweep: its whole span, the value ranges anew
+            self._span, self._y = (lo, hi), {}
+            a, b = math.log10(lo), math.log10(hi)
+            pad = max(b - a, 0.2) * X_PAD
+            self.gain.setXRange(a - pad, b + pad, padding=0)          # (the phase plot's axis is linked to it)
+        self._shown = len(points)
+        self._grow(self.gain, "gain", g, GAIN_MIN_SPAN)
+        self._grow(self.phase, "phase", ph[np.isfinite(ph)], PHASE_MIN_SPAN)
+
+    def _grow(self, plot, name, values, least):
+        """The value axis: as it was, widened to what came in (never narrower), at least `least` tall."""
+        if not len(values):
+            return
+        lo, hi = float(np.min(values)), float(np.max(values))
+        before = self._y.get(name)
+        if before:
+            lo, hi = min(lo, before[0]), max(hi, before[1])
+        if hi - lo < least:
+            mid = (hi + lo) / 2
+            lo, hi = mid - least / 2, mid + least / 2
+        if (lo, hi) != before:
+            self._y[name] = (lo, hi)
+            plot.setYRange(lo, hi, padding=Y_PAD)
 
 
 class BodePage(QtWidgets.QWidget):
@@ -209,10 +241,14 @@ class BodePage(QtWidgets.QWidget):
         layout.addStretch(1)
         return aside
 
-    def set_compact(self, on):
-        """Compact mode of the window: the plot only."""
-        for part in (self.aside, self.table_card):
+    def set_compact(self, on, parts=None):
+        """Compact mode of the window: the plot only (no settings, table or mode strip); of its gain and phase
+        (COMPACT_PARTS) those in `parts` (both when None)."""
+        for part in (self.aside, self.table_card, self.mode):
             part.setVisible(not on)
+        keep = set(parts) if on and parts else {key for key, _ in COMPACT_PARTS}
+        self.plot.gain.setVisible("gain" in keep)
+        self.plot.phase.setVisible("phase" in keep)
 
     # ---- showing ----
 
@@ -294,7 +330,8 @@ class BodePage(QtWidgets.QWidget):
             words.append(f"{weak} point{'s' if weak > 1 else ''} with CH2 too weak for a phase (hollow)")
         self.figures.setText(" · ".join(words) if words else "" if sweep.running or not sweep.points else
                              "no −3 dB corner, notch or margin in this sweep")
-        self.plot.set_points(sweep.points, sweep.analysis)
+        self.plot.set_points(sweep.points, sweep.analysis,
+                             span=(sweep.frequencies[0], sweep.frequencies[-1]) if sweep.frequencies else None)
         rows = []
         for p in sweep.points:
             gain = f"{p.gain:+.2f} dB".replace("-", units.MINUS) if p.gain is not None else "–"

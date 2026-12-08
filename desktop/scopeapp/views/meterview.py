@@ -40,6 +40,7 @@ ZERO_OR_OL = ("The scope sends 0 for an overload as well as for a reading of zer
 ZERO_COUNTED = "The scope sends 0 for an overload as well; you have said that here a 0 is a reading of zero."
 OVERLOAD = "OL on the scope's screen: over the range, or open leads. It is no number and stays out of the numbers."
 NO_NUMBER = "What the scope shows is no number. It stays out of the numbers."
+COMPACT_PARTS = (("reading", "Reading"), ("stats", "Min / Max / Avg"), ("trend", "Trend"))   # what compact mode can keep
 CARD_HEIGHT, CARD_HEIGHT_SCOPE = 214, 252       # the reading card, without and with the line of the scope's own numbers
 HELD_COLOUR = theme.CH2                         # a reading the app holds
 FUNCTION_ROWS = ((("dcv", "DC V"), ("acv", "AC V"), ("dca", "DC A"), ("aca", "AC A")),
@@ -247,16 +248,25 @@ class MeterView(QtWidgets.QWidget):
 
     # ---- building ----
 
-    def set_compact(self, on):
-        """Compact mode of the window: the reading and its trend only; the controls and the log table go."""
-        for part in (self.aside, self.log_card):
+    def set_compact(self, on, parts=None):
+        """Compact mode of the window: the controls, the log table and the mode strip go (2026-12-07: the strip took a
+        third of the compact window); of COMPACT_PARTS those in `parts` stay (all when None)."""
+        for part in (self.aside, self.log_card, self.mode):
             part.setVisible(not on)
+        keep = set(parts) if on and parts else {key for key, _ in COMPACT_PARTS}
+        reading, stats = "reading" in keep, "stats" in keep
+        self.reading_part.setVisible(reading)
+        self.stats_part.setVisible(stats)
+        self.reading_divider.setVisible(reading and stats)
+        self.reading_card.setVisible(reading or stats)
+        self.trend_card.setVisible("trend" in keep)
 
     def _reading_card(self):
         card = self.reading_card = frame("panel")
         card.setFixedHeight(CARD_HEIGHT)
         row = hbox(card, 14, (14, 10, 12, 10))
-        left = vbox(None, 4)
+        self.reading_part = QtWidgets.QWidget()          # (compact mode can keep the reading alone, or the numbers alone)
+        left = vbox(self.reading_part, 4)
         head = hbox(None, 8)
         self.function = label("MULTIMETER", 13, theme.TEXT, 600)
         self.function.setFont(theme.ui_font(13, 600, 0.05))
@@ -274,11 +284,11 @@ class MeterView(QtWidgets.QWidget):
         self.sub.setMinimumHeight(34)
         self.sub.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
         left.addWidget(self.sub)
-        row.addLayout(left, 1)
-        line = frame("divider")
+        row.addWidget(self.reading_part, 1)
+        line = self.reading_divider = frame("divider")
         line.setFixedWidth(1)
         row.addWidget(line)
-        right = QtWidgets.QWidget()
+        right = self.stats_part = QtWidgets.QWidget()
         right.setFixedWidth(356)
         side = vbox(right, 6)
         top = hbox(None, 8)

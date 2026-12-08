@@ -20,6 +20,10 @@ import numpy as np  # noqa: E402
 DEVICE = os.path.join(helpers.PROJECT, "experiments", "low_rate", "device")
 WAIT = 20.0
 
+# The app's settings file (scopeapp/prefs.py): never the user's in a test - a fresh one in a temporary folder
+from scopeapp import prefs  # noqa: E402
+prefs.PATH = os.path.join(tempfile.mkdtemp(prefix="scopeapp_test_prefs_"), "settings.json")
+
 # every wait of the link scaled down, as tests/helpers.fast_link does
 FAST = dict(time_scale=0.03, text_gap=0.02, set_settle=0.0, drain_quiet=0.001, min_gap=0.001)
 

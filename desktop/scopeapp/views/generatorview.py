@@ -19,6 +19,7 @@ from .modebar import ModeBar
 from .wavepreview import WavePreview
 
 WAITING = "sent, waiting for the read-back"
+COMPACT_PARTS = (("output", "Output"), ("preview", "Preview"))   # what compact mode can keep
 NOTE_SECONDS = 8.0
 NAME_WIDTH, FIELD_WIDTH = 92, 148
 HINTS = {"freq": "e.g. 1k, 2.5 MHz, 500 mHz", "time": "e.g. 1 ms, 250 us, 40 ns", "volt": "e.g. 1, 250 mV, -0.5",
@@ -150,10 +151,14 @@ class GeneratorView(QtWidgets.QWidget):
 
     # ---- building ----
 
-    def set_compact(self, on):
-        """Compact mode of the window: the output switch and what is set; the settings and test signals go."""
-        for part in (self.wave_card, self.params_card, self.bus_card):
+    def set_compact(self, on, parts=None):
+        """Compact mode of the window: the settings, test signals and the mode strip go; of COMPACT_PARTS (the output
+        switch, the preview of what is set) those in `parts` stay (all when None)."""
+        for part in (self.wave_card, self.params_card, self.bus_card, self.mode):
             part.setVisible(not on)
+        keep = set(parts) if on and parts else {key for key, _ in COMPACT_PARTS}
+        self.output_card.setVisible("output" in keep)
+        self.preview_card.setVisible("preview" in keep)
 
     def _wave_card(self):
         card = frame("panel")

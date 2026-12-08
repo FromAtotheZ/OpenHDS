@@ -154,8 +154,10 @@ class InstrumentPanels:
         mode = self.instrument.mode
         if not self.online or mode not in (instmode.DMM, instmode.AG):
             return ""
-        return (f"The scope is in {instmode.name(mode)}: what it sends here is no oscilloscope picture. The Multimeter "
-                f"and the Generator page have the switch back to oscilloscope mode.")
+        inst = self.instrument                  # its note only when there is something to know: a refusal, a failure,
+        note = inst.shown_note() if inst.pending is not None or not inst.note_ok else ""      # a switch on its way
+        return (f"The scope is in {instmode.name(mode)}: what it sends here is no oscilloscope picture." +
+                (f" {note}" if note else ""))
 
     # ---- the user's actions that are not one call of a controller ----
 

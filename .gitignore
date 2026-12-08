@@ -26,3 +26,6 @@ __pycache__/
 /tools/emu/.cache/
 /patched/
 /release/*.zip
+# the desktop app's own settings (scopeapp/prefs.py): what compact mode shows
+desktop/settings.json
+desktop/settings.json.tmp

@@ -66,6 +66,18 @@ class CompactFollowsThePage(ScreenCase):
         self.win.set_compact(False)
         self.assertTrue(self.shown(self.win.remote.keys_holder))
 
+    def test_no_mode_strip_in_compact_mode(self):
+        """(the user 2026-12-07: "remove that banner when in compact view") The strip that says the scope's mode and
+        offers the switches takes a third of the compact window: it goes with compact mode and comes back after it."""
+        for page in ("meter", "generator", "bode"):
+            self.win.show_page(page)
+            view = getattr(self.win, page)
+            self.assertTrue(self.shown(view.mode), page)
+            self.win.set_compact(True)
+            self.assertFalse(self.shown(view.mode), f"{page}: the mode strip still shows")
+            self.win.set_compact(False)
+            self.assertTrue(self.shown(view.mode), f"{page}: the mode strip did not come back")
+
     def test_the_back_button_of_the_bar_leaves_compact_mode(self):
         self.win.show_page("meter")
         self.win.set_compact(True)

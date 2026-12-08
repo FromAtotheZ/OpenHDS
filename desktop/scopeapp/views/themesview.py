@@ -297,8 +297,8 @@ class ThemesView(QtWidgets.QWidget):
         self.selected = ("builtin", 0)
         self.rows[("builtin", 0)].setChecked(True)
 
-    def set_compact(self, on):
-        """Compact mode of the window: the preview and the scope side; the lists and the colours go."""
+    def set_compact(self, on, parts=None):
+        """Compact mode of the window: the preview and the scope side; the lists and the colours go (nothing to pick)."""
         self.left.setVisible(not on)
         self.middle.setVisible(not on)
 

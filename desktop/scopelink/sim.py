@@ -408,6 +408,12 @@ class SimScope:
         self._restart_at = None      # when the restart after :DECode UPDATE happens (realistic timing only)
         self._in = collections.deque()
         self._silent = self._dead = self._muted = False
+        # A switch of the device mode leaves the scope deaf for a while (measured 2026-12-07: 0.35 s mostly, 4.75 s the
+        # first time back from generator mode). mode_busy: seconds after a :MODe set in which commands are dropped;
+        # mode_busy_late: its last part, in which a command is taken but answered only when the busy time is over.
+        self.mode_busy = self.mode_busy_late = 0.0
+        self._busy_until = 0.0
+        self._late_until = None
         self._drop = self._short = 0
         self._wrong = None
         self._seed, self._frame_no, self._t0 = seed, 0, time.perf_counter()
@@ -676,6 +682,9 @@ class SimScope:
         if self._muted:
             return
         data = bytes(data)
+        if self._late_until is not None:                        # (a command taken while busy: answered at its end)
+            self._in.append((self._late_until, data))
+            return
         if not self.realistic:
             self._in.append((0.0, data))
             return
@@ -712,6 +721,17 @@ class SimScope:
         self.times.append(time.perf_counter())
         if self.gone or self._dead or self._silent:
             return
+        now = time.perf_counter()
+        if now < self._busy_until:                              # deaf after a mode switch
+            if now < self._busy_until - self.mode_busy_late:
+                return
+            self._late_until = self._busy_until                 # taken, answered when the busy time is over
+        try:
+            self._feed(packet)
+        finally:
+            self._late_until = None
+
+    def _feed(self, packet):
         if b"#" in packet:
             return self._crash(f"'#' enters binary download mode: {packet!r}")
         if packet.startswith((b"STARTCLC", b"CLCG", b"DMM")):
@@ -891,7 +911,8 @@ class SimScope:
             kw(f, "BUZZer", ("OFF", "ON"), "buzzer", g)
             kw(root, "CHANnel", ("OFF", "ON"), "out", g)
         # device (the meter's REL stays on: only the Mode key ends it)
-        kw(root, "MODe", ("OSC", "DMM", "AG"), "mode", guard=lambda w: w == "AG" and not self.spec.generator)
+        kw(root, "MODe", ("OSC", "DMM", "AG"), "mode", guard=lambda w: w == "AG" and not self.spec.generator,
+           after=lambda w: setattr(self, "_busy_until", time.perf_counter() + self.mode_busy))
         root.add("MODel", None, lambda: self.model)
         root.add("AUToseton", lambda arg: self._autoset(), None)
         root.add("AUTocalibration", danger("self-calibration overwrites the calibration tables"), None)

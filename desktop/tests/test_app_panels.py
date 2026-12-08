@@ -78,6 +78,25 @@ class Navigation(PanelCase):
         ah.pump(lambda: "multimeter mode" not in bench.view.hint.text.text(), "the hint to go")
         self.assertEqual(sets(sim), [])
 
+    def test_the_oscilloscope_page_offers_the_switch_back_too(self):
+        """(the user 2026-12-07: "in multimeter mode you can change to multimeter or scope, but in scope mode you
+        can't change to scope") The Oscilloscope page's hint has the button the other pages have: it asks, then
+        switches; after it the hint offers the capture loop again."""
+        for mode, word in (("AG", "generator mode"), ("DMM", "multimeter mode")):
+            bench, sim = self.make(mode=mode, yes=False)
+            hint = bench.view.hint
+            ah.pump(lambda: word in hint.text.text(), "the Bench's hint")
+            self.assertEqual((hint.link.text(), hint.link.isHidden()), ("Switch to oscilloscope mode", False))
+            hint.link.click()                                    # Cancel
+            ah.pump_for(0.1)
+            self.assertEqual((bench.asked, sets(sim), sim.s["mode"]), (["Switch to oscilloscope mode?"], [], mode))
+            bench.confirm = lambda title, text: (bench.asked.append(title), True)[1]
+            hint.link.click()
+            ah.pump(lambda: sim.s["mode"] == "OSC", "oscilloscope mode")
+            self.assertEqual([c for c in sets(sim) if c.startswith(":MODe ")], [":MODe OSC"])
+            ah.pump(lambda: word not in hint.text.text(), "the hint to go")
+            ah.pump(lambda: hint.link.text() == "start the capture loop", "the capture loop's link again")
+
 
 class MeterPage(PanelCase):
     def test_in_oscilloscope_mode_it_says_what_that_means_and_offers_the_switch(self):

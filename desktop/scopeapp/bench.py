@@ -29,7 +29,7 @@ from PySide6 import QtCore, QtWidgets
 from scopelink import table as command_table
 from scopelink.errors import ScopeLinkError
 
-from . import measure, readings, rows, safety, session, theme, units, window
+from . import instmode, measure, readings, rows, safety, session, theme, units, window
 from .analyser import Analyser
 from .analysis import analyse
 from .benchfiles import BenchFiles
@@ -166,7 +166,7 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
         t.logClicked.connect(self.log_clicked)
         t.autosetClicked.connect(self.autoset_clicked)
         t.exportClicked.connect(self.export_clicked)
-        v.hint.linkClicked.connect(lambda: self.mode_chosen("loop", start=True))
+        v.hint.linkClicked.connect(self._hint_link_clicked)
         v.history.olderClicked.connect(self.history.older)
         v.history.newerClicked.connect(self.history.newer)
         v.history.pinClicked.connect(self.pin_clicked)
@@ -721,6 +721,15 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
         self.notice, self._notice_until = text, time.perf_counter() + 10.0
         self._show_hint()
 
+    def _hint_link_clicked(self):
+        """User: the hint line's button - what the hint on show offers (2026-12-07: the Oscilloscope page has the
+        switch back to oscilloscope mode too, as the Multimeter and the Generator page have)."""
+        if getattr(self, "_hint_link", "loop") == "mode":
+            self.mode_switch_clicked(instmode.OSC)
+            self._show_hint()
+        else:
+            self.mode_chosen("loop", start=True)
+
     def _show_hint(self):
         hint = self.view.hint
         if self.notice and time.perf_counter() < self._notice_until:
@@ -730,12 +739,16 @@ class Bench(OtherScreens, InstrumentPanels, ThemePage, BenchFiles, QtCore.QObjec
             hint.set("While the loop runs it holds the scope at: " + ", ".join(self.loop.changes) +
                      ". Put back when it stops.")
             hint.show()
-        elif self._mode_hint():                     # the scope is a multimeter or a generator right now
-            hint.set(self._mode_hint())
+        elif self._mode_hint():                     # the scope is a multimeter or a generator right now: the way back
+            pending = self.instrument.pending is not None
+            hint.set(self._mode_hint(), f"Switching to {instmode.name(instmode.OSC)} …" if pending else
+                     f"Switch to {instmode.name(instmode.OSC)}", enabled=not pending)
+            self._hint_link = "mode"
             hint.show()
         elif self.mode == "live" and self.online:
             depth = self.state.head.depth if self.state.head is not None else 8000
             hint.set(LIVE_HINT.format(depth=depth), "start the capture loop")
+            self._hint_link = "loop"
             hint.show()
         else:
             capture = self.history.current

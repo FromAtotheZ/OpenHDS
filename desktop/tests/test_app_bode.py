@@ -6,6 +6,7 @@ import math
 import os
 import shutil
 import tempfile
+import unittest
 
 import app_helpers as ah
 
@@ -300,6 +301,78 @@ class ThePage(PageCase):
         bench, sim, bv = self.make(model="HDS2202_LS")
         self.assertFalse(bench.window.nav.analysis["bode"].isEnabled())
         self.assertIn("no signal generator", bench.window.nav.analysis["bode"].toolTip())
+
+
+class PlotRanges(unittest.TestCase):
+    """The plot's axes while a sweep comes in (the user 2026-12-07: "the bode plot in the app changes shape a lot,
+    widening in x and tightening"): the frequency axis is the sweep's span from its first point on, the gain and
+    phase axes only grow while it runs, and a refresh without new points keeps what the user zoomed to."""
+
+    SPAN = (100.0, 100e3)
+
+    def setUp(self):
+        ah.qapp()
+        from scopeapp.views.bodepage import BodePlot
+        self.plot = BodePlot()
+        self.plot.resize(600, 400)
+        self.plot.show()                                 # (pyqtgraph ranges a shown plot)
+        self.addCleanup(self.plot.close)
+        ah.pump_for(0.05)
+        fc = 2e3
+        self.points = [bode.Point(f, 1 / complex(1, f / fc), 1.0, 1.0, 1) for f in bode.grid(*self.SPAN, 13)]
+
+    def x(self):
+        return tuple(round(v, 6) for v in self.plot.gain.getViewBox().viewRange()[0])
+
+    def y(self, plot):
+        return tuple(plot.getViewBox().viewRange()[1])
+
+    def feed(self, span=SPAN):
+        """The points one at a time, as a sweep delivers them: the ranges after each."""
+        out = []
+        for k in range(1, len(self.points) + 1):
+            self.plot.set_points(self.points[:k], bode.Analysis(), span=span)
+            ah.pump_for(0.02)
+            out.append((self.x(), self.y(self.plot.gain), self.y(self.plot.phase)))
+        return out
+
+    def test_the_frequency_axis_is_the_sweeps_span_from_the_first_point(self):
+        xs = {r[0] for r in self.feed()}
+        self.assertEqual(len(xs), 1, xs)
+        lo, hi = xs.pop()
+        self.assertLessEqual(lo, math.log10(self.SPAN[0]))
+        self.assertGreaterEqual(hi, math.log10(self.SPAN[1]))
+        self.assertLess(hi - lo, 3.4)                   # three decades and a little room, not more
+
+    def test_the_gain_and_phase_axes_only_grow(self):
+        ranges = self.feed()
+        for which in (1, 2):
+            for before, after in zip(ranges, ranges[1:]):
+                self.assertLessEqual(after[which][0], before[which][0] + 1e-9, (which, before, after))
+                self.assertGreaterEqual(after[which][1], before[which][1] - 1e-9, (which, before, after))
+        lo, hi = ranges[-1][1]
+        self.assertLessEqual(lo, min(p.gain for p in self.points))
+        self.assertGreaterEqual(hi, max(p.gain for p in self.points))
+
+    def test_a_flat_curve_is_not_blown_up(self):
+        self.points = [bode.Point(f, complex(1, 0), 1.0, 1.0, 1) for f in bode.grid(*self.SPAN, 5)]
+        self.feed()
+        lo, hi = self.y(self.plot.gain)
+        self.assertGreaterEqual(hi - lo, 6.0)
+
+    def test_a_refresh_keeps_a_zoom_and_a_new_sweep_shows_its_span(self):
+        self.feed()
+        self.plot.gain.setXRange(3.0, 4.0, padding=0)    # the user zooms in on the frequency axis
+        self.plot.set_points(self.points, bode.Analysis(), span=self.SPAN)
+        ah.pump_for(0.05)
+        self.assertEqual(self.x(), (3.0, 4.0))
+        self.feed(span=(10.0, 1000.0))                   # another sweep: its span
+        lo, hi = self.x()
+        self.assertTrue(lo <= 1.0 and hi >= 3.0 and hi - lo < 2.4, (lo, hi))
+        self.plot.gain.setXRange(1.5, 2.0, padding=0)
+        self.feed(span=(10.0, 1000.0))                   # the same span again, a new sweep (fewer points first): shown whole
+        lo, hi = self.x()
+        self.assertTrue(lo <= 1.0 and hi >= 3.0, (lo, hi))
 
 
 class SimKind(ah.AppCase):

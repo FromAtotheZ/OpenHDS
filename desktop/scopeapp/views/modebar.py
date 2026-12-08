@@ -6,7 +6,7 @@ it is told and reports the click; switching is instmode.ModeWatch's, and that as
 from PySide6 import QtCore, QtWidgets
 
 from .. import instmode, theme
-from ..widgets.basic import button, hbox, label, restyle
+from ..widgets.basic import button, hbox, label, restyle, vbox
 
 BADGE = {   # mode -> (text, style of the badge)
     True: f"background: {theme.GREEN}; color: {theme.GREEN_INK}; border: 1px solid {theme.GREEN};",
@@ -29,12 +29,16 @@ class ModeBar(QtWidgets.QFrame):
         self.badge.setAlignment(QtCore.Qt.AlignCenter)
         self.badge.setFont(theme.mono_font(13, 600, 0.06))
         layout.addWidget(self.badge)
-        self.text = label("", 13, theme.TEXT)
-        self.text.setWordWrap(True)
+        words = vbox(None, 2)                           # the text, and the note under it: both wrap in the strip's room
+        self.text = label("", 13, theme.TEXT)            # (a note beside the text, on one line, once squeezed the text
+        self.text.setWordWrap(True)                      #  into a column a word wide: the user's screenshots 2026-12-07)
         self.text.setMinimumWidth(0)
-        layout.addWidget(self.text, 1)
+        words.addWidget(self.text)
         self.note = label("", 12, theme.MUTED, mono=True)
-        layout.addWidget(self.note)
+        self.note.setWordWrap(True)
+        self.note.setMinimumWidth(0)
+        words.addWidget(self.note)
+        layout.addLayout(words, 1)
         self.switch = button("", tip="Asks first, then switches the scope's mode")
         layout.addWidget(self.switch)
         self.back = button(f"Switch to {instmode.name(instmode.OSC)}", tip="Asks first, then switches the scope back to "

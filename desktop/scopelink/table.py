@@ -382,6 +382,8 @@ class Entry:
     final_words: FrozenSet[str] = frozenset()    # first words after which the scope restarts
     readback: bool = True                        # follow a set with the query and report what it returns
     settle: float = 0.0                          # seconds to leave the scope alone after a set (estimates)
+    readback_wait: float = 0.0                   # seconds the read-back may keep asking while the scope is deaf
+    #                                              (0: one question)
     stray_reply: bool = False                    # the set leaves a reply in the IN pipe that nobody asked for
     merge: str = "path"                          # queued sets collapse to the latest: per "path", per "word"
     #                                              (all words of the argument but the last: `PROTO`, `COLour 5`;
@@ -477,7 +479,8 @@ def _set(path, arg, **kw):
 _query("*IDN")
 _set("*RST", None, caution=True, settle=1.0, note="resets every setting")
 _query(":MODel")
-_both(":MODe", Keywords("OSC", "DMM", "AG"), caution=True, settle=1.0)
+_both(":MODe", Keywords("OSC", "DMM", "AG"), caution=True, settle=1.0,
+      readback_wait=15.0)                        # (deaf 0.35 s; the first time back from AG 4.75 s and 4.9 s: measured 2026-12-07/08)
 _set(":AUToseton", Keywords("1"), default="1", caution=True, settle=3.0,
      note="turns both channels on and searches V/div and timebase")
 _both(":RUNNing", Keywords("RUN", "STOP"), note="RUN does not re-arm a finished single shot; set :TRIGger:SWEep SINGle")

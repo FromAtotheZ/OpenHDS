@@ -728,3 +728,36 @@ class Closing(helpers.LinkCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SlowModeSwitch(helpers.LinkCase):
+    """A switch of the device mode leaves the scope deaf for a while: measured 2026-12-07 (analysis/
+    app_2026-12-07/mode_switch_timing_2026-12-07.txt) 0.35 s mostly, 4.75 s the first time back from generator mode, where two
+    questions sent meanwhile were never answered and the third one 1.4 s late. The app took that for a failed switch
+    and a lost link (the user's screenshot: "The switch to oscilloscope mode failed: ... no answer to the read-back").
+    The read-back now asks again until it is answered, up to the table's readback_wait (15 s for :MODe), drops what
+    comes late, and the link stays up. The simulator's busy times are real seconds; the link's waits are scaled by
+    0.03 (its 1 s question is 30 ms, its 15 s are 0.45 s)."""
+
+    def test_a_slow_switch_is_read_back_and_the_link_stays(self):
+        link, sim = self.make()
+        sim.mode_busy = 0.12                                         # four of the link's questions go unanswered
+        self.assertEqual(link.set(":MODe", "AG", confirmed=True).result(WAIT), "AG")
+        self.assertEqual(link.state, LinkState.CONNECTED)
+        self.assertGreaterEqual(sim.received.count(b":MODe?"), 2)
+        self.assertNotIn(b"*IDN?", sim.received[GATE + 1:])          # no probe: nothing was taken for lost
+        self.assertEqual(link.query(":MODe").result(WAIT), "AG")
+
+    def test_a_late_answer_is_not_taken_for_the_next_reply(self):
+        link, sim = self.make()
+        sim.mode_busy, sim.mode_busy_late = 0.12, 0.06               # questions in its last 60 ms are answered at its end
+        self.assertEqual(link.set(":MODe", "DMM", confirmed=True).result(WAIT), "DMM")
+        self.assertEqual(link.query("*IDN").result(WAIT).split(",")[0], "OWON")   # its own answer, not a stray "DMM"
+        self.assertEqual(sim.pending_bytes(), 0)
+
+    def test_a_switch_that_is_never_answered_still_fails(self):
+        link, sim = self.make()
+        sim.mode_busy = 2.0                                          # longer than the 15 s (0.45 s here) it waits
+        with self.assertRaises((ReplyTimeout, LinkLost)) as raised:
+            link.set(":MODe", "AG", confirmed=True).result(WAIT)
+        self.assertIn("no answer to the read-back", str(raised.exception))
