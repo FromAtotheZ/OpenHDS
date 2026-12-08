@@ -587,7 +587,9 @@ class Sequence(ah.AppCase, TempCase):
         self.assertEqual(self.states(up), ["done", "done", "done", "done", "failed"])
 
     def test_no_drive_appears(self):
-        up, client, sim, drives = self.world()
+        # the restart (120 s) well after the drive timeout (30 s): at SPEED a 45 s delay left 0.15 s of real time
+        # between them, and a busy runner that ran the timeout check late saw the scope back already
+        up, client, sim, drives = self.world(delay=120)
         drives.mounts = False                                           # Windows gives it no letter
         o = self.run_update(up)
         self.assertFalse(o.confirmed)
