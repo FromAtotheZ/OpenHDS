@@ -744,8 +744,9 @@ update package per model), and the app talks to all of them:
   runs (V2, V4 or V8 above; anything else it refuses, and erases nothing). The Update dialog reads
   the package's header (never its file name) and refuses a mismatch with the reason before it asks
   the scope for anything. It also wants the whole version to be the one the scope runs.
-- Only the HDS2202S has been tried with the app. The other models have been tried in the simulator
-  only (`--sim-model`), with the limits measured in the project's emulator of the firmware.
+- The app has been tried with the HDS2202S, and a user has reported it working with an HDS242S
+  ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)). The other models have been tried in the simulator only (`--sim-model`), with the
+  limits measured in the project's emulator of the firmware.
 
 ## What it cannot do
 

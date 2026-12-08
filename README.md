@@ -43,8 +43,8 @@ OpenHDS is added to OWON's own firmware file for your scope, so you always start
 | OWON's file from OWON's download page | The patcher page: choose OWON's file, save the result | After the install, System opens a list |
 
 **Changed your mind?** Installing OWON's own file the same way puts OWON's firmware back. Holding **Back** for 10
-seconds while you switch the scope on starts it without OpenHDS until the next power-off. OpenHDS has been developed on the HDS2202S; the
-other models run the same program and should work, but have not been tried yet ([models](#what-it-works-on-and-how-well-it-is-tested)).
+seconds while you switch the scope on starts it without OpenHDS until the next power-off. OpenHDS has been developed on the HDS2202S, and a user
+has reported it working on an HDS242S; the other models run the same program and should work ([models](#what-it-works-on-and-how-well-it-is-tested)).
 More in the short [disclaimer](#disclaimer).
 
 ## What you get
@@ -201,13 +201,16 @@ OWON's own file for that model, and it should work on all of them.
 | Model | OWON's current firmware | Status |
 |---|---|---|
 | HDS2202S | V2.5.1 | **tested**: developed and used on one of these |
-| HDS3202S, HDS2202 | V2.5.1 | should work; not tried on one yet |
+| HDS3202S, HDS2202 | V2.5.1 | should work: the same file as the HDS2202S's but for the name |
 | HDS2102S, HDS2102, HDS310S | V4.7.1 | should work; not tried on one yet |
-| HDS242S, HDS242, HDS272, HDS307S | V8.8.2 | should work; not tried on one yet |
-| HDS272S, only one that already runs V8.x | V8.8.2 (made from the HDS272's file) | should work; not tried on one yet |
+| HDS242S | V8.8.2 | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)) |
+| HDS242, HDS272, HDS307S | V8.8.2 | should work: the same file as the HDS242S's but for the name |
+| HDS272S, only one that already runs V8.x | V8.8.2 (made from the HDS272's file) | should work: the same file as the HDS242S's but for the name |
 
-- **Developed and tested on the HDS2202S.** The other models run the same program, and it runs in the emulator as
-  each of them, so it should work on them too; it just has not been tried on one yet. If you try it on yours, a short
+- **Developed and tested on the HDS2202S, and working on an HDS242S:** a user installed it and reported the menus,
+  the multimeter (with a current clamp), the scope and the PC app working ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)). The
+  other models run the same program, and it runs in the emulator as each of them, so it should work on them too.
+  If you try it on yours, a short
   [report](https://github.com/FromAtotheZ/OpenHDS/issues/new/choose), good or bad, helps everyone with that model
   ([docs/CONTINUING.md](docs/CONTINUING.md) says what was checked and what was not).
 - **Not supported:** scopes still on older firmware (HDS2102(S) V1.x or V2.0.x, HDS242/272 V3 to V6), which run an

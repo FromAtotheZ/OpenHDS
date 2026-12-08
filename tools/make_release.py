@@ -31,7 +31,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fwpatch  # noqa: E402
 import model_package  # noqa: E402
 
-TESTED = {"HDS2202S_LS"}                                         # installed and used on real hardware
+TESTED = {"HDS2202S_LS": "V2"}                                   # installed and used here: model -> its major version
+# models a user installed OpenHDS on and reported working: model -> (its major version, the report)
+REPORTED = {"HDS242S_1": ("V8", "https://github.com/FromAtotheZ/OpenHDS/issues/2")}
 # what OWON's download page calls each model's current file (en.owon.com.cn/download.html, Exact Search: category,
 # series, model; the version box holds "V" and the wanted major version, e.g. V8; tab "Latest Firmware")
 DISPLAY = {"HDS2202S_LS": "HDS2202S", "HDS2202SE_LS": "HDS3202S", "HDS2202_LS": "HDS2202", "HDS2102S_LS": "HDS2102S",
@@ -50,11 +52,21 @@ def entry(model, version):
 
 
 TESTED_TEXT = "tested: developed and used on one"
+REPORTED_TEXT = "works: installed by a user, who reported back ([report]({}))"
+SAME_FILE_TEXT = "should work: the same file as the {}'s but for the name"
 UNTRIED_TEXT = "should work; not tried on one yet"
 
 
-def tier(model):
-    return TESTED_TEXT if model in TESTED else UNTRIED_TEXT
+def tier(model, version):
+    """The status column. OWON's current files of one major version differ only in the model name (the program and the
+    FPGA part the same: analysis/firmware_compare), so a model on the line of a tested or reported one gets SAME_FILE_TEXT."""
+    major = "V" + version.lstrip("V").split(".")[0]
+    if TESTED.get(model) == major:
+        return TESTED_TEXT
+    if REPORTED.get(model, ("",))[0] == major:
+        return REPORTED_TEXT.format(REPORTED[model][1])
+    known = [m for m, v in TESTED.items() if v == major] + [m for m, (v, _) in REPORTED.items() if v == major]
+    return SAME_FILE_TEXT.format(DISPLAY.get(known[0], known[0])) if known else UNTRIED_TEXT
 
 
 def sha256_file(path):
@@ -115,8 +127,8 @@ def main(argv):
         open(os.path.join(out, "patches", name + ".hdspatch"), "wb").write(patch)
         patches.append(patch)
         rows.append((DISPLAY.get(model, model), model, f"{entry(model, version)} ({version})", len(stock),
-                     hashlib.sha256(stock).hexdigest(), tier(model), name))
-        print(f"  {name}.hdspatch  {len(patch):,} bytes  ({tier(model)})")
+                     hashlib.sha256(stock).hexdigest(), tier(model, version), name))
+        print(f"  {name}.hdspatch  {len(patch):,} bytes  ({tier(model, version)})")
         for derived, (source, start, when) in sorted(DERIVED.items()):
             if model != source or not version.startswith(start):
                 continue
@@ -132,7 +144,7 @@ def main(argv):
                 patches.append(p2)
                 print(f"  {file_name}.hdspatch  {len(p2):,} bytes  (from OWON's {DISPLAY.get(model, model)} file; {when})")
             rows.append((f"{disp} ({start[:-1]} only)", derived, f"{entry(model, version)} ({version})", len(stock),
-                         hashlib.sha256(stock).hexdigest(), f"{UNTRIED_TEXT} ({when})",
+                         hashlib.sha256(stock).hexdigest(), f"{tier(model, version)} ({when})",
                          f"{head}_build{n}{tail}"))
     if not patches:
         print("Not done. No OWON file in the folder carries the program our patch is built on.")
