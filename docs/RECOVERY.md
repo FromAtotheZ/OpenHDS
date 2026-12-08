@@ -170,4 +170,4 @@ far.
   update writes the FPGA's, and the drive is reached over USB.
 - Never share your backup.
 
-The disclaimer in the [README](../README.md) applies here as everywhere: you do all of this at your own risk.
+Opening the scope and connecting a probe is your own call; the [disclaimer](../README.md#disclaimer) applies here too.

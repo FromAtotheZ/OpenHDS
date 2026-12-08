@@ -1,14 +1,17 @@
 # Installing OpenHDS on an OWON HDS200 or HDS300 scope
 
-This is an unofficial change to the scope's firmware. It does not come from OWON and OWON does not support it.
+Installing OpenHDS works like any OWON firmware update: the patcher page makes the OpenHDS file from OWON's own
+firmware file for your model, you copy it onto the scope, and switch it off and on. Going back works the same way
+with OWON's own file ([Going back to OWON's firmware](#going-back-to-owons-firmware)).
 
-**Read this first.**
-- OpenHDS has been installed and used on **one HDS2202S** only. Every other model in the table below is
-  **untested**: the patch is the same program, but nobody has tried it on that model's hardware yet.
-- If an install goes wrong, the scope can stay dark. There is then no way to repair it over USB: it has to be
-  opened and its program written back with a debug probe (SWD). If you have a probe, take a backup before the
-  first install: [docs/RECOVERY.md](../docs/RECOVERY.md).
-- Install it only if you accept that risk. There is no warranty of any kind.
+**Good to know**
+- OpenHDS has been developed and used on an **HDS2202S**. The other models in the table run the same program but
+  have not been tried on their hardware yet: if you try yours, a short report helps
+  ([If you try it on an untested model](#if-you-try-it-on-an-untested-model)).
+- Should an install ever leave the scope dark, it can be written back with a debug probe (SWD). If you have one,
+  a backup before the first install makes that easy: [docs/RECOVERY.md](../docs/RECOVERY.md).
+- OpenHDS is an independent project, not made or supported by OWON, and comes as is
+  ([disclaimer](../README.md#disclaimer)).
 
 ## Which scopes
 
@@ -182,8 +185,8 @@ name.
 
 ## If the scope stays dark after an install
 
-The main program was not written properly. This cannot be repaired over USB. The program has to be written back
-with a debug probe on the scope's SWD pins: [docs/RECOVERY.md](../docs/RECOVERY.md), part 5 A.
+Then the main program was not written properly, and this is the one case USB cannot fix: the program is written
+back with a debug probe on the scope's SWD pins ([docs/RECOVERY.md](../docs/RECOVERY.md), part 5 A).
 
 ## If you try it on an untested model
 

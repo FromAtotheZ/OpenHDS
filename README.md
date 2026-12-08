@@ -1,15 +1,16 @@
 # OpenHDS
 
-Open tools and a firmware patch for the OWON HDS200 / HDS300 handheld oscilloscopes, developed and tested on the
-HDS2202S: protocol decoding on the scope, list menus, a reworked multimeter with sensors and a limit alarm, colour
-themes, full sample memory and screenshots over USB, a PC app, and an emulator that runs the firmware without the
-scope.
+**Get more out of your OWON HDS200 / HDS300 handheld oscilloscope**: protocol decoding on the scope itself, a much
+better multimeter, menus as easy lists, colour themes, and a desktop app for Windows. Free and open source.
 
-This is an unofficial project. It is not made, endorsed or supported by OWON. "OWON" and the model names are names
-of their owner and are used here only to say what the project works with.
-
-**The project contains no OWON firmware.** The patch is a set of changes that you apply to OWON's own update
-file, which you get from OWON. See [Installing](#installing-the-patch).
+- **Decode nine protocols on the scope**: DMX512 with RDM, UART / RS-485, LIN, I2C, SPI, CAN, WS2812, NEC infrared
+  and Modbus RTU, with a packet hunt that keeps capturing until it finds the packet you are after.
+- **A multimeter you can work with**: a large reading with min / avg / max, a trend and a log, thermocouples, RTDs,
+  current clamps and 4-20 mA loops in their own units, a limit alarm and a high-voltage warning.
+- **Easier to use**: the stock menus as lists, numbers typed on an on-screen keypad, eight colour themes and room
+  for eight of your own.
+- **On the PC**: live view, recordings with DMX / RDM timing checks, spectrum and Bode plots, the scope's screen and
+  keys, and firmware updates over USB.
 
 | | | |
 |---|---|---|
@@ -24,25 +25,27 @@ scope, decoding a DMX test frame from its own generator:
 | ![A decode result: one line at the bottom edge of the plot](docs/img/decode_line.png) | ![The Decode soft keys](docs/img/decode_bar.png) | ![Details: the frame's values as a list beside the waveform](docs/img/decode_details_dmx.png) |
 | The result is one line; the waveform stays clear | The Decode soft keys | Details: the values as a list |
 
-## Disclaimer
+## Get started
 
-This is a hobby project, so please read this before you install anything. **You use it at your own risk.**
+OpenHDS is added to OWON's own firmware file for your scope, so you always start from OWON's official firmware:
 
-- The patch changes the program inside your scope. If something goes wrong, the scope can stop working, lose
-  its calibration or settings, or measure wrongly. A failed install can mean opening the scope and writing the
-  program back with a debug probe, and in the worst case it can't be fixed at all. If you have a probe, take a
-  backup before your first install: [docs/RECOVERY.md](docs/RECOVERY.md) shows how, and how to write the scope
-  back.
-- Whether you install it is up to you. It may cost you the warranty and OWON's support.
-- The authors can't take responsibility for damage, lost data, wrong readings, injury or any other cost that
-  comes from using the patch, the tools, the desktop app or the notes. That covers the scope, whatever is
-  connected to it, and anything you decide from what it shows.
-- It has been tested on one scope, and checked by nobody but its authors. Please don't use a patched scope for
-  safety-critical, medical, mains-voltage or certification work.
-- There's no promised support, and the notes may have mistakes in them.
-- This project has nothing to do with OWON.
+1. **Download OWON's firmware file** (`Scope.upp`) for your model from OWON's download page
+   ([step by step](https://github.com/FromAtotheZ/OpenHDS/wiki/Getting-OWON-firmware)).
+2. **Open the patcher page** `OpenHDS_patcher_build<N>.html` from the
+   [latest release](https://github.com/FromAtotheZ/OpenHDS/releases/latest) in your browser and choose that file.
+   It recognises your model and makes the OpenHDS version of it, on your computer, offline.
+3. **Install it like any OWON update.** [release/INSTALL.md](release/INSTALL.md) walks you through it with a
+   picture for each step.
 
-The software comes "as is", without any warranty. The [licence](LICENSE) has the full wording.
+| | | |
+|---|---|---|
+| ![OWON's download page with the boxes filled in](docs/img/owon_download.png) | ![The patcher page with the patched file ready to save](docs/img/patcher_2_done.png) | ![The System list of OpenHDS after the install](docs/img/scope_system.png) |
+| OWON's file from OWON's download page | The patcher page: choose OWON's file, save the result | After the install, System opens a list |
+
+**Changed your mind?** Installing OWON's own file the same way puts OWON's firmware back. Holding **Back** for 10
+seconds while you switch the scope on starts it without OpenHDS until the next power-off. OpenHDS has been developed on the HDS2202S; the
+other models run the same program but have not been tried on real hardware yet ([models](#what-it-works-on-and-how-well-it-is-tested)).
+More in the short [disclaimer](#disclaimer).
 
 ## What you get
 
@@ -201,34 +204,27 @@ that model.
 | HDS242S, HDS242, HDS272, HDS307S | V8.8.2 | not tested; older board generation with its own FPGA design |
 | HDS272S, only one that already runs V8.x | V8.8.2 (made from the HDS272's file) | not tested; OWON offers no HDS272S V8 file |
 
-- **Only the HDS2202S has been tested.** Everything here was developed on a single HDS2202S. On the other models
-  the program is the same and runs in the emulator as each of them, but nobody has tried it on their hardware
+- **Developed and tested on the HDS2202S.** On the other models the program is the same and runs in the emulator
+  as each of them, but nobody has tried it on their hardware yet. If you try it on yours, a short
+  [report](https://github.com/FromAtotheZ/OpenHDS/issues/new/choose), good or bad, helps everyone with that model
   ([docs/CONTINUING.md](docs/CONTINUING.md) says what was checked and what was not).
 - **Not supported:** scopes still on older firmware (HDS2102(S) V1.x or V2.0.x, HDS242/272 V3 to V6), which run an
   older program. A scope takes only files of its own first version number, so these cannot move to V8 either.
-- A failed install can leave the scope dark. Recovery then needs a debug probe on the SWD pins inside the scope
-  ([docs/RECOVERY.md](docs/RECOVERY.md)).
-  **Use it at your own risk.** There is no warranty (see [LICENSE](LICENSE)).
 - The patch removes the seven languages other than English to make room. It also uses the letters of OWON's
   large 60-pixel font that the firmware never draws (that font only writes the unit beside OWON's own multimeter
   reading; the letters those units use stay).
 
-## Installing the patch
+## Disclaimer
 
-You need two files: OWON's own `Scope.upp` for your model (from OWON's download page:
-[step by step](https://github.com/FromAtotheZ/OpenHDS/wiki/Getting-OWON-firmware)) and the patcher page
-`OpenHDS_patcher_build<N>.html` from the release, which holds the patches for every model. The steps, with a picture
-for each, the risks and the way back are in [release/INSTALL.md](release/INSTALL.md). In short:
+OpenHDS is an independent, open-source project. It is not made or supported by OWON; "OWON" and the model names
+belong to their owner and are only used to say what OpenHDS works with.
 
-1. Open the patcher page from the [latest release](https://github.com/FromAtotheZ/OpenHDS/releases/latest) and choose OWON's `Scope.upp`.
-   The page recognises which model's file it is and gives you a patched `Scope.upp` for that model. It runs on
-   your computer only.
-2. Put the patched file on the scope the way OWON's updates are installed.
+It installs the way OWON's own updates do, through OWON's bootloader, which OpenHDS never changes: installing
+OWON's file puts OWON's firmware back, and safe mode (hold **Back** while switching on) starts the scope without
+OpenHDS. It has been developed and used on the HDS2202S; on the other models it is new ground. Should an install
+ever leave a scope dark, it can be written back with a debug probe ([docs/RECOVERY.md](docs/RECOVERY.md)).
 
-| | | |
-|---|---|---|
-| ![OWON's download page with the boxes filled in](docs/img/owon_download.png) | ![The patcher page with the patched file ready to save](docs/img/patcher_2_done.png) | ![The System list of OpenHDS after the install](docs/img/scope_system.png) |
-| OWON's file from OWON's download page | The patcher page: choose OWON's file, save the result | After the install, System opens a list |
+Like other open-source software it comes as is, without warranty ([licence](LICENSE)).
 
 ## Building it yourself, and using the tools
 
@@ -256,9 +252,9 @@ grid in place of the traces, as the strip at the bottom says.
 | [release/](release/) | The patcher page, the install notes and the table of OWON's files for the current build; the patch files in [release/patches/](release/patches/), one per model, named after the model and the OWON file it needs |
 | [docs/](docs/) | Setup, tools, and how to continue the work |
 
-## What is not here, and why
+## Why OWON's firmware is not in here
 
-OWON's firmware is OWON's. This repository therefore has no update file, no firmware image, no patched image,
+OWON's firmware is OWON's to share, so OpenHDS only holds what it adds: there is no update file, firmware image, patched image,
 no decompiled code and no dump of the firmware's texts. Everything that needs the firmware takes it from the
 file you supply ([docs/SETUP.md](docs/SETUP.md)). The patch files in [release/](release/) hold only bytes this
 project adds; the tool that makes them checks that ([tools/fwpatch.py](tools/fwpatch.py)).
