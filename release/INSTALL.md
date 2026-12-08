@@ -15,8 +15,11 @@ with OWON's own file ([Going back to OWON's firmware](#going-back-to-owons-firmw
 
 ## Which scopes
 
-OWON's current firmware for all the models below runs one and the same program. OpenHDS patches that program, so
-each model gets the same OpenHDS, made from OWON's own file for that model.
+OWON's current firmware files for the models below are basically one file under different names: the program
+inside is the same in all of them, byte for byte, and each scope works out at start which model it is. Within one
+version line (V2, V4 or V8) the files differ only in the model name; between the lines only the part for the
+scope's signal hardware differs, which OpenHDS leaves as it is. So each model gets the same OpenHDS, made from OWON's
+own file for that model, and it should work on all of them.
 
 | Your model | OWON's file you need (entry on OWON's download page) | Status |
 |---|---|---|

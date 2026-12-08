@@ -192,9 +192,11 @@ is Full.
 
 ## What it works on, and how well it is tested
 
-OWON's current firmware for the whole HDS200 / HDS300 family runs one and the same program; each scope decides at
-run time which model it is. OpenHDS patches that program, so it is made for every model from OWON's own file for
-that model.
+OWON's current firmware files for these models are basically one file under different names. The program inside
+is the same in all of them, byte for byte, and each scope works out at start which model it is. Within one version
+line (V2, V4 or V8) the files differ only in the model name; between the lines only the part for the scope's signal
+hardware (its FPGA) differs, and OpenHDS leaves that part as it is. So OpenHDS is the same on every model, made from
+OWON's own file for that model, and it should work on all of them.
 
 | Model | OWON's current firmware | Status |
 |---|---|---|
