@@ -205,7 +205,7 @@ OWON's own file for that model, and it should work on all of them.
 | HDS2102S, HDS2102, HDS310S | V4.7.1 | should work; not tried on one yet |
 | HDS242S | V8.8.2 | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)) |
 | HDS242, HDS272, HDS307S | V8.8.2 | should work: the same file as the HDS242S's but for the name |
-| HDS272S, only one that already runs V8.x | V8.8.2 (made from the HDS272's file) | should work: the same file as the HDS242S's but for the name |
+| HDS272S, only one that already runs V8.x | V8.8.2 (made from the HDS272's file) | should work: the same file as the HDS272's but for the name |
 
 - **Developed and tested on the HDS2202S, and working on an HDS242S:** a user installed it and reported the menus,
   the multimeter (with a current clamp), the scope and the PC app working ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)). The
@@ -216,6 +216,8 @@ OWON's own file for that model, and it should work on all of them.
 - **A scope that shows a newer version of its line** (V4.10.0 on an HDS2102S, for one) refuses the normal file. The
   patcher page can make a forced file for it, but read the warning first (the screen may stay dark; have the
   file of your own version ready): [INSTALL.md](release/INSTALL.md#if-your-scope-shows-a-newer-version-the-forced-file).
+  A build of OpenHDS on top of V4.10.0 itself exists in the sources, but it has run in an emulator only and was
+  never on a scope: [docs/V4.10.0.md](docs/V4.10.0.md), for someone with such a scope and a debug probe who wants to help.
 - **Not supported:** scopes still on older firmware (HDS2102(S) V1.x or V2.0.x, HDS242/272 V3 to V6), which run an
   older program. A scope takes only files of its own first version number, so these cannot move to V8 either.
 - The patch removes the seven languages other than English to make room. It also uses the letters of OWON's

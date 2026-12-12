@@ -41,9 +41,15 @@ class Record:
         return data[i >> 1] & mask if i >> 1 < len(data) else 0
 
 
+# FW_WIN_SPC, FW_TB_IDX, FW_WIN_START (fw/fw_api.h) per stock program: the a05 addresses, and for a package built for
+# a08 (tools/build_patch.py --target a08) what tools/targets/a08.py FW_RAM gives for them
+WINDOW = {"A05": (0x20001BE0, 0x20001D20, 0x20000140), "A08": (0x20001C98, 0x20001DD8, 0x20000138)}
+
+
 def window(m):
-    spc = struct.unpack("<f", m.rd(0x20001BE0, 4))[0]
-    return f"time base {m.rd8(0x20001D20)}, first sample {struct.unpack('<i', m.rd(0x20000140, 4))[0]}, {spc:g} samples a column"
+    spc_at, tb_at, start_at = WINDOW[m.t.name]
+    spc = struct.unpack("<f", m.rd(spc_at, 4))[0]
+    return f"time base {m.rd8(tb_at)}, first sample {struct.unpack('<i', m.rd(start_at, 4))[0]}, {spc:g} samples a column"
 
 
 def decode(m, name):

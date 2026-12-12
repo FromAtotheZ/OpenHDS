@@ -4,7 +4,9 @@
     python tools/usb_backup.py [--out backups]
 
 Needs OpenHDS with `:MEMory? F` (build 29354375 on; docs/SCPI.md) running, not in safe mode, and the WinUSB driver
-that tools/scope_usb.py uses. The scope keeps running and nothing on it changes: the query only reads.
+that tools/scope_usb.py uses. The scope keeps running and nothing on it changes: the query only reads. On OWON's own
+firmware (no answer to `:DECode?`, or no OpenHDS status line) and in safe mode it says so and exits 1 before any
+`:MEMory?` goes out; a USB error during the reads ends it the same way, with nothing written.
 
 The 512 KB of flash are read twice, in pieces of 32 KB, and both reads must be the same and not blank. Then
 backups/usb_<date>_<time>/ gets flash.bin, flash.bin.sha256 and a README.txt. The file is the same as the probe backup
@@ -75,6 +77,12 @@ def write_backup(data, out_dir, build="?"):
     return folder
 
 
+def fail(message):
+    """A refusal or a failure: the message on stderr, exit code 1."""
+    print(message, file=sys.stderr)
+    return 1
+
+
 def main(argv=None):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -83,15 +91,26 @@ def main(argv=None):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from scope_usb import Scope                     # (only here: the tests need no USB)
     scope = Scope()
-    report = scope.query_text(":DECode?").decode("ascii", "replace")
-    build = next((w[6:] for w in report.split() if w.startswith("build=")), "?")
+    not_ours = ("the scope runs OWON's own firmware (it has no `:DECode` and no `:MEMory`) or an OpenHDS build too old "
+                "to give its number: nothing was read. Install OpenHDS (build 29354375 or later) first, or back the "
+                "flash up with a debug probe (docs/RECOVERY.md).")
+    try:
+        report = scope.query_text(":DECode?").decode("ascii", "replace")
+    except OSError as e:                            # pyusb's USBError: OWON's firmware does not answer :DECode?
+        return fail(f"no answer to :DECode? ({e}): {not_ours}")
+    lines = report.strip().splitlines()
     if "safe mode" in report:
-        sys.exit("the scope is in safe mode: switch it off and on, then try again")
+        return fail("the scope is in safe mode: switch it off and on, then try again")
+    build = next((w[6:] for w in report.split() if w.startswith("build=")), None)
+    if not lines or not lines[0].startswith("#") or build is None:
+        return fail(f"the answer to :DECode? is not OpenHDS's status line ({report.strip()[:40]!r}): {not_ours}")
     print(f"build {build}: reading the flash twice (512 KB each) ...")
     try:
         data = read_flash(scope.framed)
     except BackupError as e:
-        sys.exit(f"BACKUP FAILED: {e}")
+        return fail(f"BACKUP FAILED: {e}")
+    except OSError as e:                            # the USB link went away during the reads
+        return fail(f"BACKUP FAILED: USB error during the reads ({e}): nothing written, try again")
     folder = write_backup(data, a.out, build)
     print(f"BACKUP OK  {folder}  sha256 {sha256(data)}")
     print("It holds OWON's code and this scope's calibration and serial number: keep it on your PC, do not share it.")

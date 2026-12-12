@@ -4,8 +4,10 @@ dominant, as at the RX pin of a transceiver or on one wire against ground.
 The rules are those of fw/proto.c (can_feed, can_bit): a frame starts at a falling edge after 7
 bit times of recessive bus; every bit is read at its centre, and the bit clock is set again at
 every falling edge; from the start of frame through the CRC a sixth equal bit in a row is a stuff
-error, which ends the frame, and the bit after five equal ones is a stuff bit and is left out; the
-CRC-15 runs over the start of frame through the data.
+error, which ends the frame, and the bit after five equal ones is a stuff bit and is left out (also
+right after a CRC that ends in five equal bits: that stuff bit comes before the CRC delimiter, where
+fw/proto.c still takes it for the delimiter and so reads the ACK one bit late); the CRC-15 runs over
+the start of frame through the data.
 
     decode_can(samples, sample_rate, bit_rate=None, inverted=False, sample_point=75)
 
@@ -58,7 +60,9 @@ class _Frame:
         self.byte_at = []                       # per data byte: (first, last) sample of its bits
 
     def bit(self, bit, s):
-        if self.field < CRCDEL:                 # bit stuffing from the start of frame through the CRC
+        # bit stuffing from the start of frame through the CRC, the stuff bit after a CRC that ends in five equal bits
+        # included (it comes before the CRC delimiter)
+        if self.field < CRCDEL or (self.field == CRCDEL and self.run == 5):
             if self.run == 5:
                 if bit == self.last:
                     self.status = STUFF_ERROR

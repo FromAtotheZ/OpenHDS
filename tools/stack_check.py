@@ -1,4 +1,4 @@
-"""Deepest stack chains of the patch: python tools/stack_check.py [limit, default 520]
+"""Deepest stack chains of the patch: python tools/stack_check.py [limit, default 520] [--target NAME]
 
 Compiles fw/*.c with -fstack-usage -fcallgraph-info=su and walks the call graph from every entry
 point the firmware calls (hooks, menu handlers, SCPI handlers). Calls through pointers are added
@@ -16,12 +16,16 @@ import tempfile
 import build_patch as bp
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 else 520
+ARGS = [a for a in sys.argv[1:] if a != "--target" and (sys.argv.index(a) == 0 or sys.argv[sys.argv.index(a) - 1] != "--target")]
+LIMIT = int(ARGS[0]) if ARGS else 520
 SU = tempfile.mkdtemp(prefix="stack_check_")
 os.chdir(ROOT)                                    # the .ci files then name sources as fw/x.c
+if "--target" in sys.argv:                        # the stock image the sources are compiled for (tools/targets; default a05)
+    bp.select(sys.argv[sys.argv.index("--target") + 1])
+bp.write_target_header(SU)                        # fw_target.h, which fw/fw_port.h includes
 for name in ("decode_ui", "decoder", "packets", "proto", "menu", "reboot", "analyze", "theme", "scope_lists", "strips", "wave_csv", "meter", "sensor"):
     flags = bp.CFLAGS + bp.FPU_FLAGS if name in ("analyze", "wave_csv", "sensor") else bp.CFLAGS
-    bp.run(bp.tool("gcc"), *flags, "-DBUILD_ID=1", "-fstack-usage", "-fcallgraph-info=su",
+    bp.run(bp.tool("gcc"), *flags, "-DBUILD_ID=1", "-I", SU, "-fstack-usage", "-fcallgraph-info=su",
            "-c", f"fw/{name}.c", "-o", os.path.join(SU, name + ".o"))
 SLICE_INNER = sorted(set(re.findall(r"\.inner = (\w+);", open("fw/decode_ui.c", encoding="utf-8").read())))
 sites = {}

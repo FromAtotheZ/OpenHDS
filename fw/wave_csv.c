@@ -7,7 +7,8 @@
  * come through there) goes to csv_hook instead:
  *   - strips off: the stock routine, called with the same arguments, untouched;
  *   - strips on: csv_stream below, which writes the same file byte for byte and never has more
- *     than 5701 bytes of text in the buffer (300 lines of at most 19 characters, and a NUL).
+ *     than 5701 bytes of text in the buffer (300 lines of at most 19 characters, and a NUL; with the
+ *     four decimals of a later stock image, FW_CSV_DECIMALS of fw_port.h, 21 characters and 6301 bytes).
  * csv_stream reads the FPGA exactly as the stock routine does (FUN_0803FE94(ch, index, <= 600) per
  * piece of 600 samples: two discarded FIFO reads, then the samples into scratch buffer 1), formats
  * with the stock sprintf and the same arithmetic: the float product per sample inline (as the stock
@@ -42,10 +43,10 @@
 #define d2f          FW_FN(0x0800D3F0, float (*)(double))
 #define DBL(x)       ((double)x##f)                                   /* (the build makes plain constants single precision) */
 
-#define CSV_LABELS   ((const char *const *)0x08048268)                /* 9 header labels, 2 voltage names, 2 current names */
-#define CSV_CH_NAMES ((const char *const *)0x08047568)
-#define CSV_PROBE_X  ((const char *const *)0x08047EA0)
-#define CSV_RATES    ((const float *)0x08047B50)
+#define CSV_LABELS   ((const char *const *)FWA(0x08048268))                /* 9 header labels, 2 voltage names, 2 current names */
+#define CSV_CH_NAMES ((const char *const *)FWA(0x08047568))
+#define CSV_PROBE_X  ((const char *const *)FWA(0x08047EA0))
+#define CSV_RATES    ((const float *)FWA(0x08047B50))
 #define CSV_LINES    300u                                             /* lines formatted per write */
 
 /* FUN_0803B694(value in d0, ch in r0): a voltage as text in a static buffer. From integer-ABI code:
@@ -54,7 +55,7 @@ __attribute__((naked, noinline)) static const char *csv_volt(double value, int c
 {
     __asm__(".inst.w 0xEC410B10\n"
             "mov r0, r2\n"
-            "ldr r3, =0x0803B695\n"
+            "ldr r3, =" FWA_TEXT(0x0803B695) "\n"
             "bx r3\n"
             ".ltorg");
     (void)value;
@@ -81,7 +82,7 @@ static int csv_stream(int ch)
 {
     char *fb = (char *)fw_get_buffer(0), *p = fb;
     const int8_t *smp = (const int8_t *)fw_get_buffer(1);
-    const volatile uint8_t *r = (const volatile uint8_t *)(0x20001C70 + 0x30 * ch);
+    const volatile uint8_t *r = (const volatile uint8_t *)(FWA(0x20001C70) + 0x30 * ch);
     double vdiv = *(const volatile double *)(const void *)(r + 0x18);
     int32_t pos = *(const volatile int32_t *)(const void *)(r + 4);
     uint32_t depth = FW_DEPTH_TABLE[FW_DEPTH_IDX], left = depth, idx = 0;
@@ -102,7 +103,7 @@ static int csv_stream(int ch)
     p = csv_row(p, 3, tmp);
     csv_meas(ch, 6, tmp);
     p = csv_row(p, 4, tmp);
-    p = csv_row(p, 5, csv_volt(d_div(d_mul(i2d(*(const volatile int32_t *)(0x200001D0 + 4 * ch)), vdiv), DBL(25.0)), (int8_t)ch));
+    p = csv_row(p, 5, csv_volt(d_div(d_mul(i2d(*(const volatile int32_t *)(FWA(0x200001D0) + 4 * ch)), vdiv), DBL(25.0)), (int8_t)ch));
     if (r[0x29]) {
         csv_sprintf(tmp, "%.6fV/A", f2d(*(const volatile float *)(const void *)(r + 0x14)));
         p = csv_row(p, 6, tmp);
@@ -110,7 +111,7 @@ static int csv_stream(int ch)
         p = csv_row(p, 6, CSV_PROBE_X[r[0x10]]);
     }
     p = csv_row(p, 7, csv_volt(d_div(vdiv, DBL(25.0)), (int8_t)ch));
-    csv_sprintf(tmp, "%.2f", f2d(d2f(d_div(DBL(1.0), f2d(CSV_RATES[FW_RATE_IDX])))));
+    csv_sprintf(tmp, "%." FW_CSV_DECIMALS "f", f2d(d2f(d_div(DBL(1.0), f2d(CSV_RATES[FW_RATE_IDX])))));
     p = csv_put(p, CSV_LABELS[8]);
     p = csv_put(p, ",");
     p = csv_put(p, tmp);
@@ -129,7 +130,7 @@ static int csv_stream(int ch)
             p = fb;
             for (unsigned j = 0; j < CSV_LINES && i < cnt; j++, i++) {
                 float v = (float)(smp[i] - pos) * k;
-                p += csv_sprintf(p, "%d,%.2f", (int)(idx + i), f2d(v));
+                p += csv_sprintf(p, "%d,%." FW_CSV_DECIMALS "f", (int)(idx + i), f2d(v));
                 p = csv_put(p, "\r\n");
             }
             for (unsigned n = (unsigned)(p - fb), at = 0; n; n -= wrote, at += wrote)

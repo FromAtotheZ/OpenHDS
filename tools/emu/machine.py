@@ -101,7 +101,8 @@ def _model_hash():
 
 class Machine:
     def __init__(self, package, *, boot=True, boot_ms=BOOT_MS, cache=True, pass_ms=30, fast_flush=True,
-                 trace=False, log=None, guard_seconds=GUARD_SECONDS, model=None):
+                 trace=False, log=None, guard_seconds=GUARD_SECONDS, model=None, version=None,
+                 serial=None):
         """package: a Scope.upp, a raw application image, or a firmware.Image.
         boot=False leaves the machine at the reset vector (call boot() yourself).
         cache=False always boots from reset. fast_flush=False emulates every bus write of a picture
@@ -112,8 +113,15 @@ class Machine:
         model: (internal model, display model), e.g. ("HDS2202SE_LS", "HDS3202S"): written into the
         factory block in place of this unit's ("HDS2202S_LS", "HDS2202S"). The stock firmware decides every
         model variant from the internal one (analysis/device/storage_and_calibration.md, factory block +03C);
-        the block has no checksum. Only the program's choices follow: the emulated hardware stays this unit's."""
+        the block has no checksum. Only the program's choices follow: the emulated hardware stays this unit's.
+        version: the firmware version text of the factory block (+0x14; `*IDN?` and About show it). The
+        bootloader writes it there from the package header when it installs an update, so the block of
+        the flash backup says "V2.5.1" whatever program runs; version="V4.10.0" is what a scope with
+        OWON's V4.10.0 package installed holds (`image.package_version` for an image loaded from a .upp).
+        serial: a serial number text for the factory block (+0x28) in place of this unit's, for pictures
+        and replies that are shown to others (`*IDN?`, the About box)."""
         self.image = package if isinstance(package, F.Image) else F.load_image(package)
+        T = self.t = self.image.target  # the addresses of the stock program this image is (firmware.Target)
         self.log = log if log is not None else sys.stderr
         self.pass_ms = pass_ms
         self.trace = trace
@@ -153,6 +161,12 @@ class Machine:
                 raw = text.encode("ascii")
                 assert len(raw) < 20, text
                 flash[info + off:info + off + 20] = raw + bytes(20 - len(raw))
+        for off, text in ((0x14, version), (0x28, serial)):
+            if text:
+                raw = text.encode("ascii")
+                assert len(raw) < 20, text
+                at = F.DATA_PAGES + 0x800 - F.FLASH_LO + off
+                flash[at:at + 20] = raw + bytes(20 - len(raw))
         uc.mem_write(F.FLASH_LO, bytes(flash))
         # what the booted state depends on besides the image: everything in flash that is not the image
         self._inputs_crc = zlib.crc32(bytes(flash[:F.BASE - F.FLASH_LO]) + bytes(flash[F.DATA_PAGES - F.FLASH_LO:]))
@@ -187,18 +201,18 @@ class Machine:
         self._handlers = {self.image.vector(n): name for n, name in
                           ((2, "NMI"), (3, "HardFault"), (4, "MemManage"), (5, "BusFault"), (6, "UsageFault"),
                            (11, "SVCall"), (12, "DebugMon"), (14, "PendSV")) if self.image.vector(n)}
-        for addr in (F.MAIN_LOOP, TRAP, TICK_DONE, F.DELAY_MS, F.USB_HOST_CHECK, *self._handlers):
+        for addr in (T.MAIN_LOOP, TRAP, TICK_DONE, T.DELAY_MS, T.USB_HOST_CHECK, *self._handlers):
             uc.hook_add(UC_HOOK_CODE, self._on_stop, begin=addr, end=addr)
         uc.hook_add(UC_HOOK_CODE, self._on_stop, begin=F.FLASH_LO, end=F.BASE - 1)     # the bootloader
         uc.hook_add(UC_HOOK_MEM_UNMAPPED | UC_HOOK_MEM_PROT, self._on_bad_access)
-        for addr, fn in ((F.DISK_READ, self._disk_read), (F.DISK_WRITE, self._disk_write),
-                         (F.DISK_ERASE4K, self._disk_erase), (F.DISK_JEDEC, self._disk_jedec),
-                         (F.DISK_WAIT, self._return), (F.DISK_WREN, self._return),
-                         (F.CFG_FLASH_READ, self._cfg_read), (F.USB_EP_SEND, self._usb_send)):
+        for addr, fn in ((T.DISK_READ, self._disk_read), (T.DISK_WRITE, self._disk_write),
+                         (T.DISK_ERASE4K, self._disk_erase), (T.DISK_JEDEC, self._disk_jedec),
+                         (T.DISK_WAIT, self._return), (T.DISK_WREN, self._return),
+                         (T.CFG_FLASH_READ, self._cfg_read), (T.USB_EP_SEND, self._usb_send)):
             uc.hook_add(UC_HOOK_CODE, fn, begin=addr, end=addr)
         self.fast_flush = bool(fast_flush and self.image.stock_flush)
         if self.fast_flush:
-            uc.hook_add(UC_HOOK_CODE, self._flush, begin=F.FLUSH, end=F.FLUSH)
+            uc.hook_add(UC_HOOK_CODE, self._flush, begin=T.FLUSH, end=T.FLUSH)
         if trace:
             self._prev_end = 0
             uc.hook_add(UC_HOOK_BLOCK, self._on_block)
@@ -247,17 +261,18 @@ class Machine:
 
     @property
     def fw_ms(self):
-        return self.rd32(F.FW_MS)
+        return self.rd32(self.t.FW_MS)
 
     @property
     def mode(self):
         """The firmware's device mode byte: 0 oscilloscope, 1 generator, 2 multimeter."""
-        return self.rd8(F.SETTINGS)
+        return self.rd8(self.t.SETTINGS)
 
     @property
     def patch_ready(self):
         """True once our patch has set its state block up (its magic word is in place)."""
-        return self.rd32(F.PATCH_STATE) & 0xFFFFFF00 == F.PATCH_MAGIC_PREFIX
+        at = self.t.PATCH_STATE
+        return at is not None and self.rd32(at) & 0xFFFFFF00 == F.PATCH_MAGIC_PREFIX
 
     # ---- hooks --------------------------------------------------------------------------------------
     def _on_stop(self, uc, addr, size, _):
@@ -313,7 +328,7 @@ class Machine:
         ep, buf, n = (uc.reg_read(A.UC_ARM_REG_R1 + k) for k in range(3))
         if ep & 0x7F == 1:
             self.usb_in += uc.mem_read(buf, min(n, 64))
-            uc.mem_write(F.USB_TX_BUSY, b"\0")      # what the class driver's "sent" callback does
+            uc.mem_write(self.t.USB_TX_BUSY, b"\0")      # what the class driver's "sent" callback does
 
     def _flush(self, uc, addr, size, _):            # the stock flush(buffer), all at once
         f = self.fpga
@@ -402,12 +417,12 @@ class Machine:
                                   f"tick every {SLOW_INSNS} instructions from here to the end of the pass")
                         self.guard_seconds = min(self.guard_seconds, 2.0)      # and sooner next time
                     self.advance(1)
-                elif at == F.DELAY_MS:              # delay(ms): give it its ticks and return
+                elif at == self.t.DELAY_MS:              # delay(ms): give it its ticks and return
                     n, lr = self.reg(0), self.reg(14)
                     self.advance(min(n, 600000))
-                    self.wr32(F.DELAY_COUNTER, 0)
+                    self.wr32(self.t.DELAY_COUNTER, 0)
                     self.set_reg(15, lr & ~1)
-                elif at == F.USB_HOST_CHECK:        # the firmware is about to look for the USB host:
+                elif at == self.t.USB_HOST_CHECK:        # the firmware is about to look for the USB host:
                     self._usb_sof()                 # a start-of-frame interrupt has come since it last did
                     self._skip = at
                 elif at in self._handlers:
@@ -496,9 +511,9 @@ class Machine:
         if not self.booted:
             raise RuntimeError("the machine has not been booted")
         for _ in range(n):
-            self._skip = F.MAIN_LOOP
-            self.set_reg(15, F.MAIN_LOOP)
-            if self._run() != F.MAIN_LOOP:
+            self._skip = self.t.MAIN_LOOP
+            self.set_reg(15, self.t.MAIN_LOOP)
+            if self._run() != self.t.MAIN_LOOP:
                 self._fault("fault", "the main loop was left")
             self.passes += 1
             self.advance(self.pass_ms)
@@ -544,7 +559,7 @@ class Machine:
                 print(f"emu: cache file {path} not usable ({e}); booting", file=self.log)
         self.reset()
         self._skip = None
-        if self._run() != F.MAIN_LOOP:
+        if self._run() != self.t.MAIN_LOOP:
             self._fault("fault", "start-up did not reach the main loop")
         self.booted = True
         while self.ms < boot_ms:
@@ -624,17 +639,19 @@ class Machine:
         data = bytes(data)
         if not 0 < len(data) <= 64:
             raise ValueError("a USB packet carries 1..64 bytes")
-        dev = self.rd32(F.USB_DEV)
-        if not F.RAM_LO <= dev < F.RAM_LO + F.RAM_SIZE or self.rd8(F.SETTINGS + 0x165) != 1:
+        T = self.t
+        dev = self.rd32(T.USB_DEV)
+        if not F.RAM_LO <= dev < F.RAM_LO + F.RAM_SIZE or self.rd8(T.SETTINGS + T.USB_MODE_OFF) != 1:
             raise RuntimeError("USB is not the command device (drive mode, or not started yet)")
-        self.wr(F.USB_RX_BUF, data)
-        self.uc.mem_write(dev + F.USB_RX_COUNT_OFF, struct.pack("<H", len(data)))
-        self.irq(F.USB_CLASS_DATA, (dev, 0, 1))
+        self.wr(T.USB_RX_BUF, data)
+        self.uc.mem_write(dev + T.USB_RX_COUNT_OFF, struct.pack("<H", len(data)))
+        self.irq(T.USB_CLASS_DATA, (dev, 0, 1))
 
     def scpi_pending(self):
         """Number of command-queue slots that still wait for the main loop."""
-        q = self.rd(F.SCPI_QUEUE, F.SCPI_SLOTS * F.SCPI_SLOT_SIZE)
-        return sum(1 for k in range(F.SCPI_SLOTS) if q[k * F.SCPI_SLOT_SIZE + F.SCPI_READY_OFF])
+        T = self.t
+        q = self.rd(T.SCPI_QUEUE, T.SCPI_SLOTS * T.SCPI_SLOT_SIZE)
+        return sum(1 for k in range(T.SCPI_SLOTS) if q[k * T.SCPI_SLOT_SIZE + T.SCPI_READY_OFF])
 
     def scpi(self, text, settle_ms=120, raw=False):
         """Send a command line (raw ASCII in one packet, no terminator, like tools/scope_usb.py), let the
@@ -656,7 +673,7 @@ class Machine:
     def screenshot(self, source="fpga"):
         """The 320 x 240 UI layer: source='fpga' = the last complete picture the firmware pushed (what the
         screen shows), 'ram' = the firmware's buffer as it is now (it is also used as scratch memory)."""
-        fb = self.fpga.frame if source == "fpga" and self.fpga.frame is not None else self.rd(F.FB, F.FB_SIZE)
+        fb = self.fpga.frame if source == "fpga" and self.fpga.frame is not None else self.rd(self.t.FB, F.FB_SIZE)
         f = self.fpga
         info = {"image": os.path.basename(os.path.dirname(self.image.source)) + "/" + os.path.basename(self.image.source)
                 if self.image.source else "", "build": self.image.build_id(), "fw_ms": self.ms, "passes": self.passes,
@@ -667,15 +684,15 @@ class Machine:
         """Fill the unused part of the stock stack (below the current stack pointer) with a pattern, so
         that stack_used() can tell afterwards how deep the stack went."""
         sp = self.reg(13)
-        if F.STACK_LO < sp - 16 <= F.STACK_TOP:
-            self.wr(F.STACK_LO, bytes([0xA5]) * (sp - 16 - F.STACK_LO))
+        if self.t.STACK_LO < sp - 16 <= self.t.STACK_TOP:
+            self.wr(self.t.STACK_LO, bytes([0xA5]) * (sp - 16 - self.t.STACK_LO))
 
     def stack_used(self):
         """Deepest use of the stock stack since paint_stack(), in bytes of its 1024 (1024 = it reached
         the end, or went beyond). It counts the main program and the interrupts the emulator delivers
         (the tick inside delay() and between passes, USB, USART1) - an interrupt at the deepest point
         of some other code is not in it."""
-        stack = self.rd(F.STACK_LO, F.STACK_TOP - F.STACK_LO)
+        stack = self.rd(self.t.STACK_LO, self.t.STACK_TOP - self.t.STACK_LO)
         free = next((i for i, b in enumerate(stack) if b != 0xA5), len(stack))
         return len(stack) - free
 
@@ -685,7 +702,7 @@ class Machine:
         if self._symbols is None:
             table = []
             path = os.path.join(F.ROOT, "analysis", "functions.tsv")
-            if os.path.exists(path):
+            if os.path.exists(path) and self.t.SYMBOLS:      # the names are A05's: none for another program
                 for line in F.read_file(path).decode("utf-8", "replace").splitlines()[1:]:
                     parts = line.split("\t")
                     try:
@@ -694,8 +711,7 @@ class Machine:
                         pass
             self._symbols = sorted(table)
         addr &= ~1
-        for k, (lo, hi) in enumerate(((0x0804A498, 0x0804D7A0), (0x0804E404, 0x08050B60),
-                                      (0x080627D0, 0x08063FA8), (0x08064EF4, 0x0806EB34))):
+        for k, (lo, hi) in enumerate(self.t.PATCH_REGIONS):
             if lo <= addr < hi and self.image.patched:
                 return f"patch code region {k + 1} +{addr - lo:#x}"
         lo, hi = 0, len(self._symbols)

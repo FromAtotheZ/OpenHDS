@@ -153,6 +153,34 @@ class Files(unittest.TestCase):
         st.save_file(path, theme)
         self.assertEqual(st.load_file(path), theme)
 
+    def test_a_file_the_scope_reads_right(self):
+        """The scope reads at most 511 bytes of a theme file (fw/decode_ui.c theme_read: more is cut off, and the
+        theme then fails without a word), takes no \\u escapes (fw/theme.c js_str: `\\x` is x, so "Caf\\u00e9" shows
+        "Cafu00e9") and shows 15 printable ASCII characters of a name. So a file written here names the theme as the
+        page keeps a name (clean_name), is UTF-8 without escapes, and cuts an author that would not fit."""
+        def scope_name(raw):                    # what js_str and theme_parse make of "name" in the first 511 bytes
+            raw = raw[:511]
+            at = raw.index(b'"', raw.index(b":", raw.index(b'"name"') + 6)) + 1
+            out = ""
+            while raw[at] != 0x22:
+                at += raw[at] == 0x5C
+                out += chr(raw[at]) if 0x20 <= raw[at] <= 0x7E else "?"
+                at += 1
+            return out[:15]
+        for name, author in (("Café", ""), ("Night", "Zoë Ångström"), ("123456789012345", "é" * 25),
+                             ("123456789012345", "😀" * 60), ("x" * 60, '"' * 60), ('Bob\'s "best"', "\\" * 60)):
+            theme = st.Theme(name, st.STOCK.colours, author)
+            raw = st.file_text(theme).encode("utf-8")
+            self.assertLessEqual(len(raw), st.SCOPE_FILE_MAX, f"{name!r} {author[:5]!r}")
+            self.assertEqual(st.SCOPE_FILE_MAX, 511)
+            self.assertNotIn(b"\\u", raw)
+            back = st.parse_file_text(raw.decode("utf-8"))
+            self.assertEqual((back.name, back.colours), (st.clean_name(name).strip(), theme.colours))
+            self.assertEqual(scope_name(raw), back.name)
+            self.assertTrue(author.startswith(back.author), f"{back.author!r}")
+        whole = st.Theme("Night", st.STOCK.colours, "Zoë Ångström")
+        self.assertEqual(st.parse_file_text(st.file_text(whole)).author, "Zoë Ångström")     # what fits is kept as it is
+
     def test_the_file_the_scope_writes_is_one(self):
         from scopelink.sim import theme_json
         theme = st.parse_file_text(theme_json({"c": list(STOCK_565), "name": "On the scope"}))

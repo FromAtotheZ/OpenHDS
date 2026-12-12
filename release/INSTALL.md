@@ -30,7 +30,7 @@ own file for that model, and it should work on all of them.
 | HDS2102S, HDS2102, HDS310S | HDS2102S_V4, HDS2102_V4, HDS310S_V4 (V4.7.1) | should work; not tried on one yet |
 | HDS242S | HDS242S_V8 (V8.8.2) | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)) |
 | HDS242, HDS272, HDS307S | HDS242_V8, HDS272_V8, HDS307S_V8 (V8.8.2) | should work: the same file as the HDS242S's but for the name |
-| HDS272S, **only if its About page shows V8.x** | HDS272_V8 (V8.8.2): the HDS272's file | should work: the same file as the HDS242S's but for the name (see below) |
+| HDS272S, **only if its About page shows V8.x** | HDS272_V8 (V8.8.2): the HDS272's file | should work: the same file as the HDS272's but for the name (see below) |
 
 **The HDS272S on V8.** OWON offers no V8 file for the HDS272S. Its files of every other version are the HDS272's
 with another model name and nothing else changed, so the page makes the HDS272S file from OWON's HDS272 V8 file.
@@ -170,15 +170,20 @@ What to know before you do it:
   of that version (V4.7.1). To get your newer version back you need its own file, which OWON sends on request
   (ask their support, with your serial number).
 - **The screen may stay dark, and OWON's file from the download page may not bring it back.** We compared OWON's
-  V4.10.0 with V4.7.1: the newer program sets up the display through another channel of the signal hardware than
-  the older one. That suggests scopes delivered with the newer firmware have another display, and the older
-  program, which OpenHDS is built on, may not switch it on. OWON's V4.7.1 file is that older program too, so the
-  sure way back is the file of your own version. **Have that file before you start**, and do not use the forced
-  file without it.
-- **Your settings go back to the defaults.** An update does that in any case, and the newer firmware also keeps
-  its settings in another layout, so neither program can read what the other saved. The same happens when you
-  go back. The scope's calibration is stored apart from the settings and its layout is the same in both but for
-  one value the newer firmware adds at the end; we read that from OWON's files and have not tried it on a scope.
+  V4.10.0 with V4.7.1: the newer program knows a second kind of display that the older one does not, and a setting
+  stored in each scope at the factory says which kind it has. On a scope with the second kind, the older program,
+  which OpenHDS is built on, never switches the display on. Whether such scopes were sold we do not know, and even
+  for the first kind the two programs reach the display in slightly different ways. OWON's V4.7.1 file is that
+  older program too, so the sure way back is the file of your own version. **Have that file before you start**,
+  and do not use the forced file without it. (Your scope's display setting can be read out first; ask in an
+  [issue](https://github.com/FromAtotheZ/OpenHDS/issues/new/choose) and we help.)
+- **Your settings go back to the defaults and the scope's own drive is formatted.** The newer firmware keeps its
+  settings in another layout, so neither program can read what the other saved, and OWON's firmware then starts
+  from the defaults and formats the drive. **Copy your files off the scope first.** The same happens when you go
+  back.
+- **Run Auto Calibration afterwards** (and again after going back): its last result is kept with the settings.
+  The factory calibration is stored apart from the settings and neither program changes it here; we saw that
+  with OWON's programs in an emulator and have not tried it on a scope.
 - **How far this is checked.** Nobody has reported a forced install of OpenHDS yet, and we have no scope with a
   newer version to try it on. The file itself is made the same way as OWON's own forced files. If you try it,
   please tell us how it went with the model report form below.

@@ -30,7 +30,9 @@ fw/build/usb/Scope.upp. Windows only (drive letters, Win32 volume calls).
 6. Wait for the control device (VID 5345 / PID 1234) to come back, up to --return-timeout
    seconds after the restart, and read `:DECode?` again.
 7. Exit 0 if `build=` changed (or, with --same-ok, if the scope came back freshly restarted),
-   else 1: same build means the bootloader rejected the package or did not find it.
+   else 1: same build means the bootloader rejected the package or did not find it. A reply
+   after the restart without `build=` (another firmware, a reply cut short) confirms nothing:
+   it says it cannot tell and exits 1, with --same-ok too.
 
 When step 3 or 4 fails the scope still restarts by itself after the delay; the bootloader checks
 the package CRC before it erases anything (analysis/device/bootloader.md), so it comes back
@@ -134,6 +136,9 @@ def verdict(old, new, same_ok=False, reboot=False, elapsed_ms=None):
     command went out; a scope that has been up for longer than that has not restarted."""
     fresh = (new.up_ms is not None and new.up_ms < FRESH_UP_MS
              and (elapsed_ms is None or new.up_ms < elapsed_ms))
+    if new.build is None and old.build is not None:     # not a change of build: a reply that does not say
+        return False, (f"the reply after the restart has no build= (before: {old.build}): cannot tell "
+                       + ("what the scope runs now" if reboot else "whether the package was installed"))
     if reboot:
         if new.build != old.build:
             return False, f"the build changed over a plain restart ({old.build} -> {new.build})"

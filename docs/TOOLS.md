@@ -11,11 +11,13 @@ the first lines, for its options. Run them from the project folder.
 | Tool | What it does | Needs |
 |---|---|---|
 | `tools/setup_stock.py` | Checks OWON's update file and unpacks it into `extracted/` | OWON's `Scope.upp` |
-| `tools/build_patch.py` | Compiles `fw/`, applies the patch to the stock image, writes `fw/build/usb/Scope.upp` | stock file, Arm toolchain |
-| `tools/stack_check.py` | Deepest stack use of the patch's call chains (limit 520 bytes) | a build |
+| `tools/build_patch.py` | Compiles `fw/`, applies the patch to the stock image, writes `fw/build/usb/Scope.upp`. Options `--target NAME` (the stock image's table, default `a05`), `--out DIR`, `--build-id N`, `--trace` | stock file, Arm toolchain |
+| `tools/targets/` | One table per stock image (`a05.py`: OWON's V2.5.1; `a08.py`: OWON's HDS2102S_LS V4.10.0): every address, expected byte pattern, checksum, flash / RAM region and input file the build and the SCPI rework (`experiments/ram/scpi_table`) use, and what the sources' stock addresses and numbers are in that image | - |
+| `tools/target_check.py` | Checks a build against its target's table: no stock address in `fw/` written past `fw/fw_port.h`, every address constant in the objects a value of the table, every patched site and call as planned. `build_patch.py` runs it; by hand: `--target a08` | a build |
+| `tools/stack_check.py` | Deepest stack use of the patch's call chains (limit 520 bytes). `--target NAME` for another stock image | a build |
 | `tools/check_package.py` | Checks the finished image and package independently of the build script; also that the patch's own code holds no way to write the flash (no flash controller register, no unlock key, no stock erase or program routine but keepset's parameter page save) and no system reset | a build |
 | `tools/test_check_package.py` | Tests of those code checks on made-up images; two more on OWON's image and your build when they are there | |
-| `tools/scpi_proof.py` | Runs the reworked SCPI command tree in emulation against the stock one | a build, `unicorn`, `capstone` |
+| `tools/scpi_proof.py` | Runs the reworked SCPI command tree in emulation against the stock one. `--step DIR` for a build folder that holds `Scope.upp`, `mcu_app_patched.bin` and `mcu_app_pre_scpi.bin`; `--quick` is a partial proof that its last line names as such: one start-up, only as far as the registers agree again after the builder's call (no main-loop pass, so RAM2 in the idle loop is not checked), and every 25th command; run it without `--quick` before an install. Builds from step 44 on fill the table's empty handlers with two stand-ins (the guard: refuse, send nothing); the proof checks that this is the only change beyond the rework, runs the stand-ins, and gives the original's tree the same stand-ins before it compares the commands. Before 2026-12-12 it did not know of them, and every build from step 44 on ended in `RESULT: FAIL` with 49 "NULL handler" mismatches, which were not a fault of the build | a build, `unicorn`, `capstone` |
 | `tools/test_ram2.py` | Checks that the linker script places the second RAM region as it says | Arm toolchain |
 | `tools/upp_tool.py` | Unpacks and repacks `.upp` update files | |
 | `tools/keil_rwdata.py` | Works out the firmware's initial RAM contents from the image | stock file |
@@ -31,7 +33,7 @@ the first lines, for its options. Run them from the project folder.
 | `tools/fwpatch.py info` | Says what a patch file needs and makes |
 | `tools/fwpatch.py page` | Puts one or more patches into the patcher page: one HTML file to hand out. With one patch per model the page picks the right one from the OWON file the user chooses; when one OWON file has several patches (the HDS272 V8 file: HDS272, HDS272S, HDS272S way back) the page asks which to make |
 | `tools/model_package.py` | Our package for another model: the same program with that model's name and version, cut to the length of OWON's program. `model_name=` puts another name on it, `rename()` puts another name on OWON's own file |
-| `tools/make_release.py` | One build and a folder of OWON's files: the page with all patches, a table of the OWON files they need (`models.md`), a patch file per model in `patches/` (`<model>_build<N>_needs-OWON-<OWON's entry>.hdspatch`), and `patch-files-for-python_build<N>.zip` of them. Attach the app zip, the page and that zip to a release: GitHub lists a release's files by name, so they show in that order. `DERIVED` lists models made from another model's file (the HDS272S on V8). It prints the SHA-256 of every file it writes and puts those of the page and the zip in `sha256_build<N>.md`, a block for the release notes (not a release file); `--sha256 FILE...` makes that block for any files, the app zip with them |
+| `tools/make_release.py` | One build and a folder of OWON's files: the page with all patches, a table of the OWON files they need (`models.md`), a patch file per model in `patches/` (`<model>_build<N>_needs-OWON-<OWON's entry>.hdspatch`), and `patch-files-for-python_build<N>.zip` of them. Attach the app zip, the page and that zip to a release: GitHub lists a release's files by name, so they show in that order. `DERIVED` lists models made from another model's file (the HDS272S on V8). It prints the SHA-256 of every file it writes and puts those of the page and the zip in `sha256_build<N>.md`, a block for the release notes (not a release file); `--sha256 FILE...` makes that block for any files, the app zip with them. The Status column of `models.md`: "tested" / "works" only for the exact OWON version installed, "the same file as X's" only where X's file of that exact version was tried, "not tried" otherwise; a model made from another's file (the HDS272S) names that model and takes none of its status; tested and working rows come first |
 | `tools/patcher.html` | The patcher page: the same as `apply`, in a browser, with nothing sent anywhere |
 | `tools/patcher_node.js` | Runs the page's code on files with Node; a fifth argument chooses when the OWON file has several patches; `--forced VERSION` as for `apply` |
 | `tools/test_fwpatch.py` | Tests of the patch tool and of the page's code |
@@ -50,14 +52,31 @@ the first lines, for its options. Run them from the project folder.
 
 Needs the stock file, `unicorn` and `pillow`. See [tools/emu/README.md](../tools/emu/README.md).
 
+### Building for another stock program (`--target a08`)
+
+The sources in `fw/` name every address, string number, popup number and label region of OWON's program as the
+program the patch was written on has them ("a05" = V2.5.1 = V4.7.1 = V8.8.2), in the forms of `fw/fw_port.h`
+(`FWA(0x...)`, `FW_FN(0x..., type)`, `FW_POP(id)`, `FW_STR(n)`, `REGION_KEY(k)`). The build writes
+`fw_target.h` into its build folder from the target's table, and that header gives each its value in the target's
+program. For a05 every value is the number in the sources, and the package is the same, byte for byte.
+
+```
+python tools/build_patch.py --target a08 --out fw/build_a08 --build-id N    # needs OWON's V4.10.0 file unpacked into external/a08_extracted/
+python tools/emu/tests/a08_patched.py                                       # the a08 build in the emulator, against stock V4.10.0 and the a05 build
+```
+
+a08 is OWON's HDS2102S_LS V4.10.0. **Its build has run in the emulator only and has never been on a scope; it is
+not part of a release.** What it is, what was checked, the risks and a checklist for a first test:
+[V4.10.0.md](V4.10.0.md). The step that unpacks OWON's V4.10.0 file is not in the repository yet; ask in an issue.
+
 ## Over USB (the scope connected, WinUSB driver installed)
 
 | Tool | What it does |
 |---|---|
 | `tools/scope_usb.py` | Sends commands and queries; reads the screen's samples |
 | `tools/decode_remote.py` | Drives the on-scope decoder: set it up, start a hunt, read the report |
-| `tools/usb_update.py` | Installs a package on a scope that runs the patch, without key presses |
-| `tools/usb_backup.py` | A read-only backup of the chip's whole flash without a probe (`:MEMory? F`, build 29354375 on), read twice and compared ([RECOVERY.md](RECOVERY.md) part 1); the app's Device dialog, Backup page, does the same |
+| `tools/usb_update.py` | Installs a package on a scope that runs the patch, without key presses. Exit 0 only when the scope comes back with another `build=`; a reply without one is "cannot tell", exit 1 |
+| `tools/usb_backup.py` | A read-only backup of the chip's whole flash without a probe (`:MEMory? F`, build 29354375 on), read twice and compared ([RECOVERY.md](RECOVERY.md) part 1); the app's Device dialog, Backup page, does the same. On OWON's own firmware or in safe mode it says so and exits 1, before it reads anything |
 | `tools/gen_protocol_test.py` | Decode tests on a real scope with its own generator as the signal (CH1 wired to Gen Out; build 29362076 on): plays each protocol's signal (`:DECode GEN L`), lets the scope decode it and checks the result; puts every setting it changes back, the generator output off. Run it with the desktop app's Python (numpy, pyusb) |
 | `tools/trigger_position.py` | Where the trigger lands in the capture record, measured with the scope's own generator (CH1 wired to Gen Out; build 29362076 on): one pulse per record, a single-shot capture per memory depth, time base and horizontal offset, the record read over USB, the index of its one rising edge, and a straight line through the offsets. The rule it found is in analysis/NOTES.md ("Trigger position in the true record"). Puts every setting it changes back, the generator output as it was; `--reads 3` reads each capture again to catch a read that differs. `tools/test_trigger_position.py` tests the parts that need no scope. Run it with the desktop app's Python (numpy, pyusb) |
 | `tools/trig_time_test.py` | The time from the trigger in front of each decoded packet (`trig=`, build 29372294 on), checked on a real scope with its own generator (CH1 wired to Gen Out): one UART byte 0x00 per period, so the record holds one falling edge, the start bit the scope triggers on; that byte must read `trig=` within two samples of 0 at every depth, time base and offset it tries. Puts every setting it changes back, the generator output as it was. Run it with the desktop app's Python (numpy, pyusb) |

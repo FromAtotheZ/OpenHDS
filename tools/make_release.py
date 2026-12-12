@@ -31,9 +31,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fwpatch  # noqa: E402
 import model_package  # noqa: E402
 
-TESTED = {"HDS2202S_LS": "V2"}                                   # installed and used here: model -> its major version
-# models a user installed OpenHDS on and reported working: model -> (its major version, the report)
-REPORTED = {"HDS242S_1": ("V8", "https://github.com/FromAtotheZ/OpenHDS/issues/2")}
+# Statuses hold for the exact version of OWON's file that was installed (as the file's header says it): a newer file
+# of the same line is untried until someone installs it.
+TESTED = {"HDS2202S_LS": "V2.5.1"}                               # installed and used here: model -> OWON's version
+# models a user installed OpenHDS on and reported working: model -> (OWON's version, the report)
+REPORTED = {"HDS242S_1": ("V8.8.2", "https://github.com/FromAtotheZ/OpenHDS/issues/2")}
 # what OWON's download page calls each model's current file (en.owon.com.cn/download.html, Exact Search: category,
 # series, model; the version box holds "V" and the wanted major version, e.g. V8; tab "Latest Firmware")
 DISPLAY = {"HDS2202S_LS": "HDS2202S", "HDS2202SE_LS": "HDS3202S", "HDS2202_LS": "HDS2202", "HDS2102S_LS": "HDS2102S",
@@ -57,16 +59,24 @@ SAME_FILE_TEXT = "should work: the same file as the {}'s but for the name"
 UNTRIED_TEXT = "should work; not tried on one yet"
 
 
-def tier(model, version):
-    """The status column. OWON's current files of one major version differ only in the model name (the program and the
-    FPGA part the same: analysis/firmware_compare), so a model on the line of a tested or reported one gets SAME_FILE_TEXT."""
-    major = "V" + version.lstrip("V").split(".")[0]
-    if TESTED.get(model) == major:
+def tier(model, version, made_from=None):
+    """The status column, for OWON's file of this exact version. OWON's files of one version differ only in the model
+    name (the program and the FPGA part the same: analysis/firmware_compare), so a model whose file has the version of
+    a tested or reported one gets SAME_FILE_TEXT naming that one. made_from: the model whose OWON file this model's
+    package is made from (DERIVED); its row names that model and never takes that model's "tested" or "works"."""
+    if TESTED.get(model) == version:
         return TESTED_TEXT
-    if REPORTED.get(model, ("",))[0] == major:
+    if REPORTED.get(model, ("",))[0] == version:
         return REPORTED_TEXT.format(REPORTED[model][1])
-    known = [m for m, v in TESTED.items() if v == major] + [m for m, (v, _) in REPORTED.items() if v == major]
+    if made_from:
+        return SAME_FILE_TEXT.format(DISPLAY.get(made_from, made_from))
+    known = [m for m, v in TESTED.items() if v == version] + [m for m, (v, _) in REPORTED.items() if v == version]
     return SAME_FILE_TEXT.format(DISPLAY.get(known[0], known[0])) if known else UNTRIED_TEXT
+
+
+def rank(status):
+    """Where a row goes in models.md: tested first, then works, then the rest (by name), so no row cites one below it."""
+    return 0 if status.startswith(TESTED_TEXT) else 1 if status.startswith(REPORTED_TEXT.split("(")[0]) else 2
 
 
 def sha256_file(path):
@@ -144,7 +154,7 @@ def main(argv):
                 patches.append(p2)
                 print(f"  {file_name}.hdspatch  {len(p2):,} bytes  (from OWON's {DISPLAY.get(model, model)} file; {when})")
             rows.append((f"{disp} ({start[:-1]} only)", derived, f"{entry(model, version)} ({version})", len(stock),
-                         hashlib.sha256(stock).hexdigest(), f"{tier(model, version)} ({when})",
+                         hashlib.sha256(stock).hexdigest(), f"{tier(derived, version, made_from=model)} ({when})",
                          f"{head}_build{n}{tail}"))
     if not patches:
         print("Not done. No OWON file in the folder carries the program our patch is built on.")
@@ -156,7 +166,7 @@ def main(argv):
     with open(os.path.join(out, "models.md"), "w", encoding="utf-8", newline="\n") as f:
         f.write("| Model | OWON's file (download page entry) | Patch file | Internal name | Its size | Its SHA-256 | Status |\n"
                 "|---|---|---|---|---|---|---|\n")
-        for disp, model, version, size, sha, t, name in sorted(rows, key=lambda r: (r[5] != TESTED_TEXT, r[0])):
+        for disp, model, version, size, sha, t, name in sorted(rows, key=lambda r: (rank(r[5]), r[0])):
             f.write(f"| {disp} | {version} | `{name}.hdspatch` | `{model}` | {size:,} | `{sha}` | {t} |\n")
         for derived, (source, start, when) in sorted(DERIVED.items()):
             if any(r[1] == derived for r in rows):

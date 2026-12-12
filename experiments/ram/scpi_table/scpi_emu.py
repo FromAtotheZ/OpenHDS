@@ -8,8 +8,10 @@ SCPI command dispatch. Nothing here talks to the scope; everything runs on the P
     build_tree(image)        start_up + the image's own builder -> machine, tree
 The dispatch runs (command queue + command loop, stopped at the handler entry) are in test_equivalence.py.
 
-Addresses below are those of V2.5.1. `check_code()` compares the few instructions the harness relies on
-with the image, so a different firmware is refused instead of being emulated wrongly.
+The firmware's addresses (MAIN, BUILDER, DISPATCH ... CODE_SITES) are those of one stock image: they come from
+its table, tools/targets/<target>.py (BASE, SLOT_END, STOCK_APP and the group SCPI_EMU; a05 = V2.5.1 unless
+select() names another). `check_code()` compares the few instructions the harness relies on with the image, so a
+different firmware is refused instead of being emulated wrongly.
 """
 import importlib.util
 import os
@@ -24,65 +26,46 @@ from unicorn import arm_const as A
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
-STOCK_BIN = os.path.join(ROOT, "extracted", "mcu_app.bin")
+if os.path.join(ROOT, "tools") not in sys.path:
+    sys.path.append(os.path.join(ROOT, "tools"))        # (behind everything else: only `targets` is taken from there)
+_bytecode = sys.dont_write_bytecode
+sys.dont_write_bytecode = True                          # read only: no bytecode is written into tools/
+import targets                                          # noqa: E402
+sys.dont_write_bytecode = _bytecode
+
+# files of the a05 scope this project is developed on (tests only; not part of a target's table)
 PATCHED_UPP = os.path.join(ROOT, "fw", "build", "step1d", "Scope.upp")
 BOOTLOADER = os.path.join(ROOT, "backups", "mcu_20261030_024731", "bootloader_0x08000000.bin")
 DEVICE_FLASH = os.path.join(ROOT, "backups", "mcu_after_v2.5.1", "flash.bin")     # whole flash, read over SWD
 
-BASE = 0x0800C800                       # application load address
-SLOT_END = 0x0807D000                   # end of the application slot (runtime data follows)
 FLASH_LO, FLASH_SIZE = 0x08000000, 0x80000
 RAM_LO, RAM_SIZE = 0x20000000, 0x10000
 TRAP = 0x00100000                       # return address for emulated calls (own page, never firmware)
 TRAP_IRQ = 0x00100800                   # return address of an injected tick handler
 
-# ---- firmware V2.5.1 -------------------------------------------------------------------------
-MAIN = 0x0803D498
-MAIN_CALLS_WRAPPER = 0x0803D4AE         # bl FUN_0801E3D0
-MAIN_AFTER_WRAPPER = 0x0803D4B2
-WRAPPER = 0x0801E3D0                    # push {r4,lr}; bl builder; pop {r4,pc}
-WRAPPER_BL = 0x0801E3D2
-WRAPPER_RET = 0x0801E3D6
-BUILDER = 0x0801D7B8                    # builds the tree
-ADD_NODE = 0x08028474                   # add_node(parent, name, setter, query) -> node index
-CMD_LOOP = 0x0801C4AC                   # main-loop task: runs every ready command slot
-QUEUE = 0x08015438                      # queue_command(text, source)
-DISPATCH = 0x08019F80                   # tree walk + handler call
-LOOKUP = 0x08012F1C                     # find a child by name
-CALL_QUERY = 0x08019FC6                 # blx r0   (query handler)
-CALL_SET = 0x08019FE2                   # blx r1   (setter)
-LIT_DISPATCH = 0x08019FFC               # literal: node array base, dispatcher
-LIT_LOOKUP = 0x08012F7C                 # literal: node array base, child lookup
-LIT_BUILDER = 0x0801DBB0                # literal: node array base, builder's clear loop
-LIT_ADD_NODES = 0x08028560              # literal: node array base, add_node
-LIT_ADD_NNODES = 0x08028564             # literal: address of the node counter
-LIT_ADD_NLINKS = 0x08028568             # literal: address of the link counter
-LIT_ADD_LINKS = 0x0802856C              # literal: link array base, add_node
-NODE_SIZE, LINK_SIZE = 16, 8
-PARSER_STATE = 0x20000834               # command slots, parser state, reply buffer, error FIFO
-REPLY_BUF = 0x20000B18
-ARG_BUF = REPLY_BUF - 0x37
-# handlers reached without the tree; a dispatch run stops at their entry too
-OTHER_HANDLERS = {
-    0x0801E424: "INTernal",             # hidden :INTernal:* handler
-    0x0801D6FC: "star",                 # *IDN / *RST / *ODN dispatcher (FUN_0801D6FC -> FUN_0801D708)
-    0x0801E6A4: "send_reply",           # reply transmit (USB / USART)
-    0x080391BC: "after_set",            # menu redraw request after an accepted setter
-}
+# ---- the firmware: from the target's table ---------------------------------------------------
+# select() sets, as names of this module:
+#   BASE, SLOT_END    application load address, end of the application slot (runtime data follows)
+#   STOCK_BIN         the stock application image
+#   the group SCPI_EMU of the table: MAIN, MAIN_CALLS_WRAPPER, MAIN_AFTER_WRAPPER, WRAPPER, WRAPPER_BL,
+#   WRAPPER_RET, BUILDER, ADD_NODE, CMD_LOOP, QUEUE, DISPATCH, LOOKUP, CALL_QUERY, CALL_SET, LIT_DISPATCH,
+#   LIT_LOOKUP, LIT_BUILDER, LIT_ADD_NODES, LIT_ADD_NNODES, LIT_ADD_NLINKS, LIT_ADD_LINKS, NODE_SIZE, LINK_SIZE,
+#   PARSER_STATE, REPLY_BUF, ARG_BUF, OTHER_HANDLERS, CODE_SITES (each explained in tools/targets/a05.py)
+TARGET = None
 
-# (address, expected bytes): the instructions the harness and the patch rely on
-CODE_SITES = [
-    (WRAPPER, bytes.fromhex("10b5"), "wrapper: push {r4,lr}"),
-    (WRAPPER_RET, bytes.fromhex("10bd"), "wrapper: pop {r4,pc}"),
-    (BUILDER, bytes.fromhex("2de9f047"), "builder: push {r4-r10,lr}"),
-    (ADD_NODE, bytes.fromhex("2de9f041"), "add_node: push {r4-r8,lr}"),
-    (DISPATCH, bytes.fromhex("70b50024"), "dispatcher entry"),
-    (CALL_QUERY - 2, bytes.fromhex("48688047"), "dispatcher: ldr r0,[r1,#4]; blx r0"),
-    (CALL_SET - 6, bytes.fromhex("81680948373888 47".replace(" ", "")), "dispatcher: ldr r1,[r0,#8]; ...; blx r1"),
-    (LOOKUP, bytes.fromhex("70b50546"), "child lookup entry"),
-    (CMD_LOOP, bytes.fromhex("10b50024"), "command loop entry"),
-    (MAIN_CALLS_WRAPPER, None, "main: bl wrapper"),
-]
+
+def select(name=targets.DEFAULT):
+    """Use the addresses of target `name` (tools/targets). The functions here read them when they are called."""
+    global TARGET, BASE, SLOT_END, STOCK_BIN
+    t = targets.load(name)
+    BASE, SLOT_END = t.BASE, t.SLOT_END
+    STOCK_BIN = os.path.join(ROOT, *t.STOCK_APP.split("/"))
+    globals().update({n: getattr(t.SCPI_EMU, n) for n in vars(t.SCPI_EMU) if n.isupper()})
+    TARGET = t
+    return t
+
+
+select()
 
 
 def _load_upp_tool():
@@ -120,8 +103,9 @@ def bl_encode(src, dst):
                        0xD000 | (j1 << 13) | (j2 << 11) | ((off >> 1) & 0x7FF))
 
 
-def check_code(image, base=BASE, allow_stopped_builder=False):
-    """Raise ValueError unless the image has the V2.5.1 code the harness relies on."""
+def check_code(image, base=None, allow_stopped_builder=False):
+    """Raise ValueError unless the image has the code of the selected target that the harness relies on."""
+    base = BASE if base is None else base
     for addr, expect, what in CODE_SITES:
         if expect is None:
             expect = bl_encode(MAIN_CALLS_WRAPPER, WRAPPER)
@@ -137,8 +121,9 @@ def check_code(image, base=BASE, allow_stopped_builder=False):
 _md = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB | capstone.CS_MODE_MCLASS)
 
 
-def disasm(image, addr, length, base=BASE):
+def disasm(image, addr, length, base=None):
     """List of text lines for `length` bytes of code at `addr`."""
+    base = BASE if base is None else base
     out = []
     code = bytes(image[addr - base:addr - base + length])
     pos = 0
@@ -167,7 +152,8 @@ class Machine:
     """Application flash (read / execute only), runtime-data flash (writable: the firmware programs it), RAM,
     and a stub for everything else the start-up code touches."""
 
-    def __init__(self, image, base=BASE, bootloader=True, runtime=None):
+    def __init__(self, image, base=None, bootloader=True, runtime=None):
+        base = BASE if base is None else base
         self.image, self.base = bytes(image), base
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.mem_map(FLASH_LO, SLOT_END - FLASH_LO, UC_PROT_READ | UC_PROT_EXEC)
@@ -348,7 +334,7 @@ class Machine:
         return self.run(func, set(stops) | {TRAP}, max_insns)
 
 
-def start_up(m, stop=WRAPPER_RET, through_main=True):
+def start_up(m, stop=None, through_main=True):
     """Emulate the application's start-up from its reset vector.
 
     reset vector -> SystemInit (clock set-up; the stub peripherals answer its waits) -> C library init
@@ -356,6 +342,7 @@ def start_up(m, stop=WRAPPER_RET, through_main=True):
     three init calls and stops at `stop` (default: the instruction after the builder call inside the
     wrapper). Without it the run stops at main's first instruction.
     """
+    stop = WRAPPER_RET if stop is None else stop
     sp, reset = struct.unpack_from("<II", m.image, 0)
     m.set_reg(13, sp)
     m.set_reg(14, 0xFFFFFFFF)
@@ -421,18 +408,20 @@ def hardware_answers(m):
 
 
 # ---- the tree -------------------------------------------------------------------------------
-def tree_bases(image, base=BASE):
+def tree_bases(image, base=None):
     """Node array base, link array base and the two counters, read from add_node's literal pool."""
+    base = BASE if base is None else base
     w = lambda a: struct.unpack_from("<I", image, a - base)[0]
     return {"nodes": w(LIT_ADD_NODES), "links": w(LIT_ADD_LINKS),
             "n_nodes_var": w(LIT_ADD_NNODES), "n_links_var": w(LIT_ADD_NLINKS)}
 
 
-def read_tree(mem_rd32, nodes_base, cstr, max_nodes=126):
+def read_tree(mem_rd32, nodes_base, cstr, max_nodes=None):
     """Walk the tree from the root (node 0). Returns dict:
     nodes  {index: {name, name_addr, query, setter, child_head, parent, children[], path, addr}}
     links  {address: {node, next}}   (link record: u8 node index, 3 pad bytes, u32 next)
     """
+    max_nodes = TARGET.SCPI_MAX_NODES if max_nodes is None else max_nodes
     nodes, links = {}, {}
     nodes[0] = {"index": 0, "addr": nodes_base, "name": "", "name_addr": 0, "query": 0, "setter": 0,
                 "child_head": mem_rd32(nodes_base + 12), "parent": None, "children": [], "path": ""}
@@ -462,12 +451,13 @@ def read_tree(mem_rd32, nodes_base, cstr, max_nodes=126):
     return {"nodes": nodes, "links": links}
 
 
-def build_tree(image, base=BASE, via="start_up"):
+def build_tree(image, base=None, via="start_up"):
     """Emulate the image's own builder and return (machine, bases, tree, info).
 
     via="start_up": reset vector .. main .. builder call (the whole path the device takes).
     via="direct":   reset vector .. C library init, then call the builder function itself.
     """
+    base = BASE if base is None else base
     check_code(image, base)
     m = Machine(image, base)
     b = tree_bases(image, base)

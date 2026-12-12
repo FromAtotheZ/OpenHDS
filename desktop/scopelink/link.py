@@ -5,7 +5,8 @@ Rules it keeps (analysis/desktop_app.md section 5, items 5 to 10):
   - the IN pipe is drained before every query, so a stray reply cannot answer the wrong question;
   - a framed reply must announce a length the table expects, else it is drained and dropped;
   - every command has its own timeout; after a timeout: drain, one *IDN? probe, and if that fails
-    the link is LOST - all traffic stops, queued requests fail, nothing is retried;
+    the link is LOST - all traffic stops, queued requests fail, nothing is retried (close() fails them
+    too; a request the caller cancel()ed while it was queued stays cancelled, in both cases);
   - the :DECode? report is read up to its last line, `# end`; a report without one (builds before
     28859066) ends when the scope has been silent for `text_gap`. The multimeter's line (`:DECode? M`,
     builds from 28899978 on) is read the same way, and tells the link the mode as a :MODe? reply does;
@@ -133,6 +134,14 @@ def _failed(error):
     future = Future()
     future.set_exception(error)
     return future
+
+
+def _fail_queued(jobs, error):
+    """Fail jobs taken off the queue with error() each, but for those the caller cancelled while they waited:
+    set_running_or_notify_cancel() tells them apart and, for the others, ends the caller's chance to cancel."""
+    for job in jobs:
+        if job.future.set_running_or_notify_cancel():
+            job.future.set_exception(error())
 
 
 def flash_refusal(identity):
@@ -377,8 +386,7 @@ class Link:
             jobs = self._take_queue()
             self._cond.notify_all()
         self._closing.set()
-        for job in jobs:
-            job.future.set_exception(LinkClosed("the link was closed"))
+        _fail_queued(jobs, lambda: LinkClosed("the link was closed"))
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(15.0)
         self._close_transport()
@@ -622,8 +630,7 @@ class Link:
             self._state = state
             jobs = self._take_queue()
             self._cond.notify_all()
-        for job in jobs:
-            job.future.set_exception(error(reason))
+        _fail_queued(jobs, lambda: error(reason))
         self._close_transport()
         self._emit(state, reason)
 

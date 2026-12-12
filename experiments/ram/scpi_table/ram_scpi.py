@@ -1,4 +1,5 @@
-"""RAM rework: the SCPI command tree as a prebuilt table in flash (HDS2202S, firmware V2.5.1).
+"""RAM rework: the SCPI command tree as a prebuilt table in flash (HDS2202S, firmware V2.5.1 = target a05; the
+addresses and checksums of another stock image come from its table in tools/targets, see select()).
 
     report = apply(image, 0x0800C800, table_addr)
 
@@ -29,24 +30,23 @@ import static_scan
 
 TABLE_ALIGN = 4
 NOP2 = bytes.fromhex("00bf00bf")                # nop; nop  (0xBF00, the encoding main itself starts with)
-MAX_NODES = 126                                 # the builder's clear loop: for (i = 0; i < 126; i++)
-VECTORS = 0x130
+VECTORS = 0x130                                 # the vector table at the start of the image (the MCU's, not the firmware's)
 
-# functions the rework relies on, byte-exact: (start, end, first 16 hex digits of the sha256 of the stock bytes)
-FUNCTIONS = {
-    "dispatcher FUN_08019F80": (0x08019F80, 0x08019FFC,
-                                "0b6492ccc19c58a9"),
-    "child lookup FUN_08012F1C": (0x08012F1C, 0x08012F74,
-                                  "fe8edb864774e081"),
-    "add_node FUN_08028474": (0x08028474, 0x08028560,
-                              "7f834d947bd81f3b"),
-    "command loop FUN_0801C4AC": (0x0801C4AC, 0x0801C51A,
-                                  "e020474c9fb76cb0"),
-}
-BUILDER_END = 0x0801E354                        # builder code + its literal pools (names) end here
-# every ldr that loads the node array base, per function: (instruction address, literal address)
-LITERAL_LOADS = [(0x08019F86, E.LIT_DISPATCH), (0x08019FBE, E.LIT_DISPATCH), (0x08019FD6, E.LIT_DISPATCH),
-                 (0x08012F5A, E.LIT_LOOKUP)]
+# ---- the stock image's facts: from the target's table (tools/targets/<target>.py) --------------
+# select() sets, as names of this module: MAX_NODES (the table's SCPI_MAX_NODES) and its group SCPI_REWORK:
+# FUNCTIONS, ADD_NODE_FN, BUILDER_END, MAIN_END, LITERAL_LOADS, DISPATCH_CALLER, LOOKUP_CALLER (and what
+# static_scan.py's report uses); scpi_emu (E) gets its addresses from the same table.
+
+
+def select(name=E.targets.DEFAULT):
+    """Use target `name` here and in scpi_emu."""
+    t = E.select(name)
+    globals().update({n: getattr(t.SCPI_REWORK, n) for n in vars(t.SCPI_REWORK) if n.isupper()})
+    globals()["MAX_NODES"] = t.SCPI_MAX_NODES
+    return t
+
+
+select(E.TARGET.NAME)
 
 
 class ReworkError(ValueError):
@@ -132,8 +132,8 @@ def emulate_builder(image, base):
         in_stack = sp - 0x100 <= addr and addr + size <= sp
         _need(in_tree or in_stack or (addr in counters and size in (1, 4)),
               f"builder {'writes' if kind == 'w' else 'reads'} {addr:#010x} at pc {pc:#010x}: outside its own data")
-        _need(E.BUILDER <= pc < BUILDER_END or FUNCTIONS["add_node FUN_08028474"][0] <= pc <
-              FUNCTIONS["add_node FUN_08028474"][1], f"builder run left its code: pc {pc:#010x}")
+        _need(E.BUILDER <= pc < BUILDER_END or FUNCTIONS[ADD_NODE_FN][0] <= pc <
+              FUNCTIONS[ADD_NODE_FN][1], f"builder run left its code: pc {pc:#010x}")
         if kind == "w":
             written.update(range(addr, addr + size))
         elif in_tree or in_stack:
@@ -233,7 +233,7 @@ def _apply(image, base, table_addr, ignore_refs):
         raise ReworkError(str(e)) from None
     for name, (lo, hi, digest) in FUNCTIONS.items():
         got = hashlib.sha256(image[lo - base:hi - base]).hexdigest()[:16]
-        _need(got == digest, f"{name}: code differs from stock V2.5.1 ({got})")
+        _need(got == digest, f"{name}: code differs from stock {E.TARGET.VERSION} ({got})")
     for insn, lit in LITERAL_LOADS:
         _need(_ldr_literal(image, base, insn) == lit, f"{insn:#x}: not the expected ldr of the tree base")
     b = E.tree_bases(image, base)
@@ -245,7 +245,7 @@ def _apply(image, base, table_addr, ignore_refs):
     _need(callers[E.WRAPPER] == [E.MAIN_CALLS_WRAPPER], f"wrapper callers: {[hex(a) for a in callers[E.WRAPPER]]}")
     _need(callers[E.ADD_NODE] and all(E.BUILDER <= a < BUILDER_END for a in callers[E.ADD_NODE]),
           "add_node is called from outside the builder")
-    _need(callers[E.DISPATCH] == [0x0801D5DC] and callers[E.LOOKUP] == [0x08019F9C], "dispatcher / lookup callers")
+    _need(callers[E.DISPATCH] == [DISPATCH_CALLER] and callers[E.LOOKUP] == [LOOKUP_CALLER], "dispatcher / lookup callers")
     for f in (E.BUILDER, E.WRAPPER, E.ADD_NODE, E.DISPATCH, E.LOOKUP):
         ptrs = find_words(image, base, f | 1, (f | 1) + 1)
         _need(not ptrs, f"function pointer to {f:#x} at {[hex(a) for a in ptrs]}")
@@ -278,8 +278,8 @@ def _apply(image, base, table_addr, ignore_refs):
     _need(base + VECTORS <= table_addr and table_addr + size <= end,
           f"table {table_addr:#x}..{table_addr + size:#x} is not inside the image {base:#x}..{end:#x}")
     in_use += [(lo, hi) for lo, hi, _ in FUNCTIONS.values()]
-    in_use += [(E.BUILDER, BUILDER_END), (FUNCTIONS["add_node FUN_08028474"][0], E.LIT_ADD_LINKS + 4),
-               (E.MAIN, E.MAIN + 0xB8), (E.LIT_DISPATCH, E.LIT_DISPATCH + 4), (E.LIT_LOOKUP, E.LIT_LOOKUP + 4)]
+    in_use += [(E.BUILDER, BUILDER_END), (FUNCTIONS[ADD_NODE_FN][0], E.LIT_ADD_LINKS + 4),
+               (E.MAIN, MAIN_END), (E.LIT_DISPATCH, E.LIT_DISPATCH + 4), (E.LIT_LOOKUP, E.LIT_LOOKUP + 4)]
     for lo, hi in in_use:
         _need(table_addr + size <= lo or hi <= table_addr,
               f"table {table_addr:#x}..{table_addr + size:#x} overlaps {lo:#x}..{hi:#x}, which the tree needs")
@@ -295,11 +295,11 @@ def _apply(image, base, table_addr, ignore_refs):
                         "after": bytes(data).hex(), "context": context})
 
     put(table_addr, table, "tree table (data)")
-    put(E.LIT_DISPATCH, struct.pack("<I", table_addr), "literal: tree base, dispatcher FUN_08019F80",
+    put(E.LIT_DISPATCH, struct.pack("<I", table_addr), f"literal: tree base, dispatcher FUN_{E.DISPATCH:08X}",
         [i for i, lit in LITERAL_LOADS if lit == E.LIT_DISPATCH])
-    put(E.LIT_LOOKUP, struct.pack("<I", table_addr), "literal: tree base, child lookup FUN_08012F1C",
+    put(E.LIT_LOOKUP, struct.pack("<I", table_addr), f"literal: tree base, child lookup FUN_{E.LOOKUP:08X}",
         [i for i, lit in LITERAL_LOADS if lit == E.LIT_LOOKUP])
-    put(E.WRAPPER_BL, NOP2, "start-up wrapper FUN_0801E3D0: bl builder -> nop; nop", [E.WRAPPER])
+    put(E.WRAPPER_BL, NOP2, f"start-up wrapper FUN_{E.WRAPPER:08X}: bl builder -> nop; nop", [E.WRAPPER])
     # --- check the result before the caller's image is touched ------------------------------------
     diff = [base + i for i in range(len(new)) if new[i] != image[i]]
     _need(all(any(c["addr"] <= a < c["end"] for c in changes) for a in diff), "bytes changed outside the plan")
@@ -343,7 +343,7 @@ def _apply(image, base, table_addr, ignore_refs):
         "changes": changes,
         "changed_bytes": len(diff),              # bytes whose value differs (a table byte can equal the old one)
         "bytes_in_changed_ranges": sum(c["end"] - c["addr"] for c in changes),
-        "changed_stock_instructions": [{"addr": E.WRAPPER_BL, "before": "bl 0x801d7b8", "after": "nop; nop"}],
+        "changed_stock_instructions": [{"addr": E.WRAPPER_BL, "before": f"bl {E.BUILDER:#x}", "after": "nop; nop"}],
         "changed_literal_words": [E.LIT_DISPATCH, E.LIT_LOOKUP],
         "freed_ram": [{"lo": ram_lo, "hi": ram_hi, "size": size,
                        "note": ".bss: zeroed by the C library at every start, then untouched"}],

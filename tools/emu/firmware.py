@@ -1,12 +1,19 @@
-"""Firmware images and the V2.5.1 addresses the emulator relies on. PC only.
+"""Firmware images and the stock-program addresses the emulator relies on. PC only.
 
     load_image(path)   application image out of a `Scope.upp` package or a raw `.bin`
     Image              the bytes plus what the emulator needs to know about them
+    Target             the addresses of one stock program; `image.target` is the image's own table
+    TARGETS            A05 (V2.5.1 = V4.7.1 = V8.8.2) and A08 (HDS2102S_LS V4.10.0)
 
-Every address is one of the stock firmware V2.5.1 (HDS2202S_LS), linked at 0x0800C800, as documented
-in analysis/NOTES.md, analysis/device/*.md and fw/fw_api.h. Our patch only changes the sites listed
-in tools/check_package.py, so the same addresses hold for every patched build. `Image.check()`
-refuses anything that is not V2.5.1 underneath.
+The module-level names are the addresses of the stock firmware V2.5.1 (HDS2202S_LS, program "A05"),
+linked at 0x0800C800, as documented in analysis/NOTES.md, analysis/device/*.md and fw/fw_api.h. Our
+patch only changes the sites listed in tools/check_package.py, so the same addresses hold for every
+patched build. They stay what they are; code that must follow the image (Machine) reads the same
+names from `image.target`, which `Image.check()` chooses: it tells A05 and A08 apart, stock or patched
+(tools/build_patch.py --target a08), by the main loop's first call and the SysTick vector, and refuses
+anything else.
+The A08 values were found by searching each A05 routine in the A08 image with calls and literal
+words masked and reading the literals of the matched routine (see `A08` below for the two guesses).
 """
 import hashlib
 import os
@@ -81,6 +88,67 @@ DECODE_NODE_NAME = 0x0801E1AC           # SCPI node name: "SECurity" in stock, "
 PATCH_STATE = 0x2000FDE8                # the patch's state block S (above the stock stack); word 0 = magic
 PATCH_MAGIC_PREFIX = 0xDEC0DE00         # 0xDEC0DE09 in the builds of 2026-12; the low byte counts layouts
 
+
+
+class Target:
+    """The addresses of one stock program. Same names as this module's A05 constants."""
+
+    def __init__(self, name, version, **values):
+        self.name, self.version = name, version
+        self.__dict__.update(values)
+
+    def __repr__(self):
+        return f"<Target {self.name} ({self.version})>"
+
+
+_TARGET_FIELDS = (
+    "APP_LEN", "MAIN", "MAIN_LOOP", "DELAY_MS", "DELAY_COUNTER", "FW_MS", "FB", "FLUSH", "FLUSH_SHA256",
+    "FPGA_WRITE", "STACK_LO", "STACK_TOP", "SETTINGS", "DISK_READ", "DISK_WRITE", "DISK_ERASE4K", "DISK_JEDEC",
+    "DISK_WAIT", "DISK_WREN", "CFG_FLASH_READ", "USB_CLASS_DATA", "USB_EP_SEND", "USB_RX_BUF", "USB_DEV",
+    "USB_TX_BUSY", "USB_RX_COUNT_OFF", "SCPI_QUEUE", "SCPI_SLOTS", "SCPI_SLOT_SIZE", "SCPI_READY_OFF",
+    "USB_HOST_CHECK", "KEY_RAW", "KEY_LATCH", "KEY_REMOTE", "MENU_TIMER", "STOPPED", "PATCH_SITE_TASK",
+    "PATCH_SITE_TASK_STOCK", "DECODE_NODE_NAME", "PATCH_STATE")
+A05 = Target(
+    "A05", "V2.5.1 = V4.7.1 = V8.8.2", **{k: globals()[k] for k in _TARGET_FIELDS},
+    MAIN_LOOP_CODE=bytes.fromhex("fbf7f5ff"),   # `bl 0x080394CC` (watchdog kick) at MAIN_LOOP
+    SYSTICK=0x0801FFBA,                         # the SysTick handler (vector 15)
+    FLUSH_REG_BYTE=0x08047EC9,                  # flush() takes its register number (2) from this constant
+    USB_MODE_OFF=0x165,                         # settings byte: 1 = USB is the command device, 0 = drive
+    SYMBOLS=True,                               # analysis/functions.tsv names this program's functions
+    # where our patch puts its code (fw/link.ld), for the fault report
+    PATCH_REGIONS=((0x0804A498, 0x0804D7A0), (0x0804E404, 0x08050B60), (0x080627D0, 0x08063FA8),
+                   (0x08064EF4, 0x0806EB34)))
+# HDS2102S_LS V4.10.0 (external/all_versions_unpacked/app_A08.bin, from owon_firmwares/Scope.upp). How each
+# value was verified is in analysis/emu_a08/README.md. Guesses: STACK_LO (the stack taken as 1024 bytes
+# again). PATCH_STATE: where a build of the patch for A08 keeps its state block (the start of RAM2, in the stock
+# .bss: in the stock program that is the SCPI tree, whose first word is never the patch's magic).
+A08 = Target(
+    "A08", "HDS2102S_LS V4.10.0",
+    APP_LEN=459656,
+    MAIN=0x0803D688, MAIN_LOOP=0x0803D6CE, MAIN_LOOP_CODE=bytes.fromhex("fcf73df9"),     # `bl 0x0803994C`
+    SYSTICK=0x08020302,
+    DELAY_MS=0x08030728, DELAY_COUNTER=0x20000080, FW_MS=0x200003B8,
+    FB=0x20002CA2,
+    FLUSH=0x0803CE4C, FLUSH_SHA256="9ccec09fc51d17bce2bdf87d85466693f6c7aa05eccaa91e5c01f2c789f59ca7",
+    FPGA_WRITE=0x080156BE, FLUSH_REG_BYTE=0x0804807D,
+    STACK_LO=0x2000FAD0, STACK_TOP=0x2000FED0,
+    SETTINGS=0x20001D18, USB_MODE_OFF=0x161,
+    DISK_READ=0x08041E6C, DISK_WRITE=0x08041EBC, DISK_ERASE4K=0x08042094,
+    DISK_JEDEC=0x08042044, DISK_WAIT=0x0804210C, DISK_WREN=0x08042140,
+    CFG_FLASH_READ=0x08041DC8,
+    USB_CLASS_DATA=0x0803043C, USB_EP_SEND=0x08043C80, USB_RX_BUF=0x2000E951, USB_DEV=0x20000014,
+    USB_TX_BUSY=0x20000634, USB_RX_COUNT_OFF=0x5C + 0x14,
+    SCPI_QUEUE=0x20000868, SCPI_SLOTS=10, SCPI_SLOT_SIZE=44, SCPI_READY_OFF=0x28,
+    USB_HOST_CHECK=0x080404A0,
+    KEY_RAW=0x200000C8, KEY_LATCH=0x2000051E, KEY_REMOTE=0x20000514, MENU_TIMER=0x200003A8, STOPPED=0x20000150,
+    PATCH_SITE_TASK=0x0803D71A, PATCH_SITE_TASK_STOCK=bytes.fromhex("d8f7e7fc"),         # `bl 0x080160EC`
+    DECODE_NODE_NAME=0x0801E4B0, PATCH_STATE=0x20000DA0,      # (S at the start of RAM2: build_patch.py TARGET_OPTIONS a08)
+    SYMBOLS=False,
+    # where a patch built for this program (tools/build_patch.py --target a08) puts its code: tools/targets/a08.py REGIONS
+    PATCH_REGIONS=((0x0804A694, 0x0804D99C), (0x0804E600, 0x08050D5C), (0x08062AD4, 0x080642AC),
+                   (0x080651F8, 0x0806EE38)))
+TARGETS = (A05, A08)
+
 KEY_NAMES = {1: "F1", 2: "F2", 3: "F3", 4: "F4", 5: "Mode", 6: "CH", 7: "Hori", 8: "Back", 9: "System",
              10: "Save", 11: "Up", 12: "Down", 13: "Left", 14: "Right", 15: "Measure", 16: "Auto",
              17: "Trigger", 18: "Run/Stop", 19: "Left+Right", 20: "Up+Down"}
@@ -103,6 +171,8 @@ class Image:
         self.source = source
         self.sha256 = hashlib.sha256(self.data).hexdigest()
         self.crc32 = zlib.crc32(self.data)
+        self.target = A05               # the stock program underneath; check() sets it
+        self.package_version = None     # the version text of the `.upp` it came from (load_image)
 
     def word(self, addr):
         return struct.unpack_from("<I", self.data, addr - BASE)[0]
@@ -117,20 +187,21 @@ class Image:
     @property
     def patched(self):
         """True if main's per-pass call has been redirected (every build of our patch does that)."""
-        return self.bytes_at(PATCH_SITE_TASK, 4) != PATCH_SITE_TASK_STOCK
+        return self.bytes_at(self.target.PATCH_SITE_TASK, 4) != self.target.PATCH_SITE_TASK_STOCK
 
     @property
     def has_decode_node(self):
         """True if the SCPI tree has our `:DECode` node (so `:DECode KEY n` exists)."""
-        return self.bytes_at(DECODE_NODE_NAME, 7) == b"DECode\0"
+        return self.bytes_at(self.target.DECODE_NODE_NAME, 7) == b"DECode\0"
 
     @property
     def stock_flush(self):
         """True if flush() and the fpga_write() it calls are the stock routines byte for byte (then the
         effect of a flush may be applied at once instead of emulating its 19200 bus writes)."""
-        return (hashlib.sha256(self.bytes_at(FLUSH, FLUSH_LEN)).hexdigest() == FLUSH_SHA256 and
-                self.bytes_at(FPGA_WRITE, len(FPGA_WRITE_CODE)) == FPGA_WRITE_CODE and
-                self.bytes_at(0x08047EC9, 1) == b"\x02")
+        t = self.target
+        return (hashlib.sha256(self.bytes_at(t.FLUSH, FLUSH_LEN)).hexdigest() == t.FLUSH_SHA256 and
+                self.bytes_at(t.FPGA_WRITE, len(FPGA_WRITE_CODE)) == FPGA_WRITE_CODE and
+                self.bytes_at(t.FLUSH_REG_BYTE, 1) == b"\x02")
 
     def build_id(self):
         """The patch's build number (the digits after the first ` build=` that has some: the report's, or since
@@ -139,16 +210,21 @@ class Image:
         return m.group(1).decode("ascii") if m else None
 
     def check(self):
-        """Raise ImageError unless this is firmware V2.5.1 (stock or patched)."""
+        """Raise ImageError unless this is a program the emulator knows: firmware V2.5.1 (A05) or V4.10.0
+        (A08), stock or patched. Sets `target` to that program's address table."""
         if not APP_LEN <= len(self.data) <= SLOT_LEN or len(self.data) % 4:
             raise ImageError(f"{self.source}: {len(self.data)} bytes, V2.5.1 has {APP_LEN} (patched: up to {SLOT_LEN})")
         sp, reset = struct.unpack_from("<II", self.data, 0)
         if not RAM_LO < sp <= RAM_LO + RAM_SIZE or not BASE < reset < BASE + APP_LEN:
             raise ImageError(f"{self.source}: no vector table (sp {sp:#x}, reset {reset:#x})")
         # the main loop: bl kick; bl power; bl key_task; bl dmm_task; movs r0,#1; bl display_task
-        want = bytes.fromhex("fbf7f5ff")            # bl 0x080394CC at MAIN_LOOP
-        if self.bytes_at(MAIN_LOOP, 4) != want or self.vector(15) != 0x0801FFBA:
-            raise ImageError(f"{self.source}: not firmware V2.5.1 (main loop / SysTick handler not where expected)")
+        for t in TARGETS:
+            if (len(self.data) >= t.APP_LEN and self.bytes_at(t.MAIN_LOOP, 4) == t.MAIN_LOOP_CODE and
+                    self.vector(15) == t.SYSTICK):
+                self.target = t
+                return
+        raise ImageError(f"{self.source}: not firmware V2.5.1 (main loop / SysTick handler not where expected), "
+                         f"nor stock V4.10.0")
 
 
 def decode_upp(data):
@@ -158,7 +234,7 @@ def decode_upp(data):
 def load_image(path):
     """The application image of a `.upp` package (checked: file CRC, slot CRC) or a raw image file."""
     raw = read_file(path)
-    if len(raw) in (APP_LEN, SLOT_LEN):
+    if len(raw) in (SLOT_LEN, *(t.APP_LEN for t in TARGETS)):
         img = Image(raw, path)
     else:
         plain = decode_upp(raw)
@@ -170,5 +246,7 @@ def load_image(path):
         if typ != 1 or zlib.crc32(seg) != crc:
             raise ImageError(f"{path}: the application slot is empty or fails its CRC")
         img = Image(seg, path)
+        # header +4: the text the bootloader copies into the factory block (+0x14) when it installs the package
+        img.package_version = plain[4:20].split(b"\0", 1)[0].decode("ascii", "replace") or None
     img.check()
     return img

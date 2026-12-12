@@ -113,7 +113,13 @@ enum { W_CLIP = 1, W_AC = 2, W_OFF = 4,                   /* S.warn: warnings of
 enum { PLACE_BOTTOM, PLACE_TOP, PLACE_OFF, PLACE_COUNT };
 enum { LOG_DECODE = 1, LOG_DMM };
 
+#ifdef FW_STATE_RAM2               /* a stock image without room for the block above its stack (fw_port.h, tools/build_patch.py
+                                    * TARGET_OPTIONS): the first object of RAM2, which the stock start-up code zeroes: nothing of
+                                    * the block outlives a restart there, safe mode included */
+static __attribute__((section(".bss.ram2.0state"))) struct {
+#else
 static struct {
+#endif
     uint32_t magic;
     uint8_t  proto;                /* P_* (proto.h) */
     uint8_t  ch;                   /* SRC_*: CH1, CH2 or the pair CH1 - CH2 */
@@ -914,7 +920,7 @@ done:
  * newest entry is `total` (16 bits: after 65535 comes 0).
  * On the scope: the Decode list's last row "Packet log >" opens it as a full-width list, newest at
  * the bottom, "Clear log" below it; Back returns to the Decode list. For the PC: `:DECode? L`. */
-#define PLOG_MAX 128u
+#define PLOG_MAX FW_PLOG_MAX         /* 128; fewer where RAM2 also holds the state block (fw_port.h) */
 #define ROW_PLOG_AT 12u            /* the Decode list's row "Packet log" (asserted where the rows are named) */
 static RAM2 struct {
     uint32_t t0;                   /* FW_MS when the log was cleared (0: the start) */
@@ -1488,9 +1494,24 @@ void key_sample(void)                             /* (a leaf: it runs at the bot
     ks_kb = (uint8_t)(k && !(FW_KEY_LATCH == k && (k == KEY_BACK || FW_KEY_FIRST)) ? k | 0x80u : k);
 }
 
+#ifdef FW_KEY_REMOTE_LATE
+/* A stock key task that keeps the remote key until its handler is done (fw_port.h; a08: the scan runs first, the
+ * remote key takes its result's place, and the byte is cleared at the task's end). Its one early return - a stock
+ * confirmation is waiting and the key is Back, which cancels it, or any key but the confirming one, which is dropped -
+ * leaves the byte as it is: Back would be handled a second time on the next pass, by the mode's handler, and a
+ * dropped key would be dropped again on every pass, in place of whatever the panel's scan finds: no key of the panel
+ * would get through any more. So a remote key that is still there when the key task has had its pass is taken out
+ * here, which is what a05's key task does with every remote key. kr_seen: the byte held this key at the end of the
+ * last decode_task; remote_deliver (which a command also calls, after the key task and before decode_task) clears it. */
+static RAM2 uint8_t kr_seen;
+#endif
 static void remote_deliver(int n);
 static __attribute__((noinline)) void key_turn(void)
 {
+#ifdef FW_KEY_REMOTE_LATE
+    if (FW_KEY_REMOTE && kr_seen)
+        FW_KEY_REMOTE = 0;
+#endif
     int k = strip_key_next();
     ks_on = (uint8_t)(S.magic == MAGIC && FW_MODE == 0 && !strip_on());
     if (ks_on)
@@ -1503,6 +1524,9 @@ static __attribute__((noinline)) void key_turn(void)
     }
     if (k)
         remote_deliver(k);
+#ifdef FW_KEY_REMOTE_LATE
+    kr_seen = FW_KEY_REMOTE != 0;
+#endif
 }
 
 static __attribute__((noinline)) void hunt_tick(void)
@@ -3181,7 +3205,15 @@ static void remote_deliver(int n)
         FW_KEY_FIRST = 0;
         if (!FW_KEY_LATCH)
             FW_KEY_LATCH = (uint8_t)n;
+#ifdef FW_KEY_REMOTE_STEPS
+        /* This stock image's arrow pacing routine answers a remote arrow with the step count of `:PRACTISE:KEYSET n,m`
+         * (a byte, 0 after a start: the stock arrow handlers would make no step at all): one press, one step. */
+        FW_KEY_REMOTE_STEPS = 1;
+#endif
     }
+#ifdef FW_KEY_REMOTE_LATE
+    kr_seen = 0;                                  /* (a new key: the key task has not had it yet) */
+#endif
     FW_KEY_REMOTE = (uint8_t)n;
     meter_key(n);                                 /* (multimeter mode with the meter screen: the arrows, Back and Save are its keys) */
 }

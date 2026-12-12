@@ -40,6 +40,7 @@ class Step(argparse.Action):
 def run(args, trace):
     t0 = time.time()
     m = Machine(args.package, boot_ms=args.boot_ms, cache=not args.no_cache, pass_ms=args.pass_ms, model=args.model,
+                version=args.version, serial=args.serial,
                 fast_flush=not args.slow_flush, trace=trace)
     if not args.quiet:
         how = "booted state loaded from the cache" if m.from_cache else "booted from the reset vector"
@@ -89,6 +90,10 @@ def main(argv=None):
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--model", nargs=2, metavar=("INTERNAL", "DISPLAY"),
                     help="pretend to be another model, e.g. --model HDS2202SE_LS HDS3202S (factory block +03C / +050)")
+    ap.add_argument("--version", metavar="TEXT",
+                    help="firmware version text of the factory block (+014), as the bootloader writes it at an install, "
+                         "e.g. --version V4.10.0 for OWON's V4.10.0 package (the flash backup's says V2.5.1)")
+    ap.add_argument("--serial", metavar="TEXT", help="serial number text of the factory block (+028) in place of the unit's")
     ap.set_defaults(steps=[])
     args = ap.parse_args(argv)
     for kind, value in args.steps or []:

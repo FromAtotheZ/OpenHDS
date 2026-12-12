@@ -4,10 +4,12 @@
     python -B tools/test_make_release.py         prints `all passed`, or the failures (exit 1)
 
 Needs our build package and a folder of OWON's files: OPENHDS_BUILD and OPENHDS_OWON, or fw/build/usb/Scope.upp and
-owon_firmwares/ under the project folder. Without them it prints `skipped`. Runs the page's own code with Node when
-Node is there. Standard library only, no USB."""
+owon_firmwares/ under the project folder. Without them those tests print `skipped`; the status tests (t_status_*) run on
+stand-in files and need neither. Runs the page's own code with Node when Node is there. Standard library only, no USB."""
+import contextlib
 import glob
 import hashlib
+import io
 import os
 import re
 import shutil
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import traceback
 import zipfile
+from unittest import mock
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TOOLS)
@@ -161,6 +164,93 @@ def t_sha256_from_the_command_line():
             assert mr.main(["--sha256", a, os.path.join(d, "missing.html")]) == 1
         assert "missing.html" in out.getvalue() and "```" not in out.getvalue(), out.getvalue()
     return "prints the block; a missing file: exit 1, no block"
+
+
+REPORT = "https://github.com/FromAtotheZ/OpenHDS/issues/2"
+
+
+def t_status_of_a_model():
+    """tier(): "tested" and "works" only for the exact version that was installed (a newer OWON file of the same line
+    is untried); "the same file as X's" only where X's file of that exact version was tried; a model whose package is
+    made from another model's file (DERIVED) names that model and never takes its "tested" or "works". Needs no OWON
+    file."""
+    same = mr.SAME_FILE_TEXT.format
+    assert mr.tier("HDS2202S_LS", "V2.5.1") == mr.TESTED_TEXT
+    assert mr.tier("HDS242S_1", "V8.8.2") == mr.REPORTED_TEXT.format(REPORT)
+    assert mr.tier("HDS2202SE_LS", "V2.5.1") == same("HDS2202S")
+    assert mr.tier("HDS242_1", "V8.8.2") == mr.tier("HDS272_1", "V8.8.2") == same("HDS242S")
+    assert mr.tier("HDS2102S_LS", "V4.7.1") == mr.UNTRIED_TEXT
+    for model, version in (("HDS2202S_LS", "V2.5.2"), ("HDS2202S_LS", "V2.6"), ("HDS242S_1", "V8.9.0"),
+                           ("HDS242_1", "V8.9.0"), ("HDS2202SE_LS", "V2.5.2"), ("HDS272_1", "V8.8.20")):
+        assert mr.tier(model, version) == mr.UNTRIED_TEXT, f"{model} {version}: {mr.tier(model, version)}"
+    assert mr.tier("HDS272S_1", "V8.8.2", made_from="HDS272_1") == same("HDS272")
+    assert mr.tier("HDS272S_1", "V8.9.0", made_from="HDS272_1") == same("HDS272")      # the file is the HDS272's anyway
+    with mock.patch.dict(mr.TESTED, {"HDS272_1": "V8.8.2"}), \
+            mock.patch.dict(mr.REPORTED, {"HDS272_1": ("V8.8.2", "https://example.invalid/272")}):
+        assert mr.tier("HDS272_1", "V8.8.2") == mr.TESTED_TEXT
+        derived = mr.tier("HDS272S_1", "V8.8.2", made_from="HDS272_1")
+        assert derived == same("HDS272"), derived
+    with mock.patch.dict(mr.REPORTED, {"HDS272S_1": ("V8.8.2", "https://example.invalid/272s")}):
+        assert mr.tier("HDS272S_1", "V8.8.2", made_from="HDS272_1") == mr.REPORTED_TEXT.format("https://example.invalid/272s")
+    return "tested / works on the exact version only; a derived row names its source and takes none of its status"
+
+
+def fake_upp(model, version, extra=b""):
+    """An update file as model_package reads it: the version at 4, the model at 0xA0 (nothing else of OWON's)."""
+    plain = bytearray(0x100)
+    plain[4:4 + len(version)] = version.encode()
+    plain[0xA0:0xA0 + len(model)] = model.encode()
+    return mp.encode(bytes(plain) + extra)
+
+
+def models_table(files, **patches):
+    """make_release.main on stand-in files (model, version) with model_package.make / rename and fwpatch.make / page
+    stood in for: -> the rows of models.md as {model: status} in table order. patches: dicts to patch in mr."""
+    with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as stack:
+        build = os.path.join(d, "build.upp")
+        open(build, "wb").write(fake_upp("HDS2202S_LS", "V2.5.1", b" build=123 "))
+        owon = os.path.join(d, "owon")
+        for k, (model, version) in enumerate(files):
+            os.makedirs(os.path.join(owon, f"f{k}"))
+            open(os.path.join(owon, f"f{k}", "Scope.upp"), "wb").write(fake_upp(model, version))
+        stack.enter_context(mock.patch.object(mr.model_package, "make", lambda *a, **k: b"package"))
+        stack.enter_context(mock.patch.object(mr.model_package, "rename", lambda *a, **k: b"renamed"))
+        stack.enter_context(mock.patch.object(mr.fwpatch, "make", lambda stock, package, name: name.encode()))
+        stack.enter_context(mock.patch.object(mr.fwpatch, "page", lambda patches: "<!doctype html>"))
+        for name, values in patches.items():
+            stack.enter_context(mock.patch.dict(getattr(mr, name), values))
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        assert mr.main([build, owon, os.path.join(d, "out")]) == 0
+        lines = open(os.path.join(d, "out", "models.md"), encoding="utf-8").read().splitlines()
+    rows = [line.split(" | ") for line in lines[2:] if line.startswith("| ")]
+    return [(r[0][2:], r[-1][:-2]) for r in rows]
+
+
+FILES = (("HDS2102S_LS", "V4.7.1"), ("HDS2202SE_LS", "V2.5.1"), ("HDS2202S_LS", "V2.5.1"), ("HDS242_1", "V8.8.2"),
+         ("HDS242S_1", "V8.8.2"), ("HDS272_1", "V8.8.2"), ("HDS272SE_1", "V8.8.2"))
+
+
+def t_status_column_of_models_md():
+    """models.md (made from stand-ins: no OWON file needed): the tested and the working models first, then the rest by
+    name, so no row cites one below it; the HDS272S row names the HDS272's file and takes none of its status; a newer
+    OWON file than the one tried is untried."""
+    rows = models_table(FILES)
+    status = dict(rows)
+    assert [m for m, _ in rows] == ["HDS2202S", "HDS242S", "HDS2102S", "HDS242", "HDS272", "HDS272S (V8 only)",
+                                    "HDS307S", "HDS3202S"], rows
+    assert status["HDS2202S"] == mr.TESTED_TEXT and status["HDS242S"] == mr.REPORTED_TEXT.format(REPORT), rows
+    assert status["HDS272S (V8 only)"] == (mr.SAME_FILE_TEXT.format("HDS272") +
+                                           " (only for a scope that already shows V8.x)"), status["HDS272S (V8 only)"]
+    for m in ("HDS242", "HDS272", "HDS307S"):
+        assert status[m] == mr.SAME_FILE_TEXT.format("HDS242S"), (m, status[m])
+    status = dict(models_table(FILES, REPORTED={"HDS272_1": ("V8.8.2", "https://example.invalid/272")}))
+    assert status["HDS272"].startswith("works") and "example.invalid" in status["HDS272"], status
+    assert not status["HDS272S (V8 only)"].startswith(("works", "tested")), status["HDS272S (V8 only)"]
+    assert "example.invalid" not in status["HDS272S (V8 only)"], status["HDS272S (V8 only)"]
+    newer = [(m, "V8.9.0" if v.startswith("V8.") else "V2.5.2" if v == "V2.5.1" else v) for m, v in FILES]
+    rows = models_table(newer)
+    assert all(s.startswith(mr.UNTRIED_TEXT) or s.startswith(mr.SAME_FILE_TEXT.format("HDS272")) for _, s in rows), rows
+    return "tested and works on top; HDS272S names the HDS272 and inherits nothing; newer versions are untried"
 
 
 LIST_JS = r"""

@@ -19,6 +19,8 @@
 #ifndef STRIP_H
 #define STRIP_H
 
+#include "fw_port.h"
+
 #define STRIP_ROWS_A   30                 /* 8 strips of 4800 bytes (experiment X 6) */
 #define STRIP_ROWS_B   60                 /* 4 strips of 9600 bytes: the strips of the mode, and X 7 */
 #define STRIP_TAG_A    1                  /* tag of the first 30-row strip; the next is 2 further */
@@ -32,10 +34,10 @@
 /* Firmware addresses for strip_pixel.S, which cannot include fw_api.h (strips.c checks that they
  * are the same): the framebuffer, fw_render_scope, and the hash word, the first aligned word behind
  * the strip buffer (the head of the freed area, strips.c). */
-#define STRIP_A_FB      0x20002BD2
-#define STRIP_A_RENDER  0x0803EB9D
-#define STRIP_A_HASH    0x20005154
-#define STRIP_A_DMM     0x0803DEA9         /* the stock multimeter renderer FUN_0803DEA8 (dmm_hook) */
+#define STRIP_A_FB      FWA(0x20002BD2)
+#define STRIP_A_RENDER  FWA(0x0803EB9D)
+#define STRIP_A_HASH    FWA(0x20005154)
+#define STRIP_A_DMM     FWA(0x0803DEA9)         /* the stock multimeter renderer FUN_0803DEA8 (dmm_hook) */
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>

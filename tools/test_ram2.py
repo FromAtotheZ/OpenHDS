@@ -47,6 +47,7 @@ def cc(folder, name, text):
 
 
 def link(folder, obj, sections):
+    bp.write_link_parts(folder)                     # memory.ld, text_sections.ld: what fw/link.ld includes
     for name, _, _, _ in bp.REGIONS:
         with open(os.path.join(folder, f"place_{name}.ld"), "w") as f:
             f.write("\n".join(sections) + "\n" if name == "FLASH" else "/* nothing */\n")

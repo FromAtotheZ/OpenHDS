@@ -88,6 +88,7 @@
  */
 #include <stdint.h>
 #include "fw_api.h"
+#include "fw_port.h"
 #include "keypad.h"
 #include "menu.h"
 #include "meter.h"
@@ -392,8 +393,15 @@ static int user_digit(void)                       /* the digit of the user ratio
 static int ch_value(unsigned row, char *out)
 {
     static const char *const coupling[] = {"DC", "AC", "GND"};
+#if FW_PROBE_V_RATIOS == 6 && FW_PROBE_A_RATIOS == 4      /* the stock tables with 20X and 0.05 V/A (a08) */
+    static const char *const volts[] = {"1X", "10X", "20X", "100X", "1000X", "10000X"};
+    static const char *const amps_r[] = {"1.0V/A", "0.1V/A", "0.05V/A", "0.01V/A"};
+#else
     static const char *const volts[] = {"1X", "10X", "100X", "1000X", "10000X"};
     static const char *const amps_r[] = {"1.0V/A", "0.1V/A", "0.01V/A"};
+#endif
+    _Static_assert(sizeof volts / sizeof volts[0] == FW_PROBE_V_RATIOS && sizeof amps_r / sizeof amps_r[0] == FW_PROBE_A_RATIOS,
+                   "the names of the stock probe ratios");
     int ch = ch_sel(), off = FW_CH_ON(ch) ? 0 : WHY(N_CH1_OFF + ch), amps = FW_CH_UNIT(ch) != 0;
     unsigned v;
     switch (row) {
@@ -411,10 +419,10 @@ static int ch_value(unsigned row, char *out)
     case C_RATIO:
         if (amps) {
             v = (uint8_t)FW_CH_PROBE_A(ch);
-            return sm_text(out, amps_r[v < 3 ? v : 0]);
+            return sm_text(out, amps_r[v < FW_PROBE_A_RATIOS ? v : 0]);
         }
         v = FW_CH_PROBE_V(ch);
-        return sm_text(out, volts[v < 5 ? v : 0]);
+        return sm_text(out, volts[v < FW_PROBE_V_RATIOS ? v : 0]);
     case C_USER:                                  /* the free ratio of a current probe: the stock text "1.00000V/A" */
         return amps ? sm_textn(out, FW_PROBE_USER(ch), 14) : sm_text(out, "-") | MV_GREY;
     case C_DIGIT:
@@ -475,7 +483,7 @@ static void ch_change(unsigned row, int dir)
             user_text_sync(ch);
         break;
     case C_RATIO:
-        n = amps ? 3 : 5;
+        n = amps ? FW_PROBE_A_RATIOS : FW_PROBE_V_RATIOS;
         v = amps ? (uint8_t)FW_CH_PROBE_A(ch) : FW_CH_PROBE_V(ch);
         fw_ch_probe_ratio(ch, (int)(((v < n ? v : 0) + (dir > 0 ? 1u : n - 1u)) % n));
         if (amps)
@@ -1111,11 +1119,14 @@ static struct {
 #define POP_LEGEND 1
 static unsigned popup_kind(unsigned id)
 {
-    static const uint8_t str[0x28] = {
-        [0x00] = 0x89, [0x08] = 0x95, [0x0A] = 0x96, [0x0B] = 0x9B, [0x0C] = 0x9C, [0x0D] = 0x9D, [0x0E] = 0x9E, [0x0F] = 0x9F,
-        [0x10] = 0xA0, [0x14] = 0x18, [0x15] = 0xA5, [0x16] = 0xA6, [0x17] = POP_LEGEND, [0x18] = POP_LEGEND, [0x19] = POP_LEGEND,
-        [0x1C] = 0xB3, [0x1D] = 0xB5, [0x20] = 0xAA, [0x21] = 0xA9, [0x22] = 0xAC, [0x23] = 0xAB, [0x24] = 0xAE, [0x25] = 0x97,
-        [0x26] = 0x9A, [0x27] = 0x99};
+    /* (ids and string numbers as a05 has them: FW_POP gives this image's id, FW_STR its string; fw_port.h) */
+#define POP_(id, sid) [FW_POP(id)] = sid
+    static const uint8_t str[FW_POP(0x27) + 1] = {
+        POP_(0x00, 0x89), POP_(0x08, 0x95), POP_(0x0A, 0x96), POP_(0x0B, 0x9B), POP_(0x0C, 0x9C), POP_(0x0D, 0x9D), POP_(0x0E, 0x9E), POP_(0x0F, 0x9F),
+        POP_(0x10, 0xA0), POP_(0x14, 0x18), POP_(0x15, 0xA5), POP_(0x16, 0xA6), [0x17] = POP_LEGEND, [0x18] = POP_LEGEND, [0x19] = POP_LEGEND,
+        POP_(0x1C, 0xB3), POP_(0x1D, 0xB5), POP_(0x20, 0xAA), POP_(0x21, 0xA9), POP_(0x22, 0xAC), POP_(0x23, 0xAB), POP_(0x24, 0xAE), POP_(0x25, 0x97),
+        POP_(0x26, 0x9A), POP_(0x27, 0x99)};
+#undef POP_
     return id < sizeof str ? str[id] : 0;
 }
 
@@ -1198,10 +1209,10 @@ static __attribute__((noinline)) void popup_draw(uint8_t *fb, int y)
     } else {
         p = line_put(p, end, FW_STR(sid));
         switch (id) {
-        case 0x1C:
+        case FW_POP(0x1C):
             v = FW_STR(0xB4);
             break;
-        case 0x20:                                /* the position of the selected channel, as the Channel list shows it */
+        case FW_POP(0x20):                        /* the position of the selected channel, as the Channel list shows it */
             if (end - p > MENU_VALUE_MAX) {       /* (written in place: sm_divisions needs at most that) */
                 *p++ = ' ';
                 sm_divisions(p, FW_CH_POS(ch_sel()));
@@ -1209,19 +1220,19 @@ static __attribute__((noinline)) void popup_draw(uint8_t *fb, int y)
                     p++;
             }
             break;
-        case 0x21:
+        case FW_POP(0x21):
             v = fw_ch_vdiv_text(ch_sel());
             break;
-        case 0x22:                                /* "T:1.200ms" without its "T:" */
+        case FW_POP(0x22):                        /* "T:1.200ms" without its "T:" */
             v = fw_hpos_text();
             if (v[0] == 'T' && v[1] == ':')
                 v += 2;
             break;
-        case 0x23:
+        case FW_POP(0x23):
             i = FW_TB_IDX;
             v = i <= 36 ? FW_TB_TEXT(i) : 0;
             break;
-        case 0x24:
+        case FW_POP(0x24):
             v = fw_trig_level_text();
             break;
         }
@@ -1285,7 +1296,7 @@ static __attribute__((noinline)) void act_image(void)
     fw_menu_showhide(0);
     fw_display(1);
     fw_image_save((int)n + 1);
-    fw_popup(10, 1);
+    fw_popup(FW_POP(10), 1);
     popup_after();                                /* (on the bottom line in the frame that follows) */
     fw_display(1);
 }
@@ -1307,7 +1318,7 @@ static __attribute__((noinline)) void act_recall(void)
     path[11] = (char)('1' + pick4(FW_SETUP_SLOT));
     r = fw_file_read(path, buf, FW_SETTINGS_N);
     if (r == 4) {
-        fw_popup(0x0F, 1);
+        fw_popup(FW_POP(0x0F), 1);
         return;
     }
     if (r == 0) {
@@ -1321,12 +1332,12 @@ static __attribute__((noinline)) void act_recall(void)
             fw_recall_trig();
             fw_recall_meas();
             fw_menu_showhide(0);
-            fw_popup(0x0D, 1);
+            fw_popup(FW_POP(0x0D), 1);
             fw_redraw_wave();
             return;
         }
     }
-    fw_popup(0x0C, 1);
+    fw_popup(FW_POP(0x0C), 1);
 }
 
 /* The actions of the Service list: what the second press of the right arrow asked for.
@@ -1406,7 +1417,7 @@ int sm_run_pending(menu_state_t *st)
         if (!svc_ready())
             return 0;
         fw_update_arm();
-        fw_popup(0x1C, 1);
+        fw_popup(FW_POP(0x1C), 1);
         break;
     default:
         return 0;
@@ -1488,8 +1499,8 @@ static void sm_popups(menu_state_t *st)
         return;
     id = FW_POPUP_ID;
     n = SM_LIST(st) >= SM_SYSTEM || SM_LIST(st) == SM_METER ? N_NONE :     /* (the System lists and MULTIMETER have notices of their own) */
-        id == 0 ? N_LIMIT : id == 0x10 ? N_STOPPED : id == 0x14 || id == 0x1D ? N_XY : id == 0x15 ? N_CH1_OFF : id == 0x16 ? N_CH2_OFF :
-        id == 10 ? N_IMAGE : N_NONE;
+        id == FW_POP(0) ? N_LIMIT : id == FW_POP(0x10) ? N_STOPPED : id == FW_POP(0x14) || id == FW_POP(0x1D) ? N_XY :
+        id == FW_POP(0x15) ? N_CH1_OFF : id == FW_POP(0x16) ? N_CH2_OFF : id == FW_POP(10) ? N_IMAGE : N_NONE;
     fw_popup_clear();
     if (n)
         set_note(st, n);

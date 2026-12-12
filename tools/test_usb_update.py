@@ -162,6 +162,13 @@ def test_verdict():
     check(not ok(S(2, 9, False), S(2, 60000, False), same_ok=True), "--same-ok, 60 s is not fresh")
     check(not ok(S(2, 9, False), S(2, None, False), same_ok=True), "--same-ok without up=")
     check("cannot tell" in uu.verdict(S(None, None, True), S(None, None, True))[1], "no build id at all")
+    # a reply after the restart without build= says nothing about what was installed: never a success
+    for new in (S(None, None, False), S(None, 3000, False), S(None, None, True)):
+        for same_ok in (False, True):
+            msg = uu.verdict(S(2, 9, False), new, same_ok=same_ok)
+            check(not msg[0] and "cannot tell" in msg[1] and "changed" not in msg[1], f"no build= after: {new} {msg}")
+    msg = uu.verdict(S(2, 900000, False), S(None, 3000, False), reboot=True)
+    check(not msg[0] and "cannot tell" in msg[1] and "changed" not in msg[1], f"reboot, no build= after: {msg}")
     check(ok(S(2, 900000, False), S(2, 3000, False), reboot=True), "reboot")
     check(not ok(S(2, 900000, False), S(2, 915000, False), reboot=True), "reboot: still counting up")
     check(not ok(S(2, 900000, False), S(3, 3000, False), reboot=True), "reboot: build changed")
@@ -544,6 +551,19 @@ def test_flow_same_build():
         w = World(os.path.join(tmp, "b"), accepts=False)
         code, out = w.run("--same-ok")
         check(code == 0, out)
+
+
+def test_flow_no_build_after_the_restart():
+    """The scope comes back, but its status line has no build= (another firmware, a reply cut short): the tool
+    cannot tell whether the package went in, so it says so and fails, also with --same-ok."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, argv in (("a", ()), ("b", ("--same-ok",))):
+            w = World(os.path.join(tmp, name), new_build=None)
+            code, out = w.run(*argv)
+            check(w.installed == PACKAGE, "the world did not install the package")
+            check(code == 1 and "build after:  none reported" in out and "cannot tell" in out, out)
+            check("the build changed" not in out and "was installed" not in out.replace("whether the package was "
+                                                                                       "installed", ""), out)
 
 
 def test_flow_no_drive():

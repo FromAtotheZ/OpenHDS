@@ -2,6 +2,20 @@
 """Build the RS485/UART decode patch for HDS2202S firmware V2.5.1 (HDS2202S_LS).
 
   python tools/build_patch.py [--trace]  -> fw/build/HDS2202S_decode.upp (+ patched mcu_app.bin)
+  python tools/build_patch.py --target NAME --out DIR --build-id N [--trace]
+
+  --target NAME   the stock image to build for: a table of tools/targets (default a05 = V2.5.1). Everything this
+                  script knows about a stock image - addresses, expected bytes, checksums, the flash and RAM
+                  regions, the stock input files - is in that table; the addresses in the text below are a05's.
+                  The sources name the stock firmware as a05 has it (fw/fw_port.h: FWA(0x...), FW_POP, FW_SID ...);
+                  the build writes <build folder>/fw_target.h from the table, which gives each its value in the
+                  target's image (a05: the number itself). An address the table lacks stops the compile; an address
+                  written past those forms stops the build (tools/target_check.py sources()); for every target but
+                  a05 the objects and the patched image are checked against the table as well (objects(), image()).
+                  a08 = OWON's HDS2102S_LS V4.10.0: analysis/firmware_compare/a08_port.md (never on a scope yet).
+  --out DIR       the build folder (default: fw/build for a05, fw/build_<target> for another target)
+  --build-id N    the build id compiled into the patch (default: the seconds since 2026-01-01 00:00 UTC, now);
+                  the same sources with the same id give the same package, byte for byte
 
 Steps: compile fw/*.c with arm-none-eabi-gcc (one section per function), give every input section a
 flash region (place), link, check every patch site still holds the expected original bytes, apply
@@ -53,6 +67,7 @@ Patches (addresses in analysis/NOTES.md):
      start-up code before main) are then the patch's second RAM region (fw/link.ld RAM2).
      fw/build/mcu_app_pre_scpi.bin is the image without this step (for tools/scpi_proof.py).
 """
+import argparse
 import glob
 import hashlib
 import os
@@ -66,213 +81,49 @@ import zlib
 
 WS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 FW, BUILD = os.path.join(WS, "fw"), os.path.join(WS, "fw", "build")
-BASE = 0x0800C800
-# The application slot. The bootloader erases 0x0800C800..0x0807CFFF (225 pages of 2 KB) for every
-# install and programs as many bytes as the package's application section holds, 10 KB at a time,
-# word by word (analysis/device/bootloader.md 3.3, upgrade_os_section); the parameter page follows at
-# 0x0807D000. The firmware's own flash CRC (About) covers the whole slot, 0x70800 bytes, whatever the
-# image's length. The stock image ends at 0x0807C7BC.
-SLOT_END = 0x0807D000
-STOCK_LEN = 458684
-# The image and its initialised data (extracted/sram_init.bin: what the start-up code unpacks to
-# 0x20000000) that every address in this file, in fw/fw_api.h and in the memory study was read from.
-STOCK_SHA256 = "23f322cc4e8a143450fb2d9317530d2cc31cbee430ed073ee417b1fd859151c8"
-DATA_SHA256 = "123d92eb83218fd00d0a5022613d4f0df89962ca216d430530bd29ae35e73c22"
-DATA_LEN = 0x834
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import targets                                       # noqa: E402  (tools/targets: one table per stock image)
 
-# ---- where patch code and constants may live: (region of fw/link.ld, its output section, from, to) ----
-REGIONS = [
-    ("FLASH", ".text", 0x0804A498, 0x0804D7A0),      # the 18x18 CJK font
-    ("FLASH2", ".text2", 0x0804E404, 0x08050B60),    # unused 12x12 CJK glyphs
-    ("FLASH3", ".text3", 0x080627D0, 0x08063FA8),    # unused 2-byte UTF-8 glyphs 2..112 of font 3
-    ("FLASH4", ".text4", 0x08064EF4, 0x0806EB34),    # generator Bessel J / Y tables
-    ("FLASH5", ".text5", 0x08077888, 0x0807A8F8),    # string pool: strings of the other languages
-    ("FLASH6", ".text6", 0x0807A8FC, 0x0807B390),    # ... and the CJK code-point list of font 3 behind its first 4 bytes
-    ("FLASH7", ".text7", 0x0807B394, 0x0807B9D4),    # ... and the other CJK code-point list
-    ("FLASH8", ".text8", 0x0807BCC8, 0x0807C068),    # ... and what the moved English strings leave of their last piece
-    ("FLASH9", ".text9", 0x08064BAC, 0x08064C74),    # the 14-px 2-byte glyphs behind the SCPI table (SCPI_TABLE: 2026-12-04)
-    ("FLASH10", ".text10", 0x0807C7BC, SLOT_END),    # the end of the slot, behind the stock image
-    # (2026-12-04) the glyphs of font 5 (60 px) that no text can draw: it draws only the stock multimeter's unit,
-    # one of 14 constant strings (analysis/glyphs_deepdive.md); kept: space A E F H M V k m n p u z
-    ("FLASH11", ".text11", 0x08056044, 0x08059C60),  # font 5 glyphs '!'..'@'
-    ("FLASH12", ".text12", 0x08059E44, 0x0805A3E4),  # font 5 glyphs 'B'..'D'
-    ("FLASH13", ".text13", 0x0805A7AC, 0x0805A988),  # font 5 glyphs 'G'
-    ("FLASH14", ".text14", 0x0805AB6C, 0x0805B2EC),  # font 5 glyphs 'I'..'L'
-    ("FLASH15", ".text15", 0x0805B4D0, 0x0805C3D8),  # font 5 glyphs 'N'..'U'
-    ("FLASH16", ".text16", 0x0805C5BC, 0x0805EB4C),  # font 5 glyphs 'W'..'j'
-    ("FLASH17", ".text17", 0x0805ED30, 0x0805EF0C),  # font 5 glyphs 'l'
-    ("FLASH18", ".text18", 0x0805F2D4, 0x0805F4B0),  # font 5 glyphs 'o'
-    ("FLASH19", ".text19", 0x0805F694, 0x0805FE14),  # font 5 glyphs 'q'..'t'
-    ("FLASH20", ".text20", 0x0805FFF8, 0x0806077C),  # font 5 glyphs 'v'..'y'
-    ("FLASH21", ".text21", 0x08060960, 0x080612C0),  # font 5 glyphs '{'..0x7F
-]
-TAIL = "FLASH10"                                      # filled last (new with step 5: nothing the scope needs to start)
-TAIL_FILL = 0xDE                                     # what is not code there: `udf`, and not the 0xFF of erased flash
-RAM = ("RAM", ".bss", 0x2000FDE8, 0x20010000)        # above the stock stack: not zeroed, kept over a warm restart
-# Where the stock firmware built its SCPI tree (step 8): zeroed by the stock start-up code at every
-# start, then used by nothing of the stock firmware. From the tree's first byte to the end of what
-# the builder wrote; the 8 bytes behind it (the link array's last record, 0x20001934) are fw_api.h's
-# FW_SCPI_SPARE, as in step 5a.
-RAM2 = ("RAM2", ".bss2", 0x20000D6C, 0x20001934)
-SCPI_SPARE = (0x20001934, 0x2000193C)
+# ---- the stock image the patch is built for --------------------------------------------------------
+# Every fact about it - the slot, the regions that patch code and constants may live in (REGIONS, RAM, RAM2),
+# every patch site with the bytes that must be there, the checksums of the stock routines the patch relies on,
+# the string pool's layout, the SCPI tree's place, the stock input files - is in tools/targets/<target>.py,
+# each with the comment that explains it (a05.py: the image this patch was worked out on, and the default).
+# select() puts the names of the chosen table into this module, so that the functions below, and the tools
+# that import this file (build_patch.REGIONS, build_patch.KEY_SITE ...), read them here; main() selects
+# the table that --target names.
+TARGET = None
+
+
+def select(name=targets.DEFAULT):
+    """Make target `name` the one this module builds for: its table's names become this module's."""
+    global TARGET
+    t = targets.load(name)
+    regions = [r[0] for r in t.REGIONS]
+    for what, region in [("the first region, .data's load region and every new file's home", "FLASH"), ("TAIL", t.TAIL),
+                         ("FAR_REGION", t.FAR_REGION), ("SCPI_TABLE_REGION", t.SCPI_TABLE_REGION)] +             [(f"HOME of {stem}.c (tools/build_patch.py)", r) for stem, r in HOME.items()]:
+        if region not in regions:
+            raise targets.TargetError(f"target {name!r}: REGIONS has no {region} ({what})")
+    globals().update({n: getattr(t, n) for n in dir(t) if n.isupper()})
+    TARGET = t
+    return t
+
+
+SCPI_DIR = os.path.join(WS, "experiments", "ram", "scpi_table")
+TAIL_FILL = 0xDE                                     # what is not code in the region TAIL (the end of the slot): `udf`, and not the 0xFF of erased flash
 # The home region of an object's code and constants (the arrangement of the builds before step 5);
 # anything else, and so every new file, starts in FLASH. Sections named .text4* (FAR in decode_ui.c)
-# start in FLASH4. What does not fit its home region goes to the region with the least room that
-# still takes it, the end of the slot last.
+# start in FAR_REGION (FLASH4). What does not fit its home region goes to the region with the least
+# room that still takes it, the end of the slot last.
 HOME = {"packets": "FLASH2", "proto": "FLASH2", "decoder": "FLASH3", "menu": "FLASH3",
         "analyze": "FLASH4", "theme": "FLASH4", "scope_lists": "FLASH4", "strips": "FLASH4",
         "strip_pixel": "FLASH4", "wave_csv": "FLASH4", "meter": "FLASH4"}
 MARGIN = 32                                          # bytes kept free per region: the linker may pad differently once it has merged strings
-
-# the 2-byte glyph table is reached only through these literals (its base 0x08062762 and the next
-# table 0x08063FA9); if they moved, the firmware is not the one the layout was worked out on
-# every literal that reaches the Bessel tables (table upload FUN_0800F15C, preview FUN_080312F8); they are
-# pointed at the AmpALT table (32 KB, stays), so the two menu entries play / show that data instead
-BESSEL_LITERALS = [(0x0800F574, 0x08064EF4), (0x08031B28, 0x08064EF4),
-                   (0x0800F578, 0x08069D14), (0x08031B30, 0x08069D14)]
-AMPALT_TABLE = 0x0806EB34
-GLYPH_LITERALS = [(0x080344C4, 0x08062762), (0x080348EC, 0x08062762), (0x08034FE4, 0x08062762),
-                  (0x080344C8, 0x08063FA9), (0x080348F4, 0x08063FA9), (0x08034C70, 0x08063FA9),
-                  (0x08034FE8, 0x08063FA9)]
-# ---- strings (analysis/memory_reclaim.md 6.1) ----------------------------------------------------
-STR_TABLES, LANG_WORDS, ENGLISH = 0x08048A70, 188, 1
-POOL_LO, POOL_HI = 0x08076E10, 0x0807C4F0            # the string pool
-# What the pool has free once no string table points at another language: every piece of 200 bytes
-# or more that no pointer of the image (outside the string tables) and no pointer of its initialised
-# data reaches, if the English strings that only the tables point at are taken out. The build finds
-# them again from the stock image and stops if they are not these.
-POOL_FREE = [(0x08077773, 0x08077884), (0x08077886, 0x0807A8F8), (0x0807ABCF, 0x0807B390),
-             (0x0807B87D, 0x0807B9D4), (0x0807B9D7, 0x0807C068), (0x0807C14B, 0x0807C414)]
-ENGLISH_MOVED = (154, 1736)                          # strings, bytes
-# The moved strings go here (three of the pieces, from their first address that is a multiple of 4:
-# the padding behind the last string that stays is left alone), the longest first, each into the
-# first area with room. They fill the three areas to the byte.
-STRING_AREAS = [(0x08077774, 0x08077884), (0x0807C14C, 0x0807C414), (0x0807B9D8, 0x0807BCC8)]
-# The code-point lists of the 3-byte characters: (address, bytes with the end mark, the word of the
-# initialised data that points at it). FUN_0802FE04 (literals 0x0802FE8C / 90 / 94) searches them
-# entry by entry, 3 bytes each, until an entry is zero, and nowhere is their length known otherwise:
-# 4 zero bytes at the start end the search at once ("not found", which the text routines turn into
-# glyph 0), and the rest of each list is a code region. Both pointers stay as they are.
-CJK_LISTS = [(0x0807A8F8, 727, 0x20000534), (0x0807B390, 1261, 0x20000530)]
-# ... and the two lists that stay: the 2-byte characters (entry 0 is the Omega) and its one-entry twin
-KEPT_LISTS = [(0x0807C068, 227, 0x20000528), (0x0807B9D4, 3, 0x2000052C)]
-LIST_LITERALS = [(0x0802FE8C, 0x20000534), (0x0802FE90, 0x20000530), (0x0802FE94, 0x20000528)]
-# ---- the 14-px table of 2-byte UTF-8 glyphs (analysis/memory_reclaim.md 6.2): 113 entries of 29 bytes
-# at 0x08063FA9, reached through the four literals above only, by the position of the character in
-# the 2-byte list times the font's glyph size (29 bytes for fonts 0 and 1, which the table is made
-# for). Entry 0 is the Omega, entry 1 its twin; entries 2..112 belong to characters that no string of
-# the English build has. From the first multiple of 4 inside entry 2 on they hold the SCPI command
-# tree (step 8); the 200 bytes behind it stay as they are, spare.
-GLYPH14 = (0x08063FA9, 113, 29)
-SCPI_TABLE = (0x08063FE4, 0x08064BAC)                # 3,016 bytes
-SCPI_TABLE_SPARE = 0x08064C74                        # (the glyph table ends at 0x08064C76; the USB descriptors follow at 0x08064C78)
-SCPI_DIR = os.path.join(WS, "experiments", "ram", "scpi_table")
-# the stock sites step 8 changes: the builder's call in the start-up wrapper FUN_0801E3D0 (before,
-# after), and the two literals through which the dispatcher FUN_08019F80 and the child lookup
-# FUN_08012F1C reach the tree (before: the tree's RAM address, after: the table's)
-SCPI_NOP = (0x0801E3D2, bytes.fromhex("fff7f1f9"), bytes.fromhex("00bf00bf"))     # bl 0x0801D7B8 -> nop; nop
-SCPI_LITERALS = [0x08019FFC, 0x08012F7C]
-
-BL_SITE = 0x08018638
-MAIN_SITE, SETTLE_FN = 0x0803D52A, 0x08016048
-KEY_SITE, KEY_FN = 0x08020476, 0x0803E4C4            # key_task: bl scope_key_handler
-DMM_KEY_SITE, DMM_KEY_FN = 0x0802047E, 0x08035B7C    # key_task: bl FUN_08035B7C (the multimeter's key handler)
-# set_pixel(y, x, colour, buffer), the only stock routine that writes pixels. The whole function as it
-# must be: push {r4,r5,lr}; mov r4,r0 (the 4 bytes the patch replaces), then the body, which sp_entry
-# runs too. The body is not in this project's sources: the build cuts it out of the stock image into
-# fw/build/stock_set_pixel.bin (known by its SHA-256) and fw/strip_pixel.S includes that file.
-PIXEL_SITE = 0x08033774
-PIXEL_OLD = bytes.fromhex("30b50446")
-PIXEL_BODY_LEN = 56
-PIXEL_BODY_SHA256 = "3f5d235b7dd307ed04b83277ded63cb84232b5af8de7007a203bd8f98bc98636"
-# the display task's call of the scope renderer (r0 = framebuffer) and what render_hook relies on:
-# from that call on the task reads neither r5 (before it is set again) nor r6, and its frame is
-# push {r4,r5,r6,lr}. The bytes of the task from 0x080185F6 to its end, with the two hooked calls masked.
-RENDER_SITE, RENDER_FN = 0x08018604, 0x0803EB9C
-# ... and its call of the multimeter renderer (mode 2, r0 = framebuffer): dmm_hook (strip_pixel.S), which
-# relies on the same two things of the task. The site is inside TASK_TAIL, whose bytes are checked as the stock ones.
-DMM_SITE, DMM_FN = 0x08018628, 0x0803DEA8
-TASK_TAIL = (0x080185F6, 0x08018640, 0x4EA427AA)     # (from, to, crc32 with the bl at 0x08018604 and 0x08018638 zeroed)
-STRIP_SITES = [
-    (0x0802EB4C, bytes.fromhex("d22b0020")),      # get_buffer's literal: the framebuffer is 0x20002BD2
-    (0x0801858C, bytes.fromhex("70b5")),          # display task: push {r4,r5,r6,lr}
-    (0x0803EB9C, bytes.fromhex("10b50446")),      # scope-mode renderer entry
-    (0x080394CC, bytes.fromhex("4af6aa20")),      # watchdog kick: movw r0,#0xAAAA
-]
-# The wave file's export: FUN_080242C4 calls FUN_08023CD4(r0 unused, r1 = channel) once.
-CSV_SITE, CSV_FN = 0x0802433E, 0x08023CD4
-# Flash CRC FUN_0802FEA4: CRC-32 of the application (0x70800 bytes) and of the FPGA's configuration
-# flash (0x177000 bytes), read piece by piece through the framebuffer. (address, old, new):
-CRC_BYTES = [
-    (0x0802FEBA, 0x84, 0x44),     # add.w r0,r4,r4,lsl #2 -> lsl #1: piece i starts at i * 0x1800 (3 * i << 11; was 5 * i << 11)
-    (0x0802FEC6, 0x20, 0xC0),     # add.w r1,r5,#0x2800 -> #0x1800: end of the piece of application flash
-    (0x0802FED2, 0x20, 0xC0),     # mov.w r1,#0x2800 -> #0x1800: length given to the CRC
-    (0x0802FEDE, 0x2D, 0x4B),     # cmp r4,#45 -> #75: pieces of application flash
-    (0x0802FEE8, 0x84, 0x44),     # add.w r0,r4,r4,lsl #2 -> lsl #1
-    (0x0802FEF2, 0x20, 0xC0),     # mov.w r2,#0x2800 -> #0x1800: length of the SPI read
-    (0x0802FF00, 0x20, 0xC0),     # mov.w r1,#0x2800 -> #0x1800: length given to the CRC
-    (0x0802FF0C, 0x96, 0xFA),     # cmp r4,#150 -> #250: pieces of configuration flash
-]
-# the routine from its entry to the last changed instruction, as it must be before the change
-CRC_FN = (0x0802FEA4, 0x0802FF0E, 0xDEC8A56F)        # (from, to, crc32 of the stock bytes)
-# USB packet splitter FUN_0801D644: `cmp r0,#0x23; bne next` (0x0801D696) is followed by the start of a
-# download into the framebuffer. bne -> b: the code behind it is never reached.
-HASH_SITE, HASH_OLD, HASH_NEW = 0x0801D696, bytes.fromhex("232817d1"), bytes.fromhex("232817e0")
-# Factory defaults, FUN_080388BC: it runs on the first start after every firmware install (the
-# bootloader marks the install, analysis/device/bootloader.md) and sets the auto shut-off to 30 min.
-# Its stores   movs r1,#3; ldr r0,=settings; strb r1,[r0,#353]      (backlight time: Unlimited)
-#              movs r1,#1; strb r1,[r0,#354]; strb r1,[r0,#356]     (menu time; shut-off: 30 min)
-# become       ...         strb r1,[r0,#356]; movs r1,#1; strb r1,[r0,#354]
-# so the shut-off byte gets the 3 = Unlimited that r1 still holds. Same length, nothing else moves.
+# Factory default of the auto shut-off (AUTO_OFF_SITE in the target table has the stock code): Unlimited.
 # A development default (the scope must not switch off during long sessions); False keeps 30 min.
 AUTO_OFF_UNLIMITED = True
-AUTO_OFF_SITE = 0x080388E8
-AUTO_OFF_BEFORE = bytes.fromhex("0321" "1548" "80f86111")      # the three instructions in front of it
-AUTO_OFF_OLD = bytes.fromhex("0121" "80f86211" "80f86411")
-AUTO_OFF_NEW = bytes.fromhex("80f86411" "0121" "80f86211")
-# Start-up FUN_0803F250: the factory reset after an install (fw/keepset.c has the whole story).
-#   0x0803F282  ldr r0,=0x200000C8; ldr r0,[r0]; movw r1,#0x359; cmp r0,r1; beq reset      the key chord
-#   0x0803F28E  bl FUN_08040138; cbz r0, reset                                             1:/system/table.bin loads?
-#   0x0803F294  ldr r0,=0x200019E8; ldr r0,[r0,#4]                                         <- these 4 bytes: bl keepset
-#   0x0803F298  cbnz r0, reset                                                             "upgraded" != 0 (now: what keepset returns)
-#   0x0803F29A  the normal start, 10 calls; b 0x0803F2FC
-#   0x0803F2C4  reset: upgraded = 0; bl FUN_0804075C; bl FUN_080388BC; ...
-# The stock routines it relies on, each from its entry to the next routine, as they must be (crc32):
-KEEP_SITE = 0x0803F294
-KEEP_OLD = bytes.fromhex("51484068")
-KEEP_STOCK = [(0x0803F250, 0x0803F3E4, 0xA1CB6155, "start-up FUN_0803F250"),
-              (0x08040138, 0x08040190, 0x868A6B01, "settings load FUN_08040138"),
-              (0x08040190, 0x080401A8, 0x7AB9142D, "parameter page to RAM FUN_08040190"),
-              (0x0804075C, 0x08040780, 0x05C47766, "parameter page save FUN_0804075C"),
-              (0x0801C860, 0x0801C8E8, 0xF2650797, "SPI1 set-up FUN_0801C860"),
-              (0x080388BC, 0x08038940, 0x9954B9CF, "factory reset FUN_080388BC")]
+select()
 
-# (address, expected original word, new symbol)
-TABLE_PATCHES = [
-    (0x080489FC, 0x0801CC61, "save_menu_enter"),    # enter  [page 0][menu 4]
-    (0x0804806C, 0x0801CBC1, "save_menu_label"),    # labels [page 0][menu 4]
-    (0x08048978, 0x0801C96B, "save_menu_key"),      # keys   [page 0][menu 4]
-    (0x08048A04, 0x00000000, "decode_menu_enter"),  # enter  [page 0][menu 6]
-    (0x08048074, 0x00000000, "decode_menu_label"),  # labels [page 0][menu 6]
-    (0x08048980, 0x00000000, "decode_menu_key"),    # keys   [page 0][menu 6]
-]
-# SCPI tree builder (FUN_0801D7B8): each node is `movs r3,#0; ldr r2,=setter; adr r1,name; mov r0,r3;
-# bl add_node`. Patched to `movs r0,#0; ...; mov r3,r2` (parent 0, query = setter), setter literal ->
-# our handler, inline name string -> new name.
-# (old name, movs addr, mov addr, literal addr, original setter, new handler, name addr, new name)
-SCPI_PATCHES = [
-    (b"SECurity", 0x0801DF60, 0x0801DF66, 0x0801E1A8, 0x0801C639, "scpi_decode", 0x0801E1AC, b"DECode"),
-    (b"VIDEO",    0x0801E01C, 0x0801E022, 0x0801E28C, 0x08040BD5, "scpi_snap",   0x0801E290, b"SNAP"),
-    (b"VOLFULL",  0x0801E028, 0x0801E02E, 0x0801E298, 0x08040C99, "scpi_memory", 0x0801E29C, b"MEMory"),
-    (b"SERial",   0x0801DF22, 0x0801DF28, 0x0801E160, 0x0801C6A9, "scpi_noop",   0x0801E164, b"SERial"),
-]
-# FPGA write helpers: (address, original first 4 bytes, replacement target)
-HELPER_PATCHES = [
-    (0x0801561A, bytes.fromhex("10b54204"), "trace_w16"),   # push {r4,lr}; lsls r2,r0,#17
-    (0x08015626, bytes.fromhex("10b54204"), "trace_w32"),   # push {r4,lr}; lsls r2,r0,#17
-    (0x08015644, bytes.fromhex("30b54104"), "trace_w48"),   # push {r4,r5,lr}; lsls r1,r0,#17
-    (0x0801566C, bytes.fromhex("42044ff0"), "trace_w16"),   # lsls r2,r0,#17; mov.w r3,#0x60000000
-]
 # analyze.c, wave_csv.c and sensor.c use the FPU (the firmware enables and uses it); softfp keeps the integer calling
 # convention, so it links with the soft-float objects
 FPU_FLAGS = ["-mfpu=fpv4-sp-d16", "-mfloat-abi=softfp", "-fsingle-precision-constant",
@@ -313,6 +164,90 @@ def bl(src, dst, link=True):
     return struct.pack("<HH", hi, lo)
 
 
+# ---- the stock facts the sources name: <build folder>/fw_target.h ---------------------------------
+# Choices of the patch per target (not facts of the stock image: those are in the table), as macros of fw_target.h.
+#   FW_PLOG_MAX     entries of the packet log (decode_ui.c)
+#   FW_STATE_RAM2   the state block S lies at the start of RAM2 in place of RAM (decode_ui.c, link.ld)
+# a08: the RAM above the stock stack is 304 bytes, S has 520. So S goes to RAM2, which the stock start-up code
+# zeroes (nothing of S outlives a restart there), and the packet log gives up 36 of its 128 entries (432 bytes)
+# to make room for it: RAM2 has 3,128 bytes, the rest of the patch uses 3,008 on a05.
+TARGET_OPTIONS = {
+    "a08": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "92u"},
+}
+DEFAULT_OPTIONS = {"FW_PLOG_MAX": "128u"}
+STOCK_ADDRESS = r"0x(?:08|20)[0-9A-Fa-f]{6}"       # how the sources write an address of the stock image (flash, RAM)
+
+
+def source_addresses():
+    """Every stock address the sources name: {spelling: [file, ...]} of each FWA(0x...), FWA_TEXT(0x...), FW_FN(0x..., and
+    KS_FN(0x..., in fw/*.c, *.h and *.S (fw/fw_port.h: the only ways an address may be written)."""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(FW, "*.[chS]"))):
+        text = open(path, encoding="utf-8").read()
+        for m in re.finditer(r"\b(?:FWA|FWA_TEXT|FW_FN|KS_FN)\(\s*(" + STOCK_ADDRESS + r")\b", text):
+            out.setdefault(m.group(1), []).append(os.path.basename(path))
+    return out
+
+
+def target_address(a):
+    """The address in the selected target's image of a05 address a (None: the table does not have it)."""
+    if TARGET.NAME == targets.DEFAULT:
+        return a
+    for table in ("FW_ROUTINES", "FW_RAM", "FW_FLASH", "FW_EXTRA"):
+        v = getattr(TARGET, table, {}).get(a)
+        if v is not None:
+            return v
+    return None
+
+
+def shift_macro(arg, steps):
+    """`(arg)` or `((arg) + ((arg) >= a ? da : (arg) >= b ? db : 0))` for steps [(first number, by how much), ...]."""
+    if not steps:
+        return f"({arg})"
+    text = "0"
+    for first, by in sorted(steps):
+        text = f"({arg}) >= {first:#x} ? {by} : {text}"
+    return f"(({arg}) + ({text}))"
+
+
+def write_target_header(folder):
+    """fw_target.h (fw/fw_port.h includes it; the compiler gets the folder with -I): every stock fact the sources name,
+    as the selected target's table has it. For the default target each address is the sources' own spelling and each
+    number the one the sources held before there was a second target. Returns {a05 address: this target's}."""
+    default = TARGET.NAME == targets.DEFAULT
+    used = source_addresses()
+    missing = sorted(s for s in used if target_address(int(s, 16)) is None)
+    if missing:
+        sys.exit(f"tools/targets/{TARGET.NAME}.py has no address for " +
+                 ", ".join(f"{s} ({', '.join(sorted(set(used[s])))})" for s in missing))
+    if STRINGS != LANG_WORDS:
+        sys.exit(f"tools/targets/{TARGET.NAME}.py: STRINGS and LANG_WORDS differ")
+    opts = dict(DEFAULT_OPTIONS, **TARGET_OPTIONS.get(TARGET.NAME, {}))
+    lines = [f"/* written by tools/build_patch.py from tools/targets/{TARGET.NAME}.py: what fw/fw_port.h describes */",
+             f"#define FW_TARGET_{TARGET.NAME.upper()} 1",
+             f"#define FW_SID(n) {shift_macro('n', [STRING_SHIFT] if STRING_SHIFT else [])}",
+             f"#define FW_POP(id) {shift_macro('id', list(POPUP_SHIFT))}",
+             f"#define FW_REGION(r) {shift_macro('r', [REGION_SHIFT] if REGION_SHIFT else [])}",
+             f"#define FW_STR_FIRST {ENGLISH * LANG_WORDS}",
+             f"#define FW_STR_NONE 0x{STRINGS:02X}",
+             f"#define FW_SETUP_N 0x{SETTINGS_SETUP_N:X}u",
+             f"#define FW_PROBE_V_RATIOS {PROBE_V_RATIOS}",
+             f"#define FW_PROBE_A_RATIOS {PROBE_A_RATIOS}",
+             f"#define FW_CSV_DECIMALS \"{CSV_DECIMALS}\""]
+    if KEY_REMOTE_LATE:
+        lines.append("#define FW_KEY_REMOTE_LATE 1")
+    if KEY_REMOTE_STEPS is not None:
+        lines.append(f"#define FW_KEY_REMOTE_STEPS (*(volatile int8_t *)0x{KEY_REMOTE_STEPS:08X})")
+    lines += [f"#define {name} {value}" for name, value in sorted(opts.items())]
+    table = {}
+    for s in sorted(used, key=lambda s: (int(s, 16), s)):
+        table[int(s, 16)] = target_address(int(s, 16))
+        lines.append(f"#define FWA_{s} " + (s if default else f"0x{table[int(s, 16)]:08X}"))
+    with open(os.path.join(folder, "fw_target.h"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    return table
+
+
 # ---- placement: which input section goes to which region ------------------------------------------
 
 def input_sections(obj):
@@ -327,23 +262,38 @@ def input_sections(obj):
     return out
 
 
-def memory_regions():
-    """The MEMORY block of fw/link.ld: {name: (from, to)}. This file and the script must agree."""
-    text = open(os.path.join(FW, "link.ld"), encoding="utf-8").read()
+def write_link_parts(folder):
+    """The two pieces of fw/link.ld that depend on the stock image, written into `folder` from the target's table
+    (the link is given the folder with -L): memory.ld, the MEMORY block (REGIONS, RAM, RAM2), and text_sections.ld,
+    one output section per flash region, each made of the list place() writes for it (place_<region>.ld)."""
+    rows = [(name, "rx", lo, hi) for name, _, lo, hi in REGIONS] + [(RAM[0], "rw", RAM[2], RAM[3]), (RAM2[0], "rw", RAM2[2], RAM2[3])]
+    with open(os.path.join(folder, "memory.ld"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"/* written by tools/build_patch.py from tools/targets/{TARGET.NAME}.py (REGIONS, RAM, RAM2) */\nMEMORY\n{{\n"
+                + "".join(f"    {name + ' (' + mode + ')':12} : ORIGIN = 0x{lo:08X}, LENGTH = 0x{hi:08X} - 0x{lo:08X}\n"
+                          for name, mode, lo, hi in rows) + "}\n")
+    with open(os.path.join(folder, "text_sections.ld"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"/* written by tools/build_patch.py from tools/targets/{TARGET.NAME}.py (REGIONS) */\n"
+                + "".join(f"{section:7} : {{ INCLUDE place_{name}.ld  . = ALIGN(4); }} > {name}\n" for name, section, _, _ in REGIONS))
+
+
+def memory_regions(folder=None):
+    """The MEMORY block the link will read (memory.ld of write_link_parts, in the build folder): {name: (from, to)}."""
+    path = os.path.join(folder or BUILD, "memory.ld")
+    text = open(path, encoding="utf-8").read()
     out = {}
     for name, origin, end, start in re.findall(
             r"^\s*(\w+)\s*\(\w+\)\s*:\s*ORIGIN\s*=\s*(0x[0-9A-Fa-f]+),\s*LENGTH\s*=\s*(0x[0-9A-Fa-f]+)\s*-\s*(0x[0-9A-Fa-f]+)\s*$",
             text, re.M):
         if origin.lower() != start.lower():
-            sys.exit(f"fw/link.ld: region {name}: LENGTH is not written as end - ORIGIN")
+            sys.exit(f"{path}: region {name}: LENGTH is not written as end - ORIGIN")
         out[name] = (int(origin, 16), int(end, 16))
     return out
 
 
 def place(objs):
     """Give every read-only input section (code, constants, strings) of the objects a region and write
-    fw/build/place_<region>.ld, which fw/link.ld includes: one line per section, in the order they
-    were placed. Returns {region: estimated bytes}."""
+    <build folder>/place_<region>.ld, which the link script includes (write_link_parts): one line per section,
+    in the order they were placed. Returns {region: estimated bytes}."""
     size = {name: hi - lo for name, _, lo, hi in REGIONS}
     used = {name: 0 for name in size}
     lines = {name: [] for name in size}
@@ -354,7 +304,7 @@ def place(objs):
                 continue                          # .data (must be empty: checked after the link), .bss, notes
             if not name.startswith((".text", ".rodata")):
                 sys.exit(f"{stem}.o: section {name}: do not know where it belongs")
-            home = "FLASH4" if name.startswith(".text4") else HOME.get(stem, "FLASH")
+            home = FAR_REGION if name.startswith(".text4") else HOME.get(stem, "FLASH")
 
             def end(region):
                 return (used[region] + align - 1) // align * align + n
@@ -410,7 +360,7 @@ def pool_plan(orig, data):
     def zlen(a):                                  # bytes of the string at a, with its end
         return orig.index(b"\0", a - BASE) - (a - BASE) + 1
 
-    tables = range(STR_TABLES, STR_TABLES + 8 * LANG_WORDS * 4)
+    tables = range(STR_TABLES, STR_TABLES + STR_LANGS * LANG_WORDS * 4)
     english = [word(STR_TABLES + (ENGLISH * LANG_WORDS + i) * 4) for i in range(LANG_WORDS)]
     # every pointer into the pool from outside the string tables: aligned words of the image (code
     # literals, the pointer tables of units, options, wave names ...) and of the initialised data
@@ -422,7 +372,7 @@ def pool_plan(orig, data):
     for off in range(0, len(data) - 3, 4):
         v = struct.unpack_from("<I", data, off)[0]
         if POOL_LO <= v < POOL_HI:
-            other.setdefault(v, []).append(0x20000000 + off)
+            other.setdefault(v, []).append(DATA_BASE + off)
     for addr, n, ptr in CJK_LISTS + KEPT_LISTS:
         if other.get(addr) != [ptr] or zlen(addr) != n:
             sys.exit(f"code-point list {addr:#x}: not {n} bytes reached only from {ptr:#x} - wrong firmware?")
@@ -451,7 +401,7 @@ def pool_plan(orig, data):
     if (len(move), sum(zlen(p) for p in move)) != ENGLISH_MOVED:
         sys.exit(f"string pool: {len(move)} English strings of {sum(zlen(p) for p in move)} bytes to move - wrong firmware?")
     if [(i, p) for i, p in enumerate(english) if not POOL_LO <= p < POOL_HI] != \
-            [(161, 0x200029E6), (162, 0x20002A18), (163, 0x20002A4A), (164, 0x20002A7C)]:
+            ABOUT_LINES:
         sys.exit("English string table: entries outside the pool are not the four About lines - wrong firmware?")
     for lo, hi in STRING_AREAS:                   # each area lies in a free piece, behind the padding of what stays
         if not any(a <= lo and hi <= b and lo - a < 4 and lo % 4 == 0 for a, b in POOL_FREE):
@@ -480,18 +430,18 @@ def pool_plan(orig, data):
         else:
             sys.exit("the moved English strings do not fit their areas")
     if at != [hi for _, hi in STRING_AREAS]:
-        sys.exit("the moved English strings do not fill their areas: fw/link.ld FLASH8 starts where they end")
+        sys.exit("the moved English strings do not fill their areas: a code region starts where they end")
     return new
 
 
 def fill_missing_handlers(img, lo, no_set, no_query):
-    """Step 8b: every node record of the SCPI table at `lo` (126 records of 16 bytes: name, query, setter, first child
+    """Step 8b: every node record of the SCPI table at `lo` (SCPI_MAX_NODES = 126 records of 16 bytes: name, query, setter, first child
     link; experiments/ram/scpi_table) that has a name gets a query and a setter: a missing one points at our stand-in.
     Refuses unless the records read as that layout. Returns (queries, setters) filled."""
-    in_app = lambda v: BASE <= v < 0x0807D000
+    in_app = lambda v: BASE <= v < SLOT_END
     filled = [0, 0]
     named = 0
-    for i in range(126):
+    for i in range(SCPI_MAX_NODES):
         at = lo + 16 * i - BASE
         name, query, setter, child = struct.unpack_from("<4I", img, at)
         if not name:
@@ -505,7 +455,7 @@ def fill_missing_handlers(img, lo, no_set, no_query):
             if not h:
                 struct.pack_into("<I", img, at + 4 + 4 * k, new)
                 filled[k] += 1
-    left = [i for i in range(126) for k in (4, 8)
+    left = [i for i in range(SCPI_MAX_NODES) for k in (4, 8)
             if struct.unpack_from("<I", img, lo + 16 * i - BASE)[0] and not struct.unpack_from("<I", img, lo + 16 * i + k - BASE)[0]]
     if named < 100 or left:
         sys.exit(f"SCPI table: {named} nodes, records still without a handler: {left}")
@@ -520,6 +470,7 @@ def scpi_rework(img, regions):
     sys.dont_write_bytecode = True
     sys.path.insert(0, SCPI_DIR)
     import ram_scpi
+    ram_scpi.select(TARGET.NAME)
     lo, hi = SCPI_TABLE
     before = bytes(img)
     try:                                          # (the patch's own code names the freed RAM: its regions are not searched)
@@ -543,7 +494,24 @@ def scpi_rework(img, regions):
 
 
 def main():
-    trace = "--trace" in sys.argv[1:]
+    global BUILD
+    ap = argparse.ArgumentParser(description="Build the patched firmware package for one stock image (tools/targets).")
+    ap.add_argument("--target", default=targets.DEFAULT, metavar="NAME",
+                    help=f"the stock image to build for: {', '.join(targets.names())} (default {targets.DEFAULT})")
+    ap.add_argument("--out", metavar="DIR", help=f"build folder (default fw/build for {targets.DEFAULT}, fw/build_<target> otherwise)")
+    ap.add_argument("--build-id", type=int, metavar="N", help="the build id (default: seconds since 2026-01-01 00:00 UTC, now)")
+    ap.add_argument("--trace", action="store_true", help="debug build with the FPGA write tracer (fw/trace.c)")
+    args = ap.parse_args()
+    trace = args.trace
+    try:
+        select(args.target)
+    except targets.TargetError as e:
+        sys.exit(f"build_patch.py: {e}")
+    if args.out:
+        BUILD = os.path.abspath(args.out)
+    elif args.target != targets.DEFAULT:
+        BUILD = os.path.join(FW, f"build_{args.target}")
+    stock = lambda rel: os.path.join(WS, *rel.split("/"))
     os.makedirs(BUILD, exist_ok=True)
     elf = os.path.join(BUILD, "patch.elf")
     sources = [os.path.join(FW, "decode_ui.c"), os.path.join(FW, "decoder.c"), os.path.join(FW, "packets.c"),
@@ -553,21 +521,28 @@ def main():
                os.path.join(FW, "meter.c"), os.path.join(FW, "sensor.c"), os.path.join(FW, "keypad.c"),
                os.path.join(FW, "keepset.c")]             # (last: the placement of everything before it stays what it was)
     # the report's build= field: tells tools/usb_update.py which build answers
-    build_id = int(time.time()) - 1767225600      # seconds since 2026-01-01 00:00 UTC
-    print(f"build id {build_id}")
+    build_id = args.build_id if args.build_id is not None else int(time.time()) - 1767225600      # seconds since 2026-01-01 00:00 UTC
+    print(f"build id {build_id}" + ("" if args.target == targets.DEFAULT else f", target {args.target}"))
     if trace:
         sources.append(os.path.join(FW, "trace.c"))
-    mem = memory_regions()
+    write_link_parts(BUILD)
+    import target_check                           # (tools/target_check.py: what it checks and why)
+    raw = target_check.sources(FW)
+    if raw:                                       # every target: an address written past fw_port.h is a05's on every image
+        sys.exit("stock addresses in the sources that are not written as FWA(...) / FW_FN(...) (fw/fw_port.h): " +
+                 ", ".join(f"{f}:{n} {v}" for f, n, v in raw))
+    write_target_header(BUILD)                    # (the stock facts the sources name, for this target)
+    mem = memory_regions()                        # (read back: what the linker will be given is what the table says)
     for name, _, lo, hi in REGIONS + [RAM, RAM2]:
         if mem.get(name) != (lo, hi):
-            sys.exit(f"fw/link.ld and tools/build_patch.py disagree about region {name}")
+            sys.exit(f"memory.ld and tools/targets/{TARGET.NAME}.py disagree about region {name}")
     if len(mem) != len(REGIONS) + 2:
-        sys.exit("fw/link.ld has a region that tools/build_patch.py does not know")
-    with open(os.path.join(WS, "extracted", "mcu_app.bin"), "rb") as f:
+        sys.exit(f"memory.ld has a region that tools/targets/{TARGET.NAME}.py does not know")
+    with open(stock(STOCK_APP), "rb") as f:
         f.seek(PIXEL_SITE + 4 - BASE)
         pixel_body = f.read(PIXEL_BODY_LEN)
     if hashlib.sha256(pixel_body).hexdigest() != PIXEL_BODY_SHA256:
-        sys.exit("set_pixel not as expected in extracted/mcu_app.bin - wrong firmware?")
+        sys.exit(f"set_pixel not as expected in {STOCK_APP} - wrong firmware?")
     with open(os.path.join(BUILD, "stock_set_pixel.bin"), "wb") as f:
         f.write(pixel_body)
     objs = []                                     # separate objects: place() gives every section of each a region
@@ -601,8 +576,9 @@ def main():
     undefined = [l for l in run(tool("nm"), "-u", elf).splitlines() if l.strip()]
     if undefined:
         sys.exit(f"undefined symbols: {undefined}")
-    if syms.get("S") != RAM[2]:                   # (tools/emu and tools/device_decode_test.py read the block there)
-        sys.exit("the state block S of decode_ui.c is not the first object of RAM")
+    state_region = RAM2 if "FW_STATE_RAM2" in TARGET_OPTIONS.get(TARGET.NAME, {}) else RAM
+    if syms.get("S") != state_region[2]:          # (tools/emu and tools/device_decode_test.py read the block there)
+        sys.exit(f"the state block S of decode_ui.c is not the first object of {state_region[0]}")
     blobs, free = {}, []
     for name, section, lo, hi in REGIONS:
         path = os.path.join(BUILD, f"patch_{name}.bin")
@@ -616,12 +592,12 @@ def main():
           f"RAM {bss} of {RAM[3] - RAM[2]} bytes, RAM2 {bss2} of {RAM2[3] - RAM2[2]} bytes"
           + (f" (used by {', '.join(sorted(users))})" if users else ""))
 
-    orig = open(os.path.join(WS, "extracted", "mcu_app.bin"), "rb").read()
-    data = open(os.path.join(WS, "extracted", "sram_init.bin"), "rb").read()
+    orig = open(stock(STOCK_APP), "rb").read()
+    data = open(stock(STOCK_DATA), "rb").read()
     if len(orig) != STOCK_LEN or hashlib.sha256(orig).hexdigest() != STOCK_SHA256:
-        sys.exit("extracted/mcu_app.bin is not the V2.5.1 application this patch was worked out on")
+        sys.exit(f"{STOCK_APP} is not the {VERSION} application this patch was worked out on")
     if len(data) != DATA_LEN or hashlib.sha256(data).hexdigest() != DATA_SHA256:
-        sys.exit("extracted/sram_init.bin is not the initialised data of the V2.5.1 application")
+        sys.exit(f"{STOCK_DATA} is not the initialised data of the {VERSION} application")
     blank = orig + b"\xff" * (SLOT_END - BASE - len(orig))     # the slot as the stock image leaves it
     img = bytearray(blank)
     planned = []
@@ -653,7 +629,7 @@ def main():
         put(new, orig[old - BASE:old - BASE + n])
     eng = b"".join(struct.pack("<I", moved.get(p, p)) for p in
                    struct.unpack_from(f"<{LANG_WORDS}I", orig, STR_TABLES + ENGLISH * LANG_WORDS * 4 - BASE))
-    for lang in range(8):
+    for lang in range(STR_LANGS):
         put(STR_TABLES + lang * LANG_WORDS * 4, eng)
     for addr, _, _ in CJK_LISTS:                  # the code-point lists of the 3-byte characters end at once
         put(addr, bytes(4))
@@ -663,7 +639,7 @@ def main():
             sys.exit(f"{addr:#x}: expected {expect:#x}, found {word(addr):#x} - wrong firmware?")
         put(addr, struct.pack("<I", syms[sym] | 1))
     # 4. display task flush call
-    if bytes(img[BL_SITE - BASE:BL_SITE - BASE + 4]) != bl(BL_SITE, 0x0803CC5C):
+    if bytes(img[BL_SITE - BASE:BL_SITE - BASE + 4]) != bl(BL_SITE, FLUSH_FN):
         sys.exit("display task flush call not found - wrong firmware?")
     put(BL_SITE, bl(BL_SITE, syms["overlay_flush"]))
     # 5. main loop: FUN_08016048(2) -> decode_task(2), which calls it first
@@ -751,12 +727,12 @@ def main():
     # 8. the SCPI tree as a table in flash: last, so that the table is the tree of this very image.
     # Its place: inside entries 2..112 of the 14-px glyph table (which the glyph literals alone
     # reach), no code region, and still the stock bytes.
-    # The rest of those entries, up to SCPI_TABLE_SPARE, is code region FLASH9 (exactly that, nothing more).
+    # The rest of those entries, up to SCPI_TABLE_SPARE, is the code region SCPI_TABLE_REGION (exactly that, nothing more).
     base14, entries, stride = GLYPH14
     lo, hi = SCPI_TABLE
     if (not base14 + 2 * stride <= lo < hi <= SCPI_TABLE_SPARE <= base14 + entries * stride or lo % 4 or
             any(a < hi and lo < b for _, _, a, b in REGIONS) or
-            {r: (a, b) for r, _, a, b in REGIONS}.get("FLASH9") != (hi, SCPI_TABLE_SPARE) or
+            {r: (a, b) for r, _, a, b in REGIONS}.get(SCPI_TABLE_REGION) != (hi, SCPI_TABLE_SPARE) or
             img[lo - BASE:hi - BASE] != orig[lo - BASE:hi - BASE]):
         sys.exit("the place of the SCPI table is not free")
     open(os.path.join(BUILD, "mcu_app_pre_scpi.bin"), "wb").write(img)
@@ -771,7 +747,7 @@ def main():
     stray = [a for a in changed if not any(lo <= a < hi for lo, hi in planned)]
     if stray:
         sys.exit(f"bytes changed outside planned ranges: {[hex(a) for a in stray[:10]]}")
-    for i in range(8 * LANG_WORDS):
+    for i in range(STR_LANGS * LANG_WORDS):
         new = word(STR_TABLES + 4 * i)
         old = struct.unpack_from("<I", orig, STR_TABLES + (ENGLISH * LANG_WORDS + i % LANG_WORDS) * 4 - BASE)[0]
         if (new != old or POOL_LO <= new < POOL_HI) and (
@@ -779,7 +755,7 @@ def main():
                 img[new - BASE:img.index(b"\0", new - BASE) + 1] != orig[old - BASE:orig.index(b"\0", old - BASE) + 1]):
             sys.exit(f"string table entry {i}: does not read as the English string {i % LANG_WORDS}")
     print(f"{len(changed)} bytes changed, all inside the {len(planned)} planned ranges; "
-          f"{len(moved)} English strings moved, {8 * LANG_WORDS} table entries read as the stock English strings")
+          f"{len(moved)} English strings moved, {STR_LANGS * LANG_WORDS} table entries read as the stock English strings")
     for lo, hi in planned:
         if hi - lo >= 64:
             n = sum(1 for a in range(lo, hi) if img[a - BASE] != blank[a - BASE])
@@ -787,43 +763,43 @@ def main():
 
     out_app = os.path.join(BUILD, "mcu_app_patched.bin")
     open(out_app, "wb").write(img)
+    if TARGET.NAME != targets.DEFAULT:            # another image than the one the sources were written on: nothing of a05's may be left
+        seen, unexplained = target_check.objects(BUILD, tool, TARGET)
+        if unexplained:
+            sys.exit(f"target {TARGET.NAME}: values in the stock image's flash / RAM that tools/targets/{TARGET.NAME}.py does not "
+                     "account for (tools/target_check.py):\n" + "\n".join(f"  {o} {w}: {v:#010x}" for o, w, v, _ in unexplained))
+        try:
+            checked = target_check.image(BUILD, tool, TARGET)
+        except target_check.CheckError as e:
+            sys.exit(f"target {TARGET.NAME}: the patched image is not what was planned (tools/target_check.py):\n{e}")
+        print(f"target {TARGET.NAME}: {len(seen)} literal words / movw-movt values of the objects lie in the stock image's flash or RAM, "
+              f"each a value of the table (or the patch's own); {len(checked) - 2} patched sites decode as planned; {checked[-2]}; {checked[-1]}")
 
-    # disassemble the patched call site as a sanity check
-    dis = run(tool("objdump"), "-D", "-b", "binary", "-marm", "-Mforce-thumb",
-              f"--adjust-vma={BASE:#x}", f"--start-address={BL_SITE - 4:#x}",
-              f"--stop-address={BL_SITE + 6:#x}", out_app)
-    print("patched call site:\n" + "\n".join(l for l in dis.splitlines() if l.strip().startswith("80186")))
-    dis = run(tool("objdump"), "-D", "-b", "binary", "-marm", "-Mforce-thumb",
-              f"--adjust-vma={BASE:#x}", f"--start-address={MAIN_SITE - 2:#x}",
-              f"--stop-address={MAIN_SITE + 4:#x}", out_app)
-    print("patched main loop:\n" + "\n".join(l for l in dis.splitlines() if l.strip().startswith("803d5")))
-    dis = run(tool("objdump"), "-D", "-b", "binary", "-marm", "-Mforce-thumb",
-              f"--adjust-vma={BASE:#x}", f"--start-address={KEY_SITE - 2:#x}",
-              f"--stop-address={KEY_SITE + 4:#x}", out_app)
-    print("patched key task:\n" + "\n".join(l for l in dis.splitlines() if l.strip().startswith("80204")))
-    dis = run(tool("objdump"), "-D", "-b", "binary", "-marm", "-Mforce-thumb",
-              f"--adjust-vma={BASE:#x}", f"--start-address={AUTO_OFF_SITE - 8:#x}",
-              f"--stop-address={AUTO_OFF_SITE + 18:#x}", out_app)
+    # disassemble the patched sites as a sanity check
+    def dis(lo, hi):
+        text = run(tool("objdump"), "-D", "-b", "binary", "-marm", "-Mforce-thumb", f"--adjust-vma={BASE:#x}",
+                   f"--start-address={lo:#x}", f"--stop-address={hi:#x}", out_app)
+        return "\n".join(l for l in text.splitlines() if re.match(r"\s*[0-9a-f]{7,8}:\s", l))
+
+    print("patched call site:\n" + dis(BL_SITE - 4, BL_SITE + 6))
+    print("patched main loop:\n" + dis(MAIN_SITE - 2, MAIN_SITE + 4))
+    print("patched key task:\n" + dis(KEY_SITE - 2, KEY_SITE + 4))
     print("factory defaults (auto shut-off " + ("Unlimited" if AUTO_OFF_UNLIMITED else "30 min, stock") + "):\n" +
-          "\n".join(l for l in dis.splitlines() if l.strip().startswith("80388")))
-    dis = run(tool("objdump"), "-D", "-b", "binary", "-marm", "-Mforce-thumb",
-              f"--adjust-vma={BASE:#x}", "--start-address=0x801e3d0", "--stop-address=0x801e3d8", out_app)
-    print("start-up wrapper of the SCPI tree builder (FUN_0801E3D0):\n" +
-          "\n".join(l for l in dis.splitlines() if l.strip().startswith("801e3")))
-    dis = run(tool("objdump"), "-D", "-b", "binary", "-marm", "-Mforce-thumb",
-              f"--adjust-vma={BASE:#x}", f"--start-address={KEEP_SITE - 6:#x}", f"--stop-address={KEEP_SITE + 10:#x}", out_app)
-    print(f"start-up FUN_0803F250, the third test (keepset at {syms['keepset']:#x}):\n" +
-          "\n".join(l for l in dis.splitlines() if l.strip().startswith("803f2")))
+          dis(AUTO_OFF_SITE - 8, AUTO_OFF_SITE + 18))
+    wrapper = SCPI_NOP[0] - 2                     # push {r4,lr}; bl builder; pop {r4,pc}
+    print(f"start-up wrapper of the SCPI tree builder (FUN_{wrapper:08X}):\n" + dis(wrapper, wrapper + 8))
+    print(f"start-up FUN_{KEEP_STOCK[0][0]:08X}, the third test (keepset at {syms['keepset']:#x}):\n" +
+          dis(KEEP_SITE - 6, KEEP_SITE + 10))
     print("FPGA write tracer:", "INCLUDED (debug build)" if trace else "not included")
 
     stage = os.path.join(BUILD, "upp")
     os.makedirs(stage, exist_ok=True)
-    for n in ("header.bin", "fpga_bitstream.bin"):
-        shutil.copy(os.path.join(WS, "extracted", n), stage)
+    shutil.copy(stock(STOCK_HEADER), os.path.join(stage, "header.bin"))
+    shutil.copy(stock(STOCK_FPGA), os.path.join(stage, "fpga_bitstream.bin"))
     shutil.copy(out_app, os.path.join(stage, "mcu_app.bin"))
     sys.path.insert(0, os.path.join(WS, "tools"))
     import upp_tool
-    upp = os.path.join(BUILD, "HDS2202S_decode.upp")
+    upp = os.path.join(BUILD, f"{MODEL}_decode.upp")
     upp_tool.pack(stage, upp)
     # the package for USB updates: app section only, so the bootloader leaves the FPGA's
     # configuration flash alone (it processes only slots whose type is 1)

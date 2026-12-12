@@ -1,7 +1,7 @@
 # tools/emu: see a firmware build's screen without the scope
 
-The application image (stock V2.5.1 or any build of our patch) runs in a Cortex-M4 emulator
-(Unicorn) from its reset vector, with stubs for the hardware around the MCU. Panel keys and USB
+The application image (stock V2.5.1, any build of our patch, or OWON's stock V4.10.0: see "Other
+stock programs") runs in a Cortex-M4 emulator (Unicorn) from its reset vector, with stubs for the hardware around the MCU. Panel keys and USB
 commands go through the stock code; the picture is the 4-bit UI layer the firmware pushes to the
 FPGA. Nothing here talks to the real device.
 
@@ -16,7 +16,8 @@ python tools/emu_screen.py --package fw/build/step2b/Scope.upp --scpi ":DECode T
 python tools/emu_screen.py --package extracted/mcu_app.bin --key 15 --wait-ms 500 --out stock_measure.png
 ```
 
-`--package` takes a `Scope.upp` or a raw application image (458,684 bytes, load address 0x0800C800).
+`--package` takes a `Scope.upp` or a raw application image (458,684 bytes, or 459,656 for stock
+V4.10.0; load address 0x0800C800).
 The steps run in the order they are given:
 
 | option | what it does |
@@ -30,7 +31,9 @@ The steps run in the order they are given:
 Keys: 1-4 F1-F4, 5 Mode, 6 CH, 7 Hori, 8 Back, 9 System, 10 Save, 11 up, 12 down, 13 left, 14 right,
 15 Measure, 16 Auto, 17 Trigger, 18 Run/Stop (19 = left + right, 20 = up + down).
 Other options: `--boot-ms N` (default 12000), `--scale N` (default 2), `--no-margin`, `--no-grid`,
-`--no-cache`, `--pass-ms N`, `--slow-flush`, `--trace`, `--no-retrace`, `--quiet`.
+`--no-cache`, `--pass-ms N`, `--slow-flush`, `--trace`, `--no-retrace`, `--quiet`,
+`--model INTERNAL DISPLAY` (another model's names in the factory block), `--version TEXT` and
+`--serial TEXT` (the factory block's version text and serial number).
 Exit code 0 = picture written, 1 = the firmware faulted (report on stderr), 2 = bad arguments.
 
 As a library:
@@ -49,12 +52,50 @@ pic.save("shot.png")
 snap = m.snapshot(); ...; m.restore(snap)       # go back to a state without booting again
 ```
 
+`Machine(package, model=("HDS2102S_LS", "HDS2102S"))` starts as another model of the family (the
+names in the factory block; the program decides the rest from them).
+
 Also useful: `m.rd8/rd16/rd32/rd(addr)` and `m.wr(addr, bytes)` on the emulated memory, `m.ms`
 (firmware time), `m.fpga.w[reg]` (last value written to an FPGA register), `m.fpga.trigger = True`
 (a signal that triggers), `m.gpio.keys` (keys held down), `m.dmm.reading`, `m.disk` (the 8 MB drive),
 `m.irq(function, args)` (call a firmware function on the current stack), `m.usb_in`,
 `m.paint_stack()` / `m.stack_used()` (how deep the 1024-byte stock stack went since the paint; the
 main program plus the interrupts the emulator delivers, see "What is not covered").
+
+## Other stock programs
+
+`firmware.py` holds one address table per stock program (`Target`): `A05` = V2.5.1 = V4.7.1 = V8.8.2,
+the program our patch is built for, and `A08` = OWON's HDS2102S_LS V4.10.0. `load_image()` tells
+them apart by the main loop's first call and the SysTick vector (anything else is refused) and sets
+`image.target`; `Machine` takes every address that differs from there (`m.t`). The module-level
+names of `firmware.py` (`F.MAIN_LOOP`, `F.SETTINGS`, ...) stay A05's. All addresses in this file
+are A05's too; `analysis/emu_a08/README.md` has both columns and how each A08 value was verified.
+
+```
+python tools/emu_screen.py --package owon_firmwares/Scope.upp --model HDS2102S_LS HDS2102S --version V4.10.0 --key 17 --out a08_trigger.png
+python tools/emu/tests/a08_shots.py        # A05 and A08 side by side as an HDS2102S -> analysis/emu_a08/
+```
+
+```python
+img = load_image("owon_firmwares/Scope.upp")          # img.target.name == "A08", img.package_version == "V4.10.0"
+m = Machine(img, model=("HDS2102S_LS", "HDS2102S"), version=img.package_version, serial="00000000")
+m.rd8(m.t.SETTINGS)                                   # the image's own addresses
+```
+
+- The patch built for A08 (`tools/build_patch.py --target a08`, `fw/build_a08/usb/Scope.upp`) runs here too:
+  `load_image()` takes it as program A08, `m.t.PATCH_STATE` is where that build keeps its state block (the start of
+  RAM2, not above the stack). `python tools/emu/tests/a08_patched.py` compares it with stock A08 (idle and safe
+  mode) and with the A05 build (lists, keys, strips, files, the first start after an install); what it found is in
+  `analysis/firmware_compare/a08_port.md`. The unittests of `tools/emu/tests` are A05's. The emulated hardware stays
+  the HDS2202S's.
+- `version=`: `*IDN?` and About show the factory block's version text, which the bootloader writes
+  at an install. The block comes from the flash backup and says V2.5.1 whatever program runs.
+- `serial=`: puts another serial number into the factory block, for pictures and replies that are
+  shown to others (About and `*IDN?` show it).
+- Fault reports of A08 have addresses without names (`analysis/functions.tsv` is A05's).
+- A08 sends the LCD controller's words to FPGA register 0xFD where A05 uses 0xFC; both are plain
+  registers here. Nothing else differed in the hardware the two programs touched
+  (`analysis/emu_a08/README.md`).
 
 ## What the picture is
 

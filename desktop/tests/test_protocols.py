@@ -376,6 +376,26 @@ class Can(unittest.TestCase):
         self.assertEqual(bad.errors, ("stuff error",))
         self.assertEqual((good.data, good.errors), (bytes.fromhex("01230111"), ()))
 
+    def test_a_stuff_bit_right_after_the_crc(self):
+        """Stuffing runs through the CRC's last bit: when the CRC ends in five equal bits, a stuff bit comes before
+        the CRC delimiter. Taken for the delimiter, it put the ACK one bit late: "no ACK" on a good frame."""
+        for ident, data, tail in ((0x015, [0x11, 0x22], "00000"), (0x02A, [0x11, 0x22], "11111"),
+                                  (0x011, [0x11, 0x22], "10000"), (0x00F, [0x55], "01111"), (0x123, [0x11, 0x22, 0x33], None)):
+            levels = sp.can([sp.can_frame(ident, data)])
+            (frame,), _ = can.frames(levels, 8 * 256, 75)
+            crc = format(frame.crc_rx, "015b")
+            if tail:
+                self.assertTrue(crc.endswith(tail), f"{ident:03X}: CRC {crc} is not the case this frame is here for")
+            else:
+                self.assertGreater(len(set(crc[-4:])), 1, f"{ident:03X}: CRC {crc}")      # the plain case
+            p, = self.decode(levels)
+            self.assertEqual((p.data[2:], p.errors), (bytes([len(data)] + data), ()), f"{ident:03X}, CRC {crc}")
+            self.assertIn("ACK", [f.text for f in p.fields])
+            self.assertTrue(text(can.events(levels, 8 * 256)).endswith("MAB(3)"), f"{ident:03X}")
+        frame = sp.can_frame(0x02A, [0x11, 0x22])           # the same frame without its stuff bit: six equal bits
+        p, = self.decode(sp.can([frame[:-11] + frame[-10:]]))
+        self.assertEqual(p.errors, ("stuff error",))
+
     def test_no_ack_and_remote_frame(self):
         p, = self.decode(sp.can([sp.can_frame(0x321, [0x55], ack=False)]))
         self.assertEqual(p.errors, ("no ACK",))

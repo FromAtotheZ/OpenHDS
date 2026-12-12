@@ -40,6 +40,7 @@ FILE_KEYS = ("format", "version", "name", "author", "colours")
 TEXT_MAX = 60                       # characters of a name or an author in a file (the editor's limit)
 NAME_MAX = DecodeArg.NAME_MAX       # characters of a name the scope keeps (15)
 FILE_MAX = 65536                    # bytes; a theme file is about 400
+SCOPE_FILE_MAX = 511                # bytes of a theme file the scope reads (fw/decode_ui.c theme_read): the rest is cut off
 THEME_BUILD = 29184522              # the first build with 8 built-in themes and 8 own slots
 OWN_SLOTS = 8
 BUILTIN_COUNT = 8
@@ -260,10 +261,19 @@ def parse_file_text(text):
 
 
 def file_text(theme):
-    """A theme as the editor and the scope write it: fixed order of entries, two blanks of indent."""
-    data = {"format": FORMAT, "version": VERSION, "name": theme.name.strip() or "Untitled theme",
-            "author": theme.author.strip(), "colours": {str(n): theme.colour(n) for n in ENTRIES}}
-    return json.dumps(data, indent=2) + "\n"
+    """A theme as the editor and the scope write it: fixed order of entries, two blanks of indent. It is a file the
+    scope reads right when it is copied onto its drive: the name as the page keeps one (clean_name: printable ASCII,
+    the 15 characters the scope shows), UTF-8 and no \\u escapes (fw/theme.c reads `\\u00e9` as "u00e9"), and never
+    more than SCOPE_FILE_MAX bytes (the scope cuts the rest off, and the theme fails): an author too long for that is
+    cut (the scope does not show it). With an empty author every theme fits (about 400 bytes)."""
+    name, author = clean_name(theme.name).strip() or "Untitled theme", theme.author.strip()
+    while True:
+        data = {"format": FORMAT, "version": VERSION, "name": name, "author": author,
+                "colours": {str(n): theme.colour(n) for n in ENTRIES}}
+        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        if not author or len(text.encode("utf-8")) <= SCOPE_FILE_MAX:
+            return text
+        author = author[:-1].rstrip()
 
 
 def load_file(path):
@@ -281,8 +291,11 @@ def load_file(path):
 
 
 def save_file(path, theme):
+    """Write file_text(theme); returns the Theme as the file holds it (its name and author may differ: file_text)."""
+    text = file_text(theme)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(file_text(theme))
+        f.write(text)
+    return parse_file_text(text)
 
 
 def file_name(name):

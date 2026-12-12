@@ -81,6 +81,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "fw_api.h"
+#include "fw_port.h"
 #include "keypad.h"
 #include "menu.h"
 #include "meter.h"
@@ -2776,7 +2777,8 @@ int meter_draw(uint8_t *fb)
 {
     /* the stock popups that are shown here, each with its lines (FUN_0801B044): the F2 confirmation of
      * the current input, "Low Battery", "Shutdown...", "Multimeter is initializing..." */
-    static const uint8_t pop[4][4] = {{0x1A, 0xAF, 0xB0, 0xB1}, {0x1B, 0xB2, 0, 0}, {0x12, 0xA7, 0, 0}, {0x13, 0xA8, 0, 0}};
+    static const uint8_t pop[4][4] = {{FW_POP(0x1A), 0xAF, 0xB0, 0xB1}, {FW_POP(0x1B), 0xB2, 0, 0}, {FW_POP(0x12), 0xA7, 0, 0},
+                                      {FW_POP(0x13), 0xA8, 0, 0}};      /* (ids and strings as a05 numbers them: fw_port.h) */
     const uint8_t *banner = 0;
     if (!meter_on())
         return 0;

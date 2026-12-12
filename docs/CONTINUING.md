@@ -231,7 +231,9 @@ older FPGA design: OpenHDS for it would be a port to that program, not a patch.
   boards, 2 ns on the 100 MHz boards, 5 ns on the older boards.
 - **The generator.** Models without one get no generator signal from our `:DECode GEN`.
 
-**What was not checked:** anything on real hardware other than one HDS2202S. The capture-memory facts the decoder
+**What was not checked:** on real hardware, anything beyond one HDS2202S (developed and used here) and one
+HDS242S, which a user installed and reported working: menus, the multimeter with a current clamp, the scope and
+the PC app; decoding was not tried there ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)). The capture-memory facts the decoder
 relies on (the junk tail of a record, the readout settle, roll mode) were measured on the HDS2202S's FPGA design
 only. The 100 MHz boards and the older boards have other designs, and the older boards' bootloader was never seen.
 

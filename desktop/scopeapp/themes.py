@@ -207,13 +207,15 @@ class Themes(QtCore.QObject):
             self.changed.emit()
             return False
         try:
-            st.save_file(path, self.edited)
+            written = st.save_file(path, self.edited)
         except OSError as e:
             self.result = (f"Could not write {path}: {e.strerror or e}.", "bad")
             self.changed.emit()
             return False
         self.file_path = path
-        self.result = (f"Saved as {path}.", "ok")
+        cut = written.author != self.edited.author.strip()
+        self.result = (f"Saved as {path}." + (f" Its author was cut to {len(written.author)} characters: the scope reads "
+                                              f"{st.SCOPE_FILE_MAX} bytes of a theme file, no more." if cut else ""), "ok")
         self.changed.emit()
         return True
 

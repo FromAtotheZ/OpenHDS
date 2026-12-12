@@ -194,6 +194,27 @@ class SaveAndDelete(ThemesCase):
         t.set_name("A name far longer than fifteen")
         self.assertEqual(t.edited.name, "A name far long")
 
+    def test_a_file_saved_here_fits_what_the_scope_reads(self):
+        """A theme file from elsewhere with a long author outside ASCII: saved here, it stays within the 511 bytes the
+        scope reads of a theme file, and the page says the author was cut."""
+        bench, sim = self.make()
+        t, v = self.to_page(bench)
+        folder = tempfile.TemporaryDirectory(prefix="themes_")
+        self.addCleanup(folder.cleanup)
+        source, path = os.path.join(folder.name, "from-elsewhere.json"), os.path.join(folder.name, "saved.json")
+        with open(source, "w", encoding="utf-8") as f:
+            json.dump({"format": st.FORMAT, "version": 1, "name": "Café", "author": "東京の計測ラボ " * 7,
+                       "colours": {str(n): st.STOCK.colour(n) for n in st.ENTRIES}}, f)
+        self.assertTrue(t.open_file(source))
+        self.assertTrue(t.save_file(path))
+        with open(path, "rb") as f:
+            raw = f.read()
+        self.assertLessEqual(len(raw), 511)
+        self.assertEqual(st.load_file(path).colours, st.STOCK.colours)
+        self.assertEqual(t.result[1], "ok")
+        self.assertIn("author", t.result[0])
+        self.assertIn("511 bytes", t.result[0])
+
     def test_delete_asks_first_and_empties_slot_and_file(self):
         bench, sim = self.make(files={6: st.BUILTIN[4].with_name("Old one")}, current=13)
         t, v = self.to_page(bench)

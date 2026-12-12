@@ -24,8 +24,8 @@ import capstone
 from capstone import arm_const as C
 
 RAM_LO, RAM_HI = 0x20000000, 0x20010000
-# code regions of the installed patch (fw/link.ld); everything else above 0x08047600 is tables, fonts, strings
-PATCH_CODE = [(0x0804A498, 0x0804D7A0), (0x0804E404, 0x08050B60), (0x080627D0, 0x08063FA8), (0x08064EF4, 0x0806EB34)]
+# (the report of main() takes the stock image's facts from the target's table: R.CODE_END, R.PATCH_CODE,
+# R.DISPATCH_SPAN, R.LOOKUP_SPAN of tools/targets/<target>.py SCPI_REWORK, through ram_scpi)
 INVERSE = {C.ARM_CC_EQ: C.ARM_CC_NE, C.ARM_CC_HS: C.ARM_CC_LO, C.ARM_CC_MI: C.ARM_CC_PL,
            C.ARM_CC_VS: C.ARM_CC_VC, C.ARM_CC_HI: C.ARM_CC_LS, C.ARM_CC_GE: C.ARM_CC_LT,
            C.ARM_CC_GT: C.ARM_CC_LE}
@@ -484,7 +484,7 @@ def main():
         v = struct.unpack_from("<I", image, off)[0]
         ctx = bytes(image[off - 4:off + 8])
         # code: stock code, or a patch region where this image differs from stock around the word
-        code = a < 0x08047600 or (any(lo2 <= a < hi2 for lo2, hi2 in PATCH_CODE)
+        code = a < R.CODE_END or (any(lo2 <= a < hi2 for lo2, hi2 in R.PATCH_CODE)
                                   and image[off - 64:off + 64] != stock[off - 64:off + 64])
         if code:                                   # usually: the tail of one instruction, then `movs r0,#0` (00 20)
             first = E.disasm(image, a - 2, 4)
@@ -497,7 +497,7 @@ def main():
     print(f"\nRAM literals below {hi + 0x1000:#x} that are loaded: {len(r['literals'])}; walks: {r['walks']}; "
           f"resolved accesses: {r['accesses']}")
     funcs = {"builder": (E.BUILDER, R.BUILDER_END), "add_node": (E.ADD_NODE, E.LIT_ADD_LINKS + 4),
-             "dispatcher": (0x08019F80, 0x0801A008), "child lookup": (0x08012F1C, 0x08012F80)}
+             "dispatcher": R.DISPATCH_SPAN, "child lookup": R.LOOKUP_SPAN}
     where = lambda pc: next((n for n, (a, b) in funcs.items() if a <= pc < b), "OTHER")
     print(f"\nresolved accesses inside the block: {len(r['hits'])}")
     for pc, kind, addr, size, k, ld in r["hits"]:

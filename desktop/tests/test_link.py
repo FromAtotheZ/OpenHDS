@@ -713,6 +713,37 @@ class Closing(helpers.LinkCase):
             f.result(WAIT)
         self.assertEqual(sim.received, [])
 
+    def test_close_after_a_queued_request_was_cancelled(self):
+        """A caller may cancel() a request while it waits in the queue; close() must still fail the others, release
+        the device, say CLOSED and close its log."""
+        events = []
+        link, sim = self.make(connect=False, listener=events.append)
+        first, cancelled, last = link.query(":MODel"), link.query(":CH1:OFFSet"), link.query(":DECode")
+        self.assertTrue(cancelled.cancel())
+        link.close()
+        self.assertTrue(cancelled.cancelled())
+        for f in (first, last):
+            with self.assertRaises(LinkClosed):
+                f.result(WAIT)
+        self.assertEqual((link.state, events[-1].state), (LinkState.CLOSED, LinkState.CLOSED))
+        self.assertTrue(link._transport.closed and link._log_file.closed)
+        self.assertEqual(sim.received, [])
+
+    def test_a_lost_link_after_a_queued_request_was_cancelled(self):
+        """The same when the scope stops answering: the queued requests behind the one that timed out fail with
+        LinkLost, the cancelled one stays cancelled, and the listeners hear LOST."""
+        events = []
+        link, sim = self.make(listener=events.append, time_scale=0.3)
+        sim.go_silent()
+        sent, cancelled, last = link.query(":MODel"), link.query(":CH1:OFFSet"), link.query(":DECode")
+        self.assertTrue(cancelled.cancel(), "the request had left the queue already")
+        for f in (sent, last):
+            with self.assertRaises(LinkLost):
+                f.result(WAIT)
+        self.assertTrue(cancelled.cancelled())
+        self.wait_for(lambda: events and events[-1].state is LinkState.LOST, "the LOST event")
+        self.assertNotIn("worker failed", self.log_text())
+
     def test_subscribe_and_unsubscribe(self):
         link, sim = self.make()
         seen = []
