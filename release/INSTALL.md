@@ -175,6 +175,10 @@ What to know before you do it:
   program, which OpenHDS is built on, may not switch it on. OWON's V4.7.1 file is that older program too, so the
   sure way back is the file of your own version. **Have that file before you start**, and do not use the forced
   file without it.
+- **Your settings go back to the defaults.** An update does that in any case, and the newer firmware also keeps
+  its settings in another layout, so neither program can read what the other saved. The same happens when you
+  go back. The scope's calibration is stored apart from the settings and its layout is the same in both but for
+  one value the newer firmware adds at the end; we read that from OWON's files and have not tried it on a scope.
 - **How far this is checked.** Nobody has reported a forced install of OpenHDS yet, and we have no scope with a
   newer version to try it on. The file itself is made the same way as OWON's own forced files. If you try it,
   please tell us how it went with the model report form below.
