@@ -213,6 +213,8 @@ OWON's own file for that model, and it should work on all of them.
   If you try it on yours, a short
   [report](https://github.com/FromAtotheZ/OpenHDS/issues/new/choose), good or bad, helps everyone with that model
   ([docs/CONTINUING.md](docs/CONTINUING.md) says what was checked and what was not).
+- **A scope that shows a newer version of its line** (V4.10.0 on an HDS2102S, for one) refuses the normal file. The
+  patcher page can make a forced file for it: [INSTALL.md](release/INSTALL.md#if-your-scope-shows-a-newer-version-the-forced-file).
 - **Not supported:** scopes still on older firmware (HDS2102(S) V1.x or V2.0.x, HDS242/272 V3 to V6), which run an
   older program. A scope takes only files of its own first version number, so these cannot move to V8 either.
 - The patch removes the seven languages other than English to make room. It also uses the letters of OWON's

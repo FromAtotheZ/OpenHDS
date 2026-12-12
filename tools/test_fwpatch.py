@@ -211,6 +211,73 @@ def t_make_refuses():
     raises("same file", fp.make, stock, stock, "x")
 
 
+FORCED_CASES = (                       # (version on the scope, a part of the refusal; None: the file is made)
+    ("V2.7.8", None), ("2.6.0", None), ("v2.5.2", None), ("V2.10", None),
+    ("V2.5.1", "not needed"), ("V2.3.0", "not needed"), ("V2.5", "not needed"),
+    ("V4.10.0", "first number"), ("V11.0.0", "first number"),
+    ("", "about page"), ("newest", "about page"), ("V2.7.8zz", "about page"), ("2", "about page"),
+)
+
+
+def t_forced():
+    """A forced file is the same file with `zz` after its version and the checksum set again: the bootloader then
+    skips its version rule. It is only made for a scope on a newer version of the same first number."""
+    stock, patched, moved, new = pair()
+    for scope, refusal in FORCED_CASES:
+        if refusal:
+            raises(refusal, fp.forced, patched, scope)
+            continue
+        out = fp.forced(patched, scope)
+        a, b = fp.decode(patched), fp.decode(out)
+        assert fp.upp_names(b) == ("HDS2202S_LS", "V2.5.1zz"), f"{scope}: {fp.upp_names(b)}"
+        assert len(a) == len(b) and a[0x14:] == b[0x14:], f"{scope}: more than the version and the checksum changed"
+        assert a[4:10] == b[4:10] and b[10:0x14] == b"zz" + bytes(8), f"{scope}: the version field is {b[4:0x14]!r}"
+    raises("already a forced", fp.forced, fp.forced(patched, "V2.7.8"), "V2.7.8")
+    raises("not an OWON update file", fp.forced, patched[:-1], "V2.7.8")
+
+
+def t_forced_command_line():
+    stock, patched, moved, new = pair()
+    with tempfile.TemporaryDirectory() as d:
+        s, pf, o = (os.path.join(d, x) for x in ("Scope.upp", "x.hdspatch", "out.upp"))
+        open(s, "wb").write(stock)
+        open(pf, "wb").write(fp.make(stock, patched, "forced build"))
+        code, text = run_cli("apply", s, pf, o, "--forced", "V2.7.8")
+        assert code == 0 and open(o, "rb").read() == fp.forced(patched, "V2.7.8"), f"apply --forced: exit {code}\n{text}"
+        assert "forced" in text.lower() and "V2.5.1zz" in text, f"the output does not say it is a forced file:\n{text}"
+        o2 = os.path.join(d, "o2.upp")
+        code, text = run_cli("apply", s, pf, o2, "--forced", "V11.0.0")
+        assert code != 0 and not os.path.exists(o2) and "first number" in text, f"another line: exit {code}\n{text}"
+        code, text = run_cli("apply", s, pf, o2, "--forced")
+        assert code != 0 and not os.path.exists(o2), f"--forced without a version: exit {code}\n{text}"
+
+
+def t_page_forced():
+    """The page's code makes the same forced file as fwpatch.py and refuses the same cases in the same words."""
+    if not NODE:
+        return "skipped: no Node on this computer to run the page's code"
+    stock, patched, moved, new = pair()
+    with tempfile.TemporaryDirectory() as d:
+        s, pf = os.path.join(d, "Scope.upp"), os.path.join(d, "x.hdspatch")
+        open(s, "wb").write(stock)
+        open(pf, "wb").write(fp.make(stock, patched, "forced build"))
+        for n, (scope, refusal) in enumerate(FORCED_CASES):
+            o = os.path.join(d, f"out{n}.upp")
+            r = subprocess.run([NODE, RUNNER, PAGE, s, pf, o, "--forced", scope], capture_output=True, text=True)
+            text = r.stdout + r.stderr
+            if refusal:
+                try:
+                    fp.forced(patched, scope)
+                except fp.PatchError as e:
+                    said = str(e)
+                assert r.returncode == 1 and not os.path.exists(o), f"{scope!r}: the page made a file (exit {r.returncode})\n{text}"
+                assert said in text, f"{scope!r}: the page says something else than fwpatch.py:\n{text}\n{said}"
+            else:
+                assert r.returncode == 0 and open(o, "rb").read() == fp.forced(patched, scope), f"{scope!r}: exit {r.returncode}\n{text}"
+                assert "V2.5.1zz" in text, f"{scope!r}: the page does not say it is a forced file:\n{text}"
+
+
+
 def run_cli(*args):
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):

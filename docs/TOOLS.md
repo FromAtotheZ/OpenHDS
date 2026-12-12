@@ -27,15 +27,15 @@ the first lines, for its options. Run them from the project folder.
 | Tool | What it does |
 |---|---|
 | `tools/fwpatch.py make` | Makes a patch file from OWON's file and your package. It holds only your bytes |
-| `tools/fwpatch.py apply` | OWON's file + patch file -> the patched update file |
+| `tools/fwpatch.py apply` | OWON's file + patch file -> the patched update file. `--forced VERSION` makes it a forced file (`zz` after the version) for a scope that shows a newer version of the same first number; refused for any other version |
 | `tools/fwpatch.py info` | Says what a patch file needs and makes |
 | `tools/fwpatch.py page` | Puts one or more patches into the patcher page: one HTML file to hand out. With one patch per model the page picks the right one from the OWON file the user chooses; when one OWON file has several patches (the HDS272 V8 file: HDS272, HDS272S, HDS272S way back) the page asks which to make |
 | `tools/model_package.py` | Our package for another model: the same program with that model's name and version, cut to the length of OWON's program. `model_name=` puts another name on it, `rename()` puts another name on OWON's own file |
 | `tools/make_release.py` | One build and a folder of OWON's files: the page with all patches, a table of the OWON files they need (`models.md`), a patch file per model in `patches/` (`<model>_build<N>_needs-OWON-<OWON's entry>.hdspatch`), and `patch-files-for-python_build<N>.zip` of them. Attach the app zip, the page and that zip to a release: GitHub lists a release's files by name, so they show in that order. `DERIVED` lists models made from another model's file (the HDS272S on V8). It prints the SHA-256 of every file it writes and puts those of the page and the zip in `sha256_build<N>.md`, a block for the release notes (not a release file); `--sha256 FILE...` makes that block for any files, the app zip with them |
 | `tools/patcher.html` | The patcher page: the same as `apply`, in a browser, with nothing sent anywhere |
-| `tools/patcher_node.js` | Runs the page's code on files with Node; a fifth argument chooses when the OWON file has several patches |
+| `tools/patcher_node.js` | Runs the page's code on files with Node; a fifth argument chooses when the OWON file has several patches; `--forced VERSION` as for `apply` |
 | `tools/test_fwpatch.py` | Tests of the patch tool and of the page's code |
-| `tools/test_patcher_browser.js` | Drives the page in headless Edge or Chrome and in headless Firefox, and compares the saved file |
+| `tools/test_patcher_browser.js` | Drives the page in headless Edge or Chrome and in headless Firefox, and compares the saved file; `--forced` also tries the forced option |
 | `tools/test_model_package.py` | Tests of the package tool |
 | `tools/test_make_release.py` | The release tool on the real files (yours; never in the repository): the HDS272S entries and the page's choice; the SHA-256 block without them |
 | `tools/publish_guard.py` | Before a push: fails on what must never be in the public repository (an update file, a flash image, a file `.gitignore` keeps out, a file over 5 MB, decompiler names, an e-mail address). The CI runs it too |

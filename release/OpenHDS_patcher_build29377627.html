@@ -35,6 +35,10 @@
   #result.bad { color: var(--stop); }
   #choice label { display: block; margin: 6px 0; cursor: pointer; }
   #choice input { margin-right: 8px; }
+  #forced { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #forced label { cursor: pointer; }
+  #forced-more { margin-top: 8px; }
+  #forced-version { display: block; margin-top: 4px; padding: 6px 8px; width: 12em; font: 14px/1.4 var(--mono); color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
   a.save { display: inline-block; margin-top: 12px; padding: 10px 16px; border-radius: 6px; background: var(--go); color: var(--card); font-weight: 600; text-decoration: none; }
   [hidden] { display: none !important; }
 </style>
@@ -60,6 +64,14 @@
     <div id="choice" hidden>
       <p>This OWON file makes more than one thing. Choose the one for your scope:</p>
       <div id="choice-list"></div>
+    </div>
+    <div id="forced">
+      <label><input type="checkbox" id="forced-on"> My scope shows a newer version than this file's (make a forced file)</label>
+      <div id="forced-more" hidden>
+        <label for="forced-version">The version on your scope's About page, for example <code>V4.10.0</code></label>
+        <input type="text" id="forced-version" autocomplete="off" spellcheck="false">
+        <p class="soft">A scope refuses a file older than what it runs. A forced file is taken anyway, and the scope then shows this file's version. It is only made when the first number is the same, because that number stands for the board inside. You can go back to OWON's file from their download page at any time; to get the newer version back you need its own file, which OWON gives out on request.</p>
+      </div>
     </div>
   </div>
 
@@ -228,6 +240,44 @@ async function applyPatch(stockFile, patch) {
   return { out, meta, ops };
 }
 
+// [a, b, c] of "V4.10.0" (the V and the third number may be missing), or null
+function versionOf(s) {
+  const m = /^[Vv]?(\d{1,3})\.(\d{1,3})(?:\.(\d{1,3}))?$/.exec(String(s).trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3] || 0)] : null;
+}
+
+// `uppFile` (an update file as it is on disk) as a forced file: "zz" after its version, the checksum set again. A scope
+// refuses a file older than its own version; a version that ends in z is OWON's own way around that. The bootloader
+// then skips its whole version rule, also the part that keeps another board's file off the scope, so this is only made
+// when `scopeVersion` (what the scope's About page shows) has the file's first number and is newer than the file's.
+function forceFile(uppFile, scopeVersion) {
+  const plain = decode(uppFile);
+  const names = uppNames(plain);
+  if (names === null)
+    throw new PatchError("This is not an OWON update file (or it is damaged): no forced file can be made from it.");
+  const version = names[1], have = versionOf(version);
+  if (version.endsWith("z")) throw new PatchError(`This is already a forced file (${version}).`);
+  if (have === null)
+    throw new PatchError(`This file's version (${version}) is not one this tool can read: no forced file was made.`);
+  const scope = versionOf(scopeVersion);
+  if (scope === null)
+    throw new PatchError("For a forced file, give the version your scope shows on its About page, for example V4.10.0.");
+  if (scope[0] !== have[0])
+    throw new PatchError(`Your scope's version starts with ${scope[0]}, this file's with ${have[0]} (${version}). The first number ` +
+                         "stands for the board inside, and a forced file would put a program on your scope that is " +
+                         "not made for its board. Nothing was made.");
+  if (scope[1] < have[1] || (scope[1] === have[1] && scope[2] <= have[2]))
+    throw new PatchError(`A forced file is not needed: a scope on V${scope.join(".")} takes this file (${version}) ` +
+                         "as it is. Make it without the forced option.");
+  const out = plain.slice();
+  out.fill(0, 0x04, 0x14);
+  for (let i = 0; i < version.length; i++) out[0x04 + i] = version.charCodeAt(i);
+  out[0x04 + version.length] = out[0x05 + version.length] = 0x7A;
+  const crc = crc32(out, 4);
+  for (let i = 0; i < 4; i++) out[i] = (crc >>> (8 * i)) & 0xFF;
+  return encode(out);
+}
+
 // The patches for this OWON file among several (a page that holds one patch per model): those made from exactly this
 // file, as [{patch, meta}]. Usually one; the HDS272 V8 file makes the HDS272 and the HDS272S packages. With one patch
 // in the page it is that one, and applyPatch says what is wrong with the file, as it always did.
@@ -327,6 +377,7 @@ const EMBEDDED = /*PATCH*/["SERTUEFUQ0gBCnsBAAB7ImJ5dGVzIjp7ImZpbGwiOjEyMywibmV3
   const $ = (id) => document.getElementById(id);
   let patches = null, stock = null, link = null;      // patches: one per model (a page made with several), or the one picked
   let choiceFor = null;                               // the OWON file the choice list was made for
+  let turn = 0;                                       // run() calls so far: a run that a newer one has overtaken shows nothing
 
   function show(kind, message) {
     $("result-card").hidden = false;
@@ -371,10 +422,10 @@ const EMBEDDED = /*PATCH*/["SERTUEFUQ0gBCnsBAAB7ImJ5dGVzIjp7ImZpbGwiOjEyMywibmV3
 
   async function run() {
     if (!patches || !stock) return;
-    if (link) URL.revokeObjectURL(link);
-    link = null;
+    const mine = ++turn;
     try {
       const found = await matchPatches(stock, patches);
+      if (mine !== turn) return;
       let patch = found[0].patch;
       if (found.length > 1) {
         if (choiceFor !== stock) showChoice(found);
@@ -388,12 +439,26 @@ const EMBEDDED = /*PATCH*/["SERTUEFUQ0gBCnsBAAB7ImJ5dGVzIjp7ImZpbGwiOjEyMywibmV3
         $("choice").hidden = true;
         choiceFor = null;
       }
-      const { out, meta } = await applyPatch(stock, patch);
+      const made = await applyPatch(stock, patch);
+      if (mine !== turn) return;
+      const meta = made.meta, isForced = $("forced-on").checked;
+      let out = made.out;
+      if (isForced) {
+        try {
+          out = forceFile(made.out, $("forced-version").value);
+        } catch (e) {                                 // the choice above stays as it is
+          if (!(e instanceof PatchError)) throw e;
+          show("bad", "Not done. " + e.message);
+          return;
+        }
+      }
       const names = uppNames(decode(out)) || [meta.stock.model, meta.stock.version];
+      if (link) URL.revokeObjectURL(link);
       link = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
       $("save").href = link;
-      show("ok", `Done: Scope.upp for the ${names[0]} (${names[1]}), ${num(out.length)} bytes. ${patchName(meta)}`.trim());
+      show("ok", `Done: ${isForced ? "forced " : ""}Scope.upp for the ${names[0]} (${names[1]}), ${num(out.length)} bytes. ${patchName(meta)}`.trim());
     } catch (e) {
+      if (mine !== turn) return;
       $("choice").hidden = true;
       choiceFor = null;
       show("bad", "Not done. " + (e instanceof PatchError ? e.message : "Something went wrong in this page: " + e));
@@ -410,6 +475,12 @@ const EMBEDDED = /*PATCH*/["SERTUEFUQ0gBCnsBAAB7ImJ5dGVzIjp7ImZpbGwiOjEyMywibmV3
     if (!patches) show("bad", "Choose the patch file too.");
     await run();
   });
+
+  $("forced-on").addEventListener("change", () => {
+    $("forced-more").hidden = !$("forced-on").checked;
+    run();
+  });
+  $("forced-version").addEventListener("input", run);
 
   if (EMBEDDED) {
     $("patch-pick").hidden = true;

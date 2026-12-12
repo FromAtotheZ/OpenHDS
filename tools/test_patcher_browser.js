@@ -1,11 +1,13 @@
 // The patcher page in real browsers, driven like a person would: files picked into its two file fields, the result
 // read off the page and the file behind its Save link compared with the expected one.
 //
-//     node tools/test_patcher_browser.js [--browser all|edge|chrome|firefox] [--choice TEXT] PAGE.html Scope.upp PATCH|- EXPECTED.upp
+//     node tools/test_patcher_browser.js [--browser all|edge|chrome|firefox] [--choice TEXT] [--forced VERSION FORCED.upp] PAGE.html Scope.upp PATCH|- EXPECTED.upp
 //
 // PATCH "-": the patches are inside the page (made by `fwpatch.py page`). --choice: OWON's file fits more than one patch
 // in the page (the HDS272 V8 file: HDS272 and HDS272S); the page must ask instead of guessing, and then make the one
-// whose name holds TEXT. Each browser runs without a window and with
+// whose name holds TEXT. --forced: after the normal run, the forced option is tried: no version, a version of another
+// first number (both refused in words), then VERSION, which must give FORCED.upp (made by `fwpatch.py apply --forced`),
+// and the option switched off again gives the normal file. Each browser runs without a window and with
 // its own empty profile folder. Edge and Chrome are driven through the Chrome DevTools Protocol, Firefox through
 // WebDriver BiDi (its own remote protocol). --browser all (the default) runs every one that is installed: one of
 // Edge / Chrome, and Firefox. Prints `skipped` (exit 0) if none is installed. Needs Node 22 or newer.
@@ -27,14 +29,16 @@ const FIREFOX = [
 const argv = process.argv.slice(2);
 let want = "all";
 let choice = null;
+let forced = null;                                    // [version on the scope, the expected forced file]
 for (;;) {
   if (argv[0] === "--browser") { want = argv[1]; argv.splice(0, 2); }
   else if (argv[0] === "--choice") { choice = argv[1]; argv.splice(0, 2); }
+  else if (argv[0] === "--forced") { forced = [argv[1], path.resolve(argv[2])]; argv.splice(0, 3); }
   else break;
 }
 const [page, stockPath, patchPath, expectedPath] = argv.map((a) => (a === "-" ? a : path.resolve(a)));
 if (!expectedPath) {
-  console.log("usage: node test_patcher_browser.js [--browser all|edge|chrome|firefox] [--choice TEXT] PAGE.html Scope.upp PATCH|- EXPECTED.upp");
+  console.log("usage: node test_patcher_browser.js [--browser all|edge|chrome|firefox] [--choice TEXT] [--forced VERSION FORCED.upp] PAGE.html Scope.upp PATCH|- EXPECTED.upp");
   process.exit(2);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -196,16 +200,43 @@ async function run(name, start, exe) {
     check(text.startsWith("Done"), "the page says: " + text);
     check(await p.js("!document.getElementById('save').hidden && document.getElementById('save').download === 'Scope.upp'"),
           "the Save link is there and saves as Scope.upp");
-    const got = await p.js(`(async () => {
+    const saved = () => p.js(`(async () => {
       const b = new Uint8Array(await (await fetch(document.getElementById('save').href)).arrayBuffer());
       const h = new Uint8Array(await crypto.subtle.digest('SHA-256', b));
       return b.length + ' ' + Array.from(h, (x) => x.toString(16).padStart(2, '0')).join('');
     })()`);
+    const got = await saved();
     const expected = fs.readFileSync(expectedPath);
     check(got === expected.length + " " + sha(expected), "the file behind the Save link is the expected one (" + String(got).split(" ")[0] + " bytes, same SHA-256)");
+    if (forced) {
+      const until = async (re) => {
+        let t = "";
+        for (let i = 0; i < 100 && !re.test(t = await result(p)); i++) await sleep(100);
+        return t;
+      };
+      const type = (v) => p.js(`(() => { const e = document.getElementById('forced-version'); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input')); return 1; })()`);
+      check(await p.js("document.getElementById('forced-more').hidden"), "the forced option's version field is hidden until the box is ticked");
+      await p.js("(document.getElementById('forced-on').click(), 1)");
+      text = await until(/^Not done\./);
+      check(/About page/.test(text) && await p.js("document.getElementById('save').hidden && !document.getElementById('forced-more').hidden"),
+            "forced without a version: asked for it, no Save link: " + text.slice(0, 60) + "...");
+      await type("V99.0.0");
+      text = await until(/first number/);
+      check(/^Not done\./.test(text) && await p.js("document.getElementById('save').hidden"), "a version of another first number is refused: " + text.slice(0, 60) + "...");
+      await type(forced[0]);
+      text = await until(/^Done: forced/);
+      check(/^Done: forced/.test(text) && /zz\)/.test(text), "the page says: " + text);
+      const want = fs.readFileSync(forced[1]);
+      const gotForced = await saved();
+      check(gotForced === want.length + " " + sha(want), "the forced file behind the Save link is the expected one (same SHA-256)");
+      await p.js("(document.getElementById('forced-on').click(), 1)");
+      text = await until(/^Done: Scope/);
+      check(await saved() === got, "with the box unticked again the normal file is back: " + text.slice(0, 50) + "...");
+    }
     // 2. a wrong file: the patched file given as OWON's
     p = await b.open(url);
     if (patchPath !== "-") await p.pick("#patch-file", patchPath);
+    for (let i = 0; i < 50 && (await p.js("document.getElementById('patch-info').hidden")); i++) await sleep(100);   // the patches are read
     await p.pick("#stock-file", expectedPath);
     const refused = await result(p);
     check(refused.startsWith("Not done.") && /already/.test(refused), "a wrong file is refused in words: " + refused.slice(0, 60) + "...");

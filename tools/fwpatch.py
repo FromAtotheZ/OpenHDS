@@ -7,6 +7,10 @@ need OWON's file to use it.
 
     python fwpatch.py apply Scope.upp PATCH [OUT]     OWON's file + patch -> the patched update file
                                                       (OUT: patched/Scope.upp if not given)
+    python fwpatch.py apply Scope.upp PATCH [OUT] --forced VERSION
+                                                      the same as a forced file, for a scope that shows a NEWER
+                                                      version of the same first number (VERSION: what its About
+                                                      page shows, e.g. V4.10.0). See `forced` below.
     python fwpatch.py info  PATCH                     what a patch file is for
     python fwpatch.py make  Scope.upp PATCHED.upp PATCH [--name TEXT]      (for whoever builds a release)
     python fwpatch.py page  PATCH... OUT.html         the patcher page (patcher.html) with these patches inside:
@@ -341,6 +345,53 @@ def page(patches):
     return html.replace(PAGE_MARK, "/*PATCH*/" + json.dumps([base64.b64encode(bytes(p)).decode() for p in patches]))
 
 
+# ---------------------------------------------------------------- a forced file
+
+def _version(text):
+    """(a, b, c) of "V4.10.0" (the V and the third number may be missing), or None"""
+    t = text.strip()
+    if t[:1] in ("V", "v"):
+        t = t[1:]
+    parts = t.split(".")
+    if len(parts) not in (2, 3) or not all(p.isdigit() and len(p) <= 3 for p in parts):
+        return None
+    return tuple(int(p) for p in parts) + (0,) * (3 - len(parts))
+
+
+def forced(upp_file, scope_version):
+    """`upp_file` (an update file as it is on disk) as a forced file: `zz` after its version, the checksum set again.
+
+    A scope refuses an update file with an older version than its own ("upgrade error 4"). OWON's own way around that
+    is a version that ends in `z`: the bootloader then skips its whole version rule, also the part that keeps a file
+    of another first number (another board) off the scope. So this is only made when `scope_version`, the version the
+    scope's About page shows, has the file's first number and is newer than the file's."""
+    plain = decode(upp_file)
+    names = upp_names(plain)
+    if names is None:
+        raise PatchError("This is not an OWON update file (or it is damaged): no forced file can be made from it.")
+    version = names[1]
+    have = _version(version)
+    if version.endswith("z"):
+        raise PatchError(f"This is already a forced file ({version}).")
+    if have is None:
+        raise PatchError(f"This file's version ({version}) is not one this tool can read: no forced file was made.")
+    scope = _version(scope_version)
+    if scope is None:
+        raise PatchError("For a forced file, give the version your scope shows on its About page, for example V4.10.0.")
+    if scope[0] != have[0]:
+        raise PatchError(f"Your scope's version starts with {scope[0]}, this file's with {have[0]} ({version}). The first number "
+                         "stands for the board inside, and a forced file would put a program on your scope that is "
+                         "not made for its board. Nothing was made.")
+    if scope <= have:
+        raise PatchError(f"A forced file is not needed: a scope on V{scope[0]}.{scope[1]}.{scope[2]} takes this file ({version}) "
+                         "as it is. Make it without the forced option.")
+    field = version.encode("ascii") + b"zz"
+    out = bytearray(plain)
+    out[0x04:0x14] = field.ljust(16, b"\0")
+    struct.pack_into("<I", out, 0, zlib.crc32(bytes(out[4:])))
+    return encode(bytes(out))
+
+
 # ---------------------------------------------------------------- command line
 
 def _read(path, what):
@@ -354,6 +405,14 @@ def _read(path, what):
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
     name = None
+    scope_version = None
+    if "--forced" in a:
+        i = a.index("--forced")
+        if i + 1 >= len(a) or a[0] != "apply":
+            print("Not done. --forced goes with apply and needs the version your scope shows, for example: --forced V4.10.0")
+            return 1
+        scope_version = a[i + 1]
+        del a[i:i + 2]
     if "--name" in a:
         i = a.index("--name")
         if i + 1 >= len(a):
@@ -367,11 +426,16 @@ def main(argv=None):
                 raise PatchError("The result would go over a file it is made from. Give another place for it.")
             patch = _read(a[2], "the patch file")
             out = apply(_read(a[1], "OWON's update file"), patch)
+            if scope_version is not None:
+                out = forced(out, scope_version)
             os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
             with open(out_path, "wb") as f:
                 f.write(out)
             print(describe(patch))
             print(f"wrote:    {out_path}  ({len(out):,} bytes, checked)")
+            if scope_version is not None:
+                print(f"forced:   the file's version is {upp_names(decode(out))[1]}: a scope of this model takes it whatever "
+                      "version it runs.\n          Only for a scope that shows a newer version with the same first number.")
         elif len(a) == 2 and a[0] == "info":
             print(describe(_read(a[1], "the patch file")))
         elif len(a) >= 3 and a[0] == "page":

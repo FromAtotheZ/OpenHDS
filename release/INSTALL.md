@@ -111,6 +111,9 @@ the scope's signal hardware (its FPGA), stays as it is. So the scope must alread
 If its About page shows an older version of the same line (for example V2.3.0), install OWON's own file first, in
 the way step 3 describes.
 
+If it shows a **newer** version of the same line (for example V4.10.0 where the table says V4.7.1), the scope
+refuses the patched file as too old. Step 2 has an option for that: the forced file.
+
 ## 2. Make the patched file
 
 1. Open the patcher page in a browser (double-click the file). It works without a network, and no file is sent
@@ -137,6 +140,41 @@ refused, with the list of the files it does patch.
 ![The patcher page refuses a file it has no patch for](../docs/img/patcher_4_not_done.png)
 
 Keep OWON's file. You need it to go back.
+
+### If your scope shows a newer version: the forced file
+
+OWON gives some scopes a newer firmware than the one on its download page (V4.9 and V4.10 on the HDS2102S and
+HDS310S have been seen, and V2.7 on the HDS2202S). Such a scope refuses the patched file with "upgrade error 4",
+because the file's version is older than its own, and stays as it was.
+
+To install OpenHDS anyway:
+
+1. Make the patched file as above, from OWON's file of the table.
+2. Tick **My scope shows a newer version than this file's** and type the version from your scope's About page,
+   for example `V4.10.0`.
+3. Save the file and install it as step 3 describes.
+
+The forced file is the same patched file with a mark after its version (`V4.7.1zz`). The scope's updater takes a
+file with that mark whatever version it runs; OWON's own service files use the same mark. Afterwards the About page
+shows the file's version (V4.7.1).
+
+What to know before you do it:
+
+- **Only within the same first number.** The first number of the version stands for the board inside the scope
+  (V4.x is one board, V8.x another). The page makes a forced file only when your scope's version starts with the
+  same number as the file's, and refuses otherwise. A scope whose first number has no file in the table (an
+  HDS242 or HDS272 on V3 to V7 or on V11, for example) has another board: there is no OpenHDS for it yet.
+- **You get the older program.** OpenHDS is built on OWON's V2.5.1 / V4.7.1 / V8.8.2 program. What OWON added in
+  the newer version is gone while OpenHDS is installed.
+- **Going back.** OWON's file from their download page installs normally afterwards and gives you OWON's firmware
+  of that version (V4.7.1). To get your newer version back you need its own file, which OWON sends on request
+  (ask their support, with your serial number). Ask for it before you start if you want that way open.
+- **How far this is checked.** For V4.10.0 on the HDS2102S we compared OWON's files: the part for the signal
+  hardware is byte for byte the one of V4.7.1, so OpenHDS meets the same hardware there. For the other newer
+  versions we have no file to compare. Nobody has reported a forced install of OpenHDS yet; if you do one, please
+  tell us how it went with the model report form below.
+
+With Python: `python tools/fwpatch.py apply Scope.upp patches/<file> --forced V4.10.0`.
 
 **With Python instead of a browser:** unzip `patch-files-for-python_build<N>.zip` from the release. Its `patches/`
 folder has one file per model, named after the model and the OWON file it needs, for example
