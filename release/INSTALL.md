@@ -168,11 +168,19 @@ What to know before you do it:
   the newer version is gone while OpenHDS is installed.
 - **Going back.** OWON's file from their download page installs normally afterwards and gives you OWON's firmware
   of that version (V4.7.1). To get your newer version back you need its own file, which OWON sends on request
-  (ask their support, with your serial number). Ask for it before you start if you want that way open.
-- **How far this is checked.** For V4.10.0 on the HDS2102S we compared OWON's files: the part for the signal
-  hardware is byte for byte the one of V4.7.1, so OpenHDS meets the same hardware there. For the other newer
-  versions we have no file to compare. Nobody has reported a forced install of OpenHDS yet; if you do one, please
-  tell us how it went with the model report form below.
+  (ask their support, with your serial number).
+- **The screen may stay dark, and OWON's file from the download page may not bring it back.** We compared OWON's
+  V4.10.0 with V4.7.1: the newer program sets up the display through another channel of the signal hardware than
+  the older one. That suggests scopes delivered with the newer firmware have another display, and the older
+  program, which OpenHDS is built on, may not switch it on. OWON's V4.7.1 file is that older program too, so the
+  sure way back is the file of your own version. **Have that file before you start**, and do not use the forced
+  file without it.
+- **How far this is checked.** Nobody has reported a forced install of OpenHDS yet, and we have no scope with a
+  newer version to try it on. The file itself is made the same way as OWON's own forced files. If you try it,
+  please tell us how it went with the model report form below.
+- **If the screen stays dark after a forced install:** the scope still runs. Hold **System** for about 4 seconds:
+  it shows up on the PC as a USB drive. Copy the `Scope.upp` of your own version there, eject the drive, switch
+  the scope off and on, and wait 15 seconds.
 
 With Python: `python tools/fwpatch.py apply Scope.upp patches/<file> --forced V4.10.0`.
 
