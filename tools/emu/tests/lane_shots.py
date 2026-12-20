@@ -45,10 +45,16 @@ class Record:
 # a08 (tools/build_patch.py --target a08) what tools/targets/a08.py FW_RAM gives for them
 WINDOW = {"A05": (0x20001BE0, 0x20001D20, 0x20000140), "A08": (0x20001C98, 0x20001DD8, 0x20000138),
           "C11": (0x20001D38, 0x20001E78, 0x20000138),     # (tools/targets/c11.py FW_RAM, 2026-12-14)
+          "O07": (0x20001D24, 0x20001E38, 0x20000138),     # (tools/targets/o07.py FW_RAM, 2026-12-20)
           "C06": (0x20001CE0, 0x20001E20, 0x20000128)}     # (tools/targets/c06.py FW_RAM, 2026-12-14)
 
 
 def window(m):
+    if m.t.name not in WINDOW:                   # (the older old-generation programs: from their tables)
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import targets
+        ram = targets.load(m.t.name.lower()).FW_RAM
+        WINDOW[m.t.name] = tuple(ram[a] for a in WINDOW["A05"])
     spc_at, tb_at, start_at = WINDOW[m.t.name]
     spc = struct.unpack("<f", m.rd(spc_at, 4))[0]
     return f"time base {m.rd8(tb_at)}, first sample {struct.unpack('<i', m.rd(start_at, 4))[0]}, {spc:g} samples a column"

@@ -715,6 +715,9 @@ typedef struct {
 /* the firmware's double V/div as a float, by bits (no soft-double library); 0 if unusable */
 static float vdiv(int ch)
 {
+#ifdef FW_OLD_GEN
+    return (float)FW_CH_VDIV_I(ch) * 0.000025f;
+#else
     const volatile uint32_t *w = FW_CH_VDIV_W(ch);
     uint32_t hi = w[1], lo = w[0];
     int e = (int)(hi >> 20 & 0x7FF) - 1023 + 127;
@@ -722,6 +725,7 @@ static float vdiv(int ch)
         return 0.0f;
     union { uint32_t u; float f; } v = {(uint32_t)e << 23 | (hi & 0xFFFFF) << 3 | lo >> 29};
     return v.f;
+#endif
 }
 
 static void mx_col(mx_t *x, int v)
@@ -1337,7 +1341,13 @@ static unsigned pulse_vkey(int ch)
     unsigned k = 0;
     for (int c = 0; c < 2; c++)
         if (ch == 2 || c == ch)
-            k = k * 31u + FW_CH_VDIV_W(c)[1] + (uint16_t)FW_CH_POS(c);
+            k = k * 31u +
+#ifdef FW_OLD_GEN
+                (uint32_t)FW_CH_VDIV_I(c) +
+#else
+                FW_CH_VDIV_W(c)[1] +
+#endif
+                (uint16_t)FW_CH_POS(c);
     return (k ^ k >> 16) & 0xFFFFu;
 }
 
@@ -1679,7 +1689,7 @@ static __attribute__((noinline)) void bode_next(bode_t *b)   /* the frequency of
     fw_fpga_write(0x80, (int)(lo & 0xFFFFu));
     fw_fpga_write(0x81, (int)(lo >> 16));
     fw_fpga_write(0x82, (int)(hi & 0xFFFFu));
-    for (unsigned i = 0; i < 37; i++) {              /* the fastest time base with 8 periods in its 16 divisions */
+    for (unsigned i = 0; i < FW_TB_COUNT; i++) {     /* the fastest time base with 8 periods in its 16 divisions */
         float s = tb_seconds(FW_TB_TEXT(i));
         if (s >= need && (best == 0.0f || s < best)) {
             best = s;

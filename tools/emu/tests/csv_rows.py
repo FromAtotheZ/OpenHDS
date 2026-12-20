@@ -95,7 +95,8 @@ def case(package, depth, src, strips):
     if [int(r[0]) for r in rows] != list(range(len(rows))):
         problems.append("the index column does not count 0, 1, 2 ...")
     if k and pos is not None and rows:
-        got = [round(float(r[1]) / k + pos / k) for r in rows]
+        unit = 1000 if any("Voltage(mV)" in l for l in head) else 1    # (the old generation writes millivolts)
+        got = [round(float(r[1]) / unit / k + pos / k) for r in rows]
         data = rec.ch[src]
         wrong = [i for i, g in enumerate(got) if i >= len(data) or g != data[i]]
         if wrong:

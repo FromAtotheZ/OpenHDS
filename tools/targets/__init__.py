@@ -83,6 +83,15 @@ def board(T):
     return b
 
 
+def node_layout(T):
+    """A record of the SCPI node array of T's stock program: (bytes, name inline?, offset of the query handler, of the
+    setter, of the first child link). The programs from V2.3.0 on have 16 bytes with a pointer to the name; the old
+    generation (o07) has 24 with the name itself in front."""
+    e = T.SCPI_EMU
+    return (e.NODE_SIZE, getattr(e, "NAME_INLINE", False), getattr(e, "OFF_QUERY", 4), getattr(e, "OFF_SETTER", 8),
+            getattr(e, "OFF_CHILD", 12))
+
+
 def names():
     return sorted(f[:-3] for f in os.listdir(HERE) if re.fullmatch(r"[a-z][a-z0-9]*\.py", f))
 

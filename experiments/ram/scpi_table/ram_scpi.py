@@ -44,6 +44,7 @@ def select(name=E.targets.DEFAULT):
     static_scan.RAM_HI = E.RAM_LO + E.RAM_SIZE       # (0x20010000 on the 512 KB board, 0x20018000 on the 1 MB one)
     globals().update({n: getattr(t.SCPI_REWORK, n) for n in vars(t.SCPI_REWORK) if n.isupper()})
     globals()["MAX_NODES"] = t.SCPI_MAX_NODES
+    globals()["BUILDER_HELPERS"] = getattr(t.SCPI_REWORK, "BUILDER_HELPERS", ())     # library code the builder runs (strcpy)
     return t
 
 
@@ -134,7 +135,7 @@ def emulate_builder(image, base):
         _need(in_tree or in_stack or (addr in counters and size in (1, 4)),
               f"builder {'writes' if kind == 'w' else 'reads'} {addr:#010x} at pc {pc:#010x}: outside its own data")
         _need(E.BUILDER <= pc < BUILDER_END or FUNCTIONS[ADD_NODE_FN][0] <= pc <
-              FUNCTIONS[ADD_NODE_FN][1], f"builder run left its code: pc {pc:#010x}")
+              FUNCTIONS[ADD_NODE_FN][1] or any(lo <= pc < hi for lo, hi in BUILDER_HELPERS), f"builder run left its code: pc {pc:#010x}")
         if kind == "w":
             written.update(range(addr, addr + size))
         elif in_tree or in_stack:
@@ -157,10 +158,15 @@ def _check_tree(image, base, built):
     for idx, n in tree["nodes"].items():
         if idx == 0:
             continue
-        _need(base <= n["name_addr"] < end, f"node {idx}: name pointer {n['name_addr']:#x} outside the image")
-        raw = bytes(image[n["name_addr"] - base:n["name_addr"] - base + 32]).split(b"\0", 1)[0]
-        _need(0 < len(raw) < 32 and all(0x30 <= c <= 0x7A for c in raw), f"node {idx}: name {raw!r}")
-        used.append((n["name_addr"], n["name_addr"] + len(raw) + 1))
+        if E.NAME_INLINE:
+            at = n["name_addr"] - built["ram_lo"]
+            raw = bytes(built["block"][at:at + E.OFF_QUERY]).split(b"\0", 1)[0]
+            _need(0 < len(raw) < E.OFF_QUERY and all(0x30 <= c <= 0x7A for c in raw), f"node {idx}: name {raw!r}")
+        else:
+            _need(base <= n["name_addr"] < end, f"node {idx}: name pointer {n['name_addr']:#x} outside the image")
+            raw = bytes(image[n["name_addr"] - base:n["name_addr"] - base + 32]).split(b"\0", 1)[0]
+            _need(0 < len(raw) < 32 and all(0x30 <= c <= 0x7A for c in raw), f"node {idx}: name {raw!r}")
+            used.append((n["name_addr"], n["name_addr"] + len(raw) + 1))
         for kind in ("query", "setter"):
             h = n[kind]
             _need(h == 0 or (h & 1 and base + VECTORS <= h - 1 < end),
@@ -180,7 +186,7 @@ def build_table(built, table_addr):
     lo, hi = built["ram_lo"], built["ram_hi"]
     delta = table_addr - lo
     out = bytearray(built["block"])
-    pointer_slots = {b["nodes"] + E.NODE_SIZE * i + 12 for i in range(MAX_NODES)}
+    pointer_slots = {b["nodes"] + E.NODE_SIZE * i + E.OFF_CHILD for i in range(MAX_NODES)}
     pointer_slots |= {b["links"] + E.LINK_SIZE * i + 4 for i in range(1, built["n_links"] + 1)}
     relocs = []
     for a in range(lo, hi, 4):
@@ -312,7 +318,8 @@ def _apply(image, base, table_addr, ignore_refs):
     _need(set(flash_tree["nodes"]) == set(ram_tree["nodes"]), "flash tree: node set differs")
     for idx, n in ram_tree["nodes"].items():
         f = flash_tree["nodes"][idx]
-        _need((f["name_addr"], f["query"], f["setter"], f["parent"], f["children"]) ==
+        moved = delta if E.NAME_INLINE and idx else 0    # (the name lies in the record, so it moves with it)
+        _need((f["name_addr"] - moved, f["query"], f["setter"], f["parent"], f["children"]) ==
               (n["name_addr"], n["query"], n["setter"], n["parent"], n["children"]) and
               f["child_head"] == (n["child_head"] + delta if n["child_head"] else 0),
               f"flash tree: node {idx} differs")

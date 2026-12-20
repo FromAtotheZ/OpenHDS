@@ -62,6 +62,11 @@ def select(name=targets.DEFAULT):
     board = targets.board(t)                    # the flash and the RAM the image runs in (a05, a08: 512 KB, 64 KB)
     FLASH_SIZE, RAM_SIZE = board.FLASH_SIZE, board.RAM_SIZE
     STOCK_BIN = os.path.join(ROOT, *t.STOCK_APP.split("/"))
+    # a node record: NODE_SIZE bytes with a pointer to the name at 0, or (NAME_INLINE: the old generation) the name itself
+    # there; the query handler, the setter and the first child link at these offsets
+    globals().update({"NAME_INLINE": False, "OFF_QUERY": 4, "OFF_SETTER": 8, "OFF_CHILD": 12})
+    # a command slot (its size, the offset of its ready word) and the parser's status word behind PARSER_STATE
+    globals().update({"SLOT_SIZE": 44, "SLOT_READY": 40, "OFF_STATUS": 0x3E4})
     globals().update({n: getattr(t.SCPI_EMU, n) for n in vars(t.SCPI_EMU) if n.isupper()})
     TARGET = t
     return t
@@ -428,7 +433,7 @@ def read_tree(mem_rd32, nodes_base, cstr, max_nodes=None):
     max_nodes = TARGET.SCPI_MAX_NODES if max_nodes is None else max_nodes
     nodes, links = {}, {}
     nodes[0] = {"index": 0, "addr": nodes_base, "name": "", "name_addr": 0, "query": 0, "setter": 0,
-                "child_head": mem_rd32(nodes_base + 12), "parent": None, "children": [], "path": ""}
+                "child_head": mem_rd32(nodes_base + OFF_CHILD), "parent": None, "children": [], "path": ""}
     todo = [0]
     while todo:
         p = todo.pop(0)
@@ -441,10 +446,10 @@ def read_tree(mem_rd32, nodes_base, cstr, max_nodes=None):
                 raise ValueError(f"tree is not a tree: link {link:#x} -> node {idx}")
             links[link] = {"node": idx, "next": nxt, "pad": mem_rd32(link) >> 8}
             a = nodes_base + NODE_SIZE * idx
-            name_addr = mem_rd32(a)
+            name_addr = a if NAME_INLINE else mem_rd32(a)
             nodes[idx] = {"index": idx, "addr": a, "name_addr": name_addr, "name": cstr(name_addr),
-                          "query": mem_rd32(a + 4), "setter": mem_rd32(a + 8),
-                          "child_head": mem_rd32(a + 12), "parent": p, "children": [],
+                          "query": mem_rd32(a + OFF_QUERY), "setter": mem_rd32(a + OFF_SETTER),
+                          "child_head": mem_rd32(a + OFF_CHILD), "parent": p, "children": [],
                           "path": nodes[p]["path"] + ":" + cstr(name_addr), "link": link}
             nodes[p]["children"].append(idx)
             todo.append(idx)

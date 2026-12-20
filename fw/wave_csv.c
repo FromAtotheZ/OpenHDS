@@ -61,6 +61,7 @@ int csv_safe(void);                                                   /* decode_
 #define CSV_LINES    300u                                             /* lines formatted per write */
 #define CSV_TAIL     32u                                              /* the memory's last samples are no part of the capture (decode_ui.c REC_TAIL) */
 
+#ifndef FW_OLD_GEN
 /* FUN_0803B694(value in d0, ch in r0): a voltage as text in a static buffer. From integer-ABI code:
  * the double arrives in r0:r1, ch in r2 (vmov d0, r0, r1 = EC41 0B10). */
 __attribute__((naked, noinline)) static const char *csv_volt(double value, int ch)
@@ -73,6 +74,7 @@ __attribute__((naked, noinline)) static const char *csv_volt(double value, int c
     (void)value;
     (void)ch;
 }
+#endif
 
 static char *csv_put(char *p, const char *s)
 {
@@ -93,13 +95,17 @@ static char *csv_row(char *p, int k, const char *value)
 static int csv_stream(int ch)
 {
     char *fb = (char *)fw_get_buffer(0), *p = fb;
-    const volatile uint8_t *r = (const volatile uint8_t *)(FWA(0x20001C70) + 0x30 * ch);
+    const volatile uint8_t *r = (const volatile uint8_t *)(FWA(0x20001C70) + FW_CH_STRIDE * ch);
+#ifdef FW_OLD_GEN                              /* the old generation's export (o07 0x08021CD8): whole numbers, millivolts, no current */
+    float k = (float)FW_CH_VDIV_I(ch) * 0.001f;   /* mV per ADC value: 40000 = 1 V/div, 25 values a division */
+#else
     double vdiv = *(const volatile double *)(const void *)(r + 0x18);
+    float k;
+#endif
     int32_t pos = *(const volatile int32_t *)(const void *)(r + 4);
     uint32_t depth = FW_DEPTH_TABLE[FW_DEPTH_IDX & 1] - CSV_TAIL, left = depth, idx = 0;
     int8_t *smp = (int8_t *)fw_get_buffer(1);
     unsigned wrote, i2;
-    float k;
     char tmp[52];
 
     csv_progress(1, 1);
@@ -115,6 +121,13 @@ static int csv_stream(int ch)
     p = csv_row(p, 3, tmp);
     csv_meas(ch, 6, tmp);
     p = csv_row(p, 4, tmp);
+#ifdef FW_OLD_GEN
+    csv_sprintf(tmp, "%.2fmV", f2d((float)((const volatile int32_t *)FWA(0x200001D0))[ch] * k));
+    p = csv_row(p, 5, tmp);
+    p = csv_row(p, 6, CSV_PROBE_X[r[0x10]]);
+    csv_sprintf(tmp, "%.2fmV", f2d(k));
+    p = csv_row(p, 7, tmp);
+#else
     p = csv_row(p, 5, csv_volt(d_div(d_mul(i2d(*(const volatile int32_t *)(FWA(0x200001D0) + 4 * ch)), vdiv), DBL(25.0)), (int8_t)ch));
     if (r[0x29]) {
         csv_sprintf(tmp, "%.6fV/A", f2d(*(const volatile float *)(const void *)(r + 0x14)));
@@ -123,18 +136,25 @@ static int csv_stream(int ch)
         p = csv_row(p, 6, CSV_PROBE_X[r[0x10]]);
     }
     p = csv_row(p, 7, csv_volt(d_div(vdiv, DBL(25.0)), (int8_t)ch));
+#endif
     csv_sprintf(tmp, "%." FW_CSV_DECIMALS "f", f2d(d2f(d_div(DBL(1.0), f2d(CSV_RATES[FW_RATE_IDX])))));
     p = csv_put(p, CSV_LABELS[8]);
     p = csv_put(p, ",");
     p = csv_put(p, tmp);
     p = csv_put(p, "uS\r\n\r\nindex,");
+#ifdef FW_OLD_GEN
+    p = csv_put(p, CSV_LABELS[9 + ch]);
+#else
     p = csv_put(p, CSV_LABELS[(r[0x29] ? 11 : 9) + ch]);
+#endif
     p = csv_put(p, "\r\n");
     for (unsigned n = (unsigned)(p - fb), at = 0; n; n -= wrote, at += wrote)
         if (csv_write(fb + at, n, &wrote))
             goto fail;
     csv_progress(1, 10);
+#ifndef FW_OLD_GEN
     k = d2f(d_div(vdiv, DBL(25.0)));
+#endif
     /* The caller has entered readout mode and asked for the whole memory (0x39, window, 0x3A, 0x3B). That request is
      * read to its end and thrown away, as a complete read: cut off at once (0x39 = 0 right behind its 0x3B), the next
      * request gave the record from sample 312 on and 280 stale rows at the file's end, in 4 saves of 4 on the scope

@@ -1579,6 +1579,7 @@ static void f_save_key(int k) { (void)k; n_save_key++; }
 #define FW_REFRESH         (f_refresh_v)
 #define FW_COUNTER         (f_counter)
 #define FW_TB_IDX          (f_tb_idx)
+#define FW_TB_COUNT        37u
 #define FW_TB_TEXT(i)      (tb_text[i])
 #define FW_HPOS            (f_hpos)
 #define FW_ROLL            (f_roll)
@@ -1605,6 +1606,7 @@ static void f_settings_save(void);                       /* (below the sources: 
 #define fw_uart0_putc      f_putc
 #define fw_f_open          f_open
 #define fw_f_lseek         f_lseek
+#define FW_LSEEK_READS     0
 #define fw_f_read          f_rd
 #define fw_f_write         f_wr
 #define fw_f_sync          f_sync
@@ -1616,6 +1618,7 @@ static void f_settings_save(void);                       /* (below the sources: 
 #define FW_USB_TX_BUSY     (*usb_busy_cell())
 #define fw_delay_ms        f_delay
 #define fw_set_sweep       f_set_sweep
+#define FW_SWEEP_AUTO      "AUT"
 #define fw_save_key        f_save_key
 #define fw_save_enter      f_nop_i
 #define fw_save_label      f_save_label

@@ -35,7 +35,11 @@
 #define KS_USB_MODE       (*(volatile uint8_t *)FWA(0x20001DC5))
 /* GPIOB 12..15 and SPI1 set up for the FPGA's configuration flash (FUN_0801C860). The stock reset
  * calls it straight before the checksum, which reads that flash; a normal start never does. */
+#ifdef FW_OLD_GEN                              /* its start-up has set SPI1 up by then (0x0803A57A), and its own reset reads the sum without doing it again */
+#define ks_spi1_init()    ((void)0)
+#else
 #define ks_spi1_init      KS_FN(0x0801C860, void (*)(void))
+#endif
 /* CRC-32 of the application slot and of the configuration flash (FUN_0802FEA4; its scratch memory
  * is the framebuffer, which the settings load before it has done with) */
 #define ks_flash_crc      KS_FN(0x0802FEA4, uint32_t (*)(void))

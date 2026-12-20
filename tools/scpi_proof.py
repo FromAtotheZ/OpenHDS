@@ -87,7 +87,7 @@ from unicorn import arm_const as A                  # noqa: E402
 
 STEP = os.path.join(ROOT, "fw", "build", "step5b")
 STEP5A = os.path.join(ROOT, "fw", "build", "step5a", "mcu_app_patched.bin")
-QUERY, SETTER = 4, 8                                # offsets of the two handlers in a 16-byte node record
+QUERY, SETTER = 4, 8                                # offsets of the two handlers in a node record (select() takes the target's)
 REL, REL_MAP = 0x20010000, 0x1000                   # emulator only: where the original builds its tree (behind the 64 KB)
 TREE_LITERALS = ("LIT_DISPATCH", "LIT_LOOKUP", "LIT_BUILDER", "LIT_ADD_NODES", "LIT_ADD_LINKS")
 # What the start-up comparison needs of each stock program beyond its table's SCPI_EMU group (tools/targets): main's
@@ -100,6 +100,8 @@ PROGRAM = {
             "marks": [(0x0803D4B6, "FUN_0803F250 returned"), (0x0803D4D8, "init calls done")]},
     "a08": {"loop": (0x0803D6CE, 0x0803D72A), "stack": (0x2000FAD0, 0x2000FED0), "checksum": 0x080300FC,
             "marks": [(0x0803D6A6, "FUN_0803F4C0 returned"), (0x0803D6C8, "init calls done")]},
+    "o07": {"loop": (0x08038AC2, 0x08038B1E), "stack": (0x2000FB48, 0x2000FF48), "checksum": 0x0802C6C8,
+            "marks": [(0x08038A9A, "FUN_0803A564 returned"), (0x08038ABC, "init calls done")]},
 }
 MARKS = PROGRAM["a05"]["marks"]
 
@@ -107,13 +109,16 @@ MARKS = PROGRAM["a05"]["marks"]
 def select(name):
     """Use stock program `name`: tools/build_patch.py's table, the harness's (scpi_emu, ram_scpi), and the few
     module values of test_equivalence that are a05's."""
-    global MARKS
+    global MARKS, QUERY, SETTER
     bp.select(name)
     R.select(name)
-    P = PROGRAM[name]
+    QUERY, SETTER = E.OFF_QUERY, E.OFF_SETTER
+    P = PROGRAM.get(name) or bp.TARGET.PROOF      # (the older programs: in their table)
     T.LOOP_TOP, T.LOOP_END = P["loop"]
     T.STACK_LO, T.STACK_HI = P["stack"]
     T.CHECKSUM_FN = P["checksum"]
+    if P["stack"][1] > T.SCRATCH:                 # the test commands lie above the stack (o07's reaches past 0x2000FF00)
+        T.SCRATCH = P["stack"][1] + 0x38
     MARKS = P["marks"]
 
 
@@ -136,7 +141,7 @@ def fill_empty(rd32, wr32, records, stand):
     `stand`) gets that stand-in. Returns {offset: how many}."""
     n = dict.fromkeys(stand, 0)
     for i in range(bp.SCPI_MAX_NODES):
-        at = records + 16 * i
+        at = records + E.NODE_SIZE * i
         if rd32(at):
             for k, h in stand.items():
                 if not rd32(at + k):
@@ -152,7 +157,7 @@ def stand_ins(applied, shipped, lo):
     w = lambda img, a: struct.unpack_from("<I", img, a - bp.BASE)[0]
     stand, odd = {}, 0
     for i in range(bp.SCPI_MAX_NODES):
-        at = lo + 16 * i
+        at = lo + E.NODE_SIZE * i
         for k in (QUERY, SETTER):
             a, s = w(applied, at + k), w(shipped, at + k)
             if a != s and not (a == 0 and w(applied, at) and stand.setdefault(k, s) == s):
@@ -190,7 +195,7 @@ def same_tree(a, b, delta):
         return False
     for i, x in a["nodes"].items():
         y = b["nodes"][i]
-        if (x["name_addr"], x["name"], x["query"], x["setter"], x["parent"], x["children"]) != \
+        if (x["name_addr"] + (delta if E.NAME_INLINE and i else 0), x["name"], x["query"], x["setter"], x["parent"], x["children"]) != \
                 (y["name_addr"], y["name"], y["query"], y["setter"], y["parent"], y["children"]):
             return False
         if (x["child_head"] + delta if x["child_head"] else 0) != y["child_head"]:
@@ -610,7 +615,7 @@ def main():
     ap.add_argument("--step", metavar="DIR", help="a build folder with mcu_app_pre_scpi.bin, mcu_app_patched.bin, Scope.upp")
     ap.add_argument("--out", metavar="FILE", help="also write everything printed to FILE")
     ap.add_argument("--simulate-stock-write", action="store_true", help="self-test: one stock store into RAM2 (must FAIL)")
-    ap.add_argument("--target", default="a05", choices=sorted(PROGRAM), help="the stock program the build is for (default a05)")
+    ap.add_argument("--target", default="a05", choices=sorted(set(PROGRAM) | {n for n in bp.targets.names() if n.startswith("o")}), help="the stock program the build is for (default a05)")
     args = ap.parse_args()
     select(args.target)
     out = []

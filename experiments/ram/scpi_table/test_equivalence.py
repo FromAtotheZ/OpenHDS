@@ -381,7 +381,7 @@ class Runner:
         assert at == E.TRAP
         m.wr(SCRATCH, bytes(len(raw) + 1))
         self.fresh.clear()
-        queued = sum(m.rd32(E.PARSER_STATE + 44 * s + 40) == 1 for s in range(10))
+        queued = sum(m.rd32(E.PARSER_STATE + E.SLOT_SIZE * s + E.SLOT_READY) == 1 for s in range(10))
         for n in range(13):
             m.set_reg(n, 0xC0DE0100 + n)
         m.uc.reg_write(A.UC_ARM_REG_XPSR, 0x01000000)
@@ -397,7 +397,7 @@ class Runner:
             stop, handler = E.OTHER_HANDLERS[at], at | 1
         return {"stop": stop, "handler": handler, "queued": queued, "regs": m.regs(),
                 "xpsr": m.uc.reg_read(A.UC_ARM_REG_XPSR), "ram": m.ram(),
-                "status": struct.unpack("<H", m.rd(E.PARSER_STATE + 0x3E4, 2))[0],
+                "status": struct.unpack("<H", m.rd(E.PARSER_STATE + E.OFF_STATUS, 2))[0],
                 "arg": m.cstr(E.ARG_BUF, 56), "periph": m.periph_reads + m.periph_writes,
                 "blocks": list(self.blocks), "writes": list(self.writes), "tree": list(self.tree),
                 "tab": list(self.tab), "stale": list(self.stale), "extra": len(self.extra)}

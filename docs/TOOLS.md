@@ -12,7 +12,7 @@ the first lines, for its options. Run them from the project folder.
 |---|---|---|
 | `tools/setup_stock.py` | Checks OWON's update file and unpacks it into `extracted/` | OWON's `Scope.upp` |
 | `tools/build_patch.py` | Compiles `fw/`, applies the patch to the stock image, writes `fw/build/usb/Scope.upp`. Options `--target NAME` (the stock image's table, default `a05`), `--out DIR`, `--build-id N`, `--trace` | stock file, Arm toolchain |
-| `tools/targets/` | One table per stock image (`a05.py`: OWON's V2.5.1; `a08.py`: OWON's HDS2102S_LS V4.10.0; `c06.py` and `c11.py`: the newer 1 MB board, see below): every address, expected byte pattern, checksum, flash / RAM region and input file the build and the SCPI rework (`experiments/ram/scpi_table`) use, and what the sources' stock addresses and numbers are in that image | - |
+| `tools/targets/` | One table per stock image (`a05.py`: OWON's V2.5.1; `a08.py`: OWON's HDS2102S_LS V4.10.0; `c06.py` and `c11.py`: the newer 1 MB board; `o15.py` to `o61.py`: the old program generation; see below): every address, expected byte pattern, checksum, flash / RAM region and input file the build and the SCPI rework (`experiments/ram/scpi_table`) use, and what the sources' stock addresses and numbers are in that image | - |
 | `tools/target_check.py` | Checks a build against its target's table: no stock address in `fw/` written past `fw/fw_port.h`, every address constant in the objects a value of the table, every patched site and call as planned. `build_patch.py` runs it; by hand: `--target a08` | a build |
 | `tools/stack_check.py` | Deepest stack use of the patch's call chains (limit 520 bytes). `--target NAME` for another stock image | a build |
 | `tools/check_package.py` | Checks the finished image and package independently of the build script; also that the patch's own code holds no way to write the flash (no flash controller register, no unlock key, no stock erase or program routine but keepset's parameter page save) and no system reset | a build |
@@ -97,6 +97,38 @@ by its owner and works ([issue 10](https://github.com/FromAtotheZ/OpenHDS/issues
 `tools/make_release.py --pair STOCK.upp PATCHED.upp STATUS` adds such a build to the patcher page as one more patch
 (`--pair-owon` when STOCK.upp is OWON's own file). The main build is only ever paired with OWON files that carry the
 program it is built on. The steps that unpack the two stock programs are not in the repository yet; ask in an issue.
+
+### The old program generation (`--target o15`, `o20`, `o33`, `o46`, `o57`, `o61`)
+
+OWON's older firmware for the HDS2102(S) (V1.5.1, V2.0.4) and the HDS242/272(S) (V3.3.3, V4.6.1, V5.7.1, V6.1.0) is
+an older program than V2.5.1 / V4.7.1 / V8.8.2, on the same 512 KB board. The six tables were derived from one port to
+that generation (V7.1.1 of an HDS272S, made from a flash backup: its table is not in the repository) by the
+instruction pairing of the programs; the sources treat the whole generation alike (`FW_OLD_GEN` in fw_target.h).
+
+| Target | Stock program | Models |
+|---|---|---|
+| `o15` / `o20` | V1.5.1 / V2.0.4 | HDS2102S, HDS2102 |
+| `o33` / `o46` / `o57` / `o61` | V3.3.3 / V4.6.1 / V5.7.1 / V6.1.0 | HDS242S, HDS242, HDS272S, HDS272 |
+
+```
+python tools/build_patch.py --target o61 --build-id N      # -> fw/build_o61/usb/Scope.upp; needs OWON's file unpacked into external/o61_extracted/
+python tools/check_package.py --target o61 --build fw/build_o61
+python tools/stack_check.py --target o61
+python tools/scpi_proof.py --target o61 --step fw/build_o61
+```
+
+**These builds have run in the emulator only and have never been on a scope.** What differs from the other models:
+
+- the channel records, the command table (24-byte nodes with the name inside), the command queue and the time bases
+  (35, or 36 from 2.0 ns on V1.5.1 / V2.0.4) are the old program's; there is no probe unit, no user ratio, no f_lseek and
+  no remote key slot, so the patch has its own of each (`fw/decode_ui.c`, `FW_OLD_GEN`);
+- V1.5.1, V3.3.3, V4.6.1 and V5.7.1 keep no raw key word: the patch calls their key matrix scan (`KEY_RAW_FN`);
+- V4.6.1 has no routine that arms an update: the patch has its own (`og_update_arm`);
+- V2.0.4 has too little room: its generator waveform AttALT is AmpALT read backwards, as OWON's V7.1.1 does it
+  (`OG_PATCHES`);
+- the stock keyword lookup of this generation reads past a list without an end marker when it is given a value that
+  is not in it, and the scope stops (`:ACQuire:DEPMem 9K`, `:FUNCtion XX`): the calls with such a list go to the
+  patch's `og_lookup`, which stops at the list's length (`OG_LOOKUPS`).
 
 ## Over USB (the scope connected, WinUSB driver installed)
 

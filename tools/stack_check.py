@@ -32,9 +32,11 @@ STOCK_STACK = {
     "c11": (0x400, "INFERRED as c06: microlib start-up, no heap; the highest object the code names, the Wave Calc text "
                    "0x20017BE8 (sprintf at 0x08049C90), ends 0x400 below the SP 0x20017FF8 if it has 16 bytes; in the emulator "
                    "the stock program reached 776 bytes, the patched one 832 (analysis/firmware_compare/c11_port.md)"),
+    "o07": (0x400, "read: the zero-initialised RAM ends at the SP 0x2000FF48 (region table 0x08075ECC); the highest object the code "
+                   "names, 0x2000FB30, ends 0x400 below it, as on a05"),
 }
 TARGET_NAME = sys.argv[sys.argv.index("--target") + 1] if "--target" in sys.argv else bp.targets.DEFAULT
-STACK, STACK_HOW = STOCK_STACK.get(TARGET_NAME, (None, "not known: add the target to STOCK_STACK"))
+STACK, STACK_HOW = STOCK_STACK.get(TARGET_NAME) or getattr(bp.targets.load(TARGET_NAME), "STOCK_STACK", (None, "not known: add the target to STOCK_STACK"))
 LIMIT = int(ARGS[0]) if ARGS else (520 if STACK in (None, 0x400) else 520 * STACK // 0x400)
 SU = tempfile.mkdtemp(prefix="stack_check_")
 os.chdir(ROOT)                                    # the .ci files then name sources as fw/x.c

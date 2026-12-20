@@ -224,7 +224,7 @@ static __attribute__((noinline)) void trig_note(void)
 {
     unsigned i = FW_RATE_IDX, tb = FW_TB_IDX;
     int32_t at = ANA_NO_TRIG;
-    if (!FW_ROLL && tb < 37u && i < sizeof RATES / sizeof RATES[0] && RATES[i] >= 1000u)
+    if (!FW_ROLL && tb < FW_TB_COUNT && i < sizeof RATES / sizeof RATES[0] && RATES[i] >= 1000u)
         at = ana_trig_index(FW_DEPTH_TABLE[FW_DEPTH_IDX & 1], RATES[i], FW_TB_TEXT(tb), FW_HPOS);
     trig_rate = 0;
     if (at >= -32768 && at <= 32767) {
@@ -1172,7 +1172,7 @@ static int log_ready(int which)
         return 1;
     log_close();                                  /* the other file, if it is still ours */
     S.log_err = (uint8_t)fw_f_open(FW_FIL, which == LOG_DMM ? "1:/DMM.TXT" : "1:/DECODE.TXT",
-                                   FA_OPEN_ALWAYS | FA_WRITE);
+                                   FA_OPEN_ALWAYS | FA_WRITE | FW_LSEEK_READS);
     if (S.log_err)
         return 0;
     S.log_err = (uint8_t)fw_f_lseek(FW_FIL, FW_FIL_U32(12));       /* append: seek to fsize */
@@ -1343,7 +1343,7 @@ static void hunt_cancel(void)                     /* after hunt_stop(), for a hu
     hunt_sweep = 0;
     if (w == 1 || w == 2)                         /* (Single before: nothing to put back) */
         if (FW_MODE == 0 && FW_TRIG_SWEEP == 2)
-            fw_set_sweep(w == 1 ? "AUT" : "NORM");
+            fw_set_sweep(w == 1 ? FW_SWEEP_AUTO : "NORM");
 }
 
 /* (Bode) Start and Stop of the sweep as offsets from their defaults (analyze.h BODE_F0_DEFAULT: 100 Hz, 1 MHz), so that
@@ -1412,7 +1412,7 @@ static void bode_finish(void)
     unsigned w = hunt_sweep;
     hunt_sweep = 0;
     if (FW_MODE == 0)
-        fw_set_sweep("AUT");
+        fw_set_sweep(FW_SWEEP_AUTO);
     ana_bode_end(ANA);                            /* time base, V/div and the generator's frequency as they were */
     if (FW_MODE == 0 && w >= 2)
         fw_set_sweep(w == 2 ? "NORM" : "SING");
@@ -1428,7 +1428,7 @@ static void hunt_start(void)
 #endif
     hunt_sweep = (uint8_t)(1u + (FW_TRIG_SWEEP < 3 ? FW_TRIG_SWEEP : 0u));
     if (S.proto == M_BODE) {
-        fw_set_sweep("AUT");
+        fw_set_sweep(FW_SWEEP_AUTO);
         if (!ana_bode_begin(ANA, bode_set_idx(0), bode_set_idx(1), S.aopt)) {
             S.status = ST_OK;                     /* the line says why not */
             bode_finish();
@@ -1633,6 +1633,115 @@ void key_sample(void)                             /* (a leaf: it runs at the bot
  * here, which is what a05's key task does with every remote key. kr_seen: the byte held this key at the end of the
  * last decode_task; remote_deliver (which a command also calls, after the key task and before decode_task) clears it. */
 static RAM2 uint8_t kr_seen;
+#endif
+#ifdef FW_OLD_GEN
+/* The old generation has no remote key (no KEYSET): this is ours. The build puts key_scan_hook in the place of the key task's call
+ * of the key scan (tools/targets/o07.py SCAN_SITE): a key that waits comes instead of the scan's, once, as on a05. There the stock key
+ * task goes on to light the soft key on the screen with every key it gets, where a05 does so for the scan's alone - and sm_list_key
+ * tells a soft key of the panel by that light when a confirmation waits: so F1..F4 are not given to a waiting confirmation. */
+volatile RAM2 uint8_t og_remote;
+#define fw_key_scan ((int (*)(void))(FW_SCAN_FN | 1u))
+int key_scan_hook(void)
+{
+    int k = og_remote;
+    if (!k)
+        return fw_key_scan();
+    og_remote = 0;
+    return k <= 4 && (FW_CONFIRM & 1) ? 0 : k;
+}
+
+/* `:TRIGger:SWEep` as a05's setter 0x0801C800 does it (FW_OG_SWEEP_*: each the counterpart of a call there; tools/targets OG_SWEEP) */
+int og_set_sweep(const char *name)
+{
+    int r = ((int (*)(const char *))FW_OG_SWEEP_SET)(name);
+    if (r)
+        return r;
+    ((void (*)(int))FW_OG_SWEEP_1)(1);            /* a05 0x08040598 */
+    ((void (*)(void))FW_OG_SWEEP_2)();            /* a05 0x08040A3C */
+    if (((int (*)(int))FW_OG_SWEEP_STATE)(1) == 4 && FW_TRIG_SWEEP == 2)
+        ((void (*)(void))FW_OG_SWEEP_ARM)();      /* a05 0x08042520 */
+    ((void (*)(int))FW_OG_SWEEP_RUN)(0);          /* a05 0x080421DC: run */
+    return 0;
+}
+
+#ifdef FW_OG_LISTS
+/* The old generation's keyword lookup (V7.1.1 FUN_0801E33C) runs through a list until a text matches or it reads "end", 50 entries at most.
+ * Some of its lists have no "end" (the acquisition mode and the memory depth, the generator's waveform names, and on V1.5.1 / V2.0.4 the
+ * time bases): a value that is not in the list makes it read on through whatever follows, into words that are no texts, and the scope stops
+ * (the emulator: a fault at `:ACQuire:DEPMem 9K`, `:FUNCtion XX`; OWON's programs from V2.3.0 on are not affected). Those calls come here
+ * (tools/targets OG_LOOKUPS): the same comparison over the list's own length (FW_OG_LISTS; the time bases: FW_TB_COUNT). */
+static const struct { uint32_t at; uint8_t n; } og_lists[] = FW_OG_LISTS;
+int og_lookup(const char *arg, const char *const *list)
+{
+    char a[20], s[20], l[20];
+    unsigned n = 0, k, j;
+    for (k = 0; k < sizeof og_lists / sizeof og_lists[0]; k++)
+        if (og_lists[k].at == (uint32_t)list)
+            n = og_lists[k].n ? og_lists[k].n : FW_TB_COUNT;
+    for (k = 0; arg[k]; k++)
+        if (k >= 19)
+            return -1;
+    for (k = 0; (a[k] = arg[k]) != 0; k++)
+        if (a[k] >= 'a' && a[k] <= 'z')
+            a[k] = (char)(a[k] - 32);
+    for (k = 0; k < n && k < 50; k++) {
+        const char *e = list[k];
+        if (a[0] == e[0]) {
+            for (j = 0; j < 20; j++) {           /* s: up to the first small letter (the short form); l: all of it in capitals */
+                char c = e[j];
+                s[j] = c >= 'a' && c <= 'z' ? 0 : c;
+                l[j] = c >= 'a' && c <= 'z' ? (char)(c - 32) : c;
+                if (!c)
+                    break;
+            }
+            s[19] = l[19] = 0;
+            for (j = 0; a[j] == s[j] && a[j]; j++)
+                ;
+            if (a[j] == s[j])
+                return (int)k;
+            for (j = 0; a[j] == l[j] && a[j]; j++)
+                ;
+            if (a[j] == l[j])
+                return (int)k;
+        }
+    }
+    return -1;
+}
+#endif
+#ifdef FW_OG_D2IZ
+/* V2.0.4 only: the room for this patch there is the generator's second growing / decaying waveform, AttALT. It is AmpALT's table read
+ * backwards now, as in OWON's own V7.1.1. The upload's index is turned round in its own code (tools/targets/o20.py OG_PATCHES); this
+ * is the preview's: in place of the stock double -> int, which the stock code calls for it. */
+int og_att_index(uint64_t d)
+{
+    return 8191 - ((int (*)(uint64_t))FW_OG_D2IZ)(d);
+}
+#endif
+#ifdef FW_OG_UPDATE_ARM
+/* a05's FUN_08037594 (System held for 3.5 s): the USB byte to the drive, USB over to it, the install request into the parameter
+ * page (word +8, behind the "upgraded" word that keepset.h names) */
+void og_update_arm(void)
+{
+    FW_USB_HID = 0;
+    fw_usb_apply();
+    *(volatile uint32_t *)(FWA(0x200019EC) + 4) = 1;
+    ((void (*)(void))(FWA(0x0804075C) | 1))();
+}
+#endif
+
+/* f_lseek, forward only, for a file just opened (for reading too: FW_LSEEK_READS): it reads its way there, into the stock scratch
+ * buffer (the only two uses: the end of a log before a line is added, and the place of a block in `:MEMory? D`). 0 = there. */
+int og_f_lseek(void *fil, uint32_t at)
+{
+    uint8_t *buf = fw_get_buffer(1);
+    while (at) {
+        unsigned n = at > 512u ? 512u : at, got = 0;
+        if (fw_f_read(fil, buf, n, &got) || got != n)
+            return 1;
+        at -= n;
+    }
+    return 0;
+}
 #endif
 static void remote_deliver(int n);
 static __attribute__((noinline)) void key_turn(void)

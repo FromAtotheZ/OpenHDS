@@ -36,7 +36,12 @@
 #define fw_acq_apply      FW_FN(0x080421DC, int (*)(int))
 /* what a 3.5 s hold of the System key does (FUN_08037594): USB to drive mode, upgrade flag set and
  * saved; the bootloader then installs 1:/Scope.upp at the next power-on */
+#ifdef FW_OG_UPDATE_ARM                         /* (V4.6.1 has no such routine: ours does the same, decode_ui.c) */
+void og_update_arm(void);
+#define fw_update_arm     og_update_arm
+#else
 #define fw_update_arm     FW_FN(0x08037594, void (*)(void))
+#endif
 /* the settings to 1:/system/table.bin, if they differ from what was saved last (FUN_08047480: the
  * power key's save; analysis/device/storage_and_calibration.md 2.1). Shares the firmware's one FIL. */
 #define fw_settings_save  FW_FN(0x08047480, void (*)(void))
@@ -65,7 +70,14 @@
 #define fw_uart0_putc     FW_FN(0x08021F08, void (*)(int))
 /* FatFs R0.10 (analysis/device/storage_and_calibration.md); return 0 = FR_OK */
 #define fw_f_open         FW_FN(0x080381FC, int (*)(void *, const char *, int))
+#ifdef FW_OLD_GEN                              /* o07's FatFs has no f_lseek: ours reads its way there (decode_ui.c) */
+int og_f_lseek(void *fil, uint32_t at);
+#define fw_f_lseek        og_f_lseek
+#define FW_LSEEK_READS    FA_READ                                  /* the log has to be readable for that */
+#else
 #define fw_f_lseek        FW_FN(0x08037820, int (*)(void *, uint32_t))
+#define FW_LSEEK_READS    0
+#endif
 #define fw_f_read         FW_FN(0x08038372, int (*)(void *, void *, unsigned, unsigned *))
 #define fw_f_write        FW_FN(0x08038698, int (*)(void *, const void *, unsigned, unsigned *))
 #define fw_f_sync         FW_FN(0x08038542, int (*)(void *))
@@ -96,12 +108,23 @@
  * buffer; it empties the buffer at the start of every command (FUN_0801E3D8, 0x0801E40A), so a
  * plain query finds "". A command is at most 35 characters long. */
 #define FW_SCPI_ARG       ((const char *)FWA(0x20000AE1))
+#ifdef FW_OLD_GEN                              /* 48-byte slots, the byte at +0x29 (o07 0x0801D264) */
+#define FW_SCPI_SRC_USB   (*(volatile uint8_t *)(FWA(0x20000858) + 0x30 * *(volatile uint8_t *)FWA(0x20000C31)) == 1)
+#else
 #define FW_SCPI_SRC_USB   (*(volatile uint8_t *)(FWA(0x20000858) + 0x2C * *(volatile uint8_t *)FWA(0x20000C31)) == 1)
+#endif
 #define fw_fpga_write32   FW_FN(0x08015626, void (*)(int, uint32_t))
 #define fw_delay_ms       FW_FN(0x080304D0, void (*)(int))      /* busy wait on the SysTick countdown */
 /* `:TRIGger:SWEep <arg>` setter (FUN_0801C800): sets the sweep and re-arms the acquisition
  * (0x10 = 1 via FUN_080421DC). With "SING" it arms a new single shot even after one finished. */
+#ifdef FW_OLD_GEN                              /* its setter only writes the byte and the trigger registers: the restart of the capture is ours (decode_ui.c) */
+int og_set_sweep(const char *name);
+#define fw_set_sweep      og_set_sweep
+#define FW_SWEEP_AUTO     "AUTO"                   /* its keyword table 0x080415D8: AUTO NORMal SINGlE */
+#else
 #define fw_set_sweep      FW_FN(0x0801C800, int (*)(const char *))
+#define FW_SWEEP_AUTO     "AUT"
+#endif
 
 /* the scope-mode key handler (scope_key_handler), called by the key task with the key code */
 #define fw_scope_key      FW_FN(0x0803E4C4, void (*)(int))
@@ -147,7 +170,11 @@
  * factor applied; 0 = no edit running for ch (FUN_080106B0 -> FUN_0800EB5C) */
 #define fw_ch_user_digit  FW_FN(0x080106B0, int (*)(int, int))
 #define fw_ch_vdiv_step   FW_FN(0x0802392C, void (*)(int, int, int))  /* (ch, +-1, 1): V/div index, clamped */
+#ifdef FW_OLD_GEN                              /* o07: fw_ch_vdiv_step does the whole of it; no probe unit, no user ratio */
+#define fw_ch_vdiv_done(ch) ((void)(ch))
+#else
 #define fw_ch_vdiv_done   FW_FN(0x0803E3F4, void (*)(int))       /* (ch): the position limit of the new range; the arrow handler calls it next */
+#endif
 #define fw_ch_vdiv_text   FW_FN(0x08039B34, const char *(*)(int))    /* (ch): "100mV" in the static buffer 0x2000C758 */
 #define fw_ch_pos_step    FW_FN(0x080126F0, void (*)(int, int))  /* (ch, n counts), clamped; channel off: popup, nothing changed */
 #define fw_ch_pos_set     FW_FN(0x080128A0, void (*)(int, int))  /* (ch, counts) absolute; popup 0x20 */
@@ -184,6 +211,13 @@
  * and jumps on, lr untouched. The opcode is written out because this file is assembled without an
  * FPU (ED90 0B00 = vldr d0, [r0], as at 0x08018C44). The stock routine may change s0-s15, which
  * nothing in the soft-float patch holds. */
+#ifdef FW_OLD_GEN                              /* whole microvolts, an i64 in the same place; the text routine 0x08037308(i64) */
+__attribute__((unused)) static const char *fw_cursor_volt_text(const void *value, int ch)
+{
+    (void)ch;
+    return ((const char *(*)(int64_t))FWA(0x0803B695))(*(const volatile int64_t *)value);
+}
+#else
 __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(const void *value, int ch)
 {
     __asm__(".inst.w 0xED900B00\n"
@@ -194,6 +228,7 @@ __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(
     (void)value;
     (void)ch;
 }
+#endif
 #define fw_redraw_focus   FW_FN(0x08039350, void (*)(void))      /* 0x20002630 / 0x2000263C / 0x20002798 = 1: stock calls it when the arrows go to the cursors */
 /* save the setup in slot FW_SETUP_SLOT to 1:/system/S<n>.bin; popup 0x26 or 0x0B (FUN_080409C4) */
 #define fw_setup_save     FW_FN(0x080409C4, void (*)(void))
@@ -263,16 +298,30 @@ __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(
  * pass instead of running the scan and clears it (0x080203C4-0x080203D4). No release follows. The
  * scan's release of an arrow is FUN_0803A5CC(1) = hold 0, slot 100, first 0, called on every pass
  * that finds no key down while FW_KEY_LATCH still holds an arrow (0x0803A72E-0x0803A740). */
+#ifdef FW_OLD_GEN                              /* o07 has no such byte: ours, and key_scan_hook (decode_ui.c) gives it to the key task */
+extern volatile uint8_t og_remote;
+#define FW_KEY_REMOTE     og_remote
+#else
 #define FW_KEY_REMOTE     (*(volatile uint8_t *)FWA(0x20000500))
+#endif
 
 #define FW_FIL_BUF        ((uint8_t *)FWA(0x2000D830))             /* its 4 KB sector buffer (FIL + 36) */
 
-/* channel records, 0x30 bytes each from 0x20001C70 (FUN_08012A54): +0 on, +4 zero line in codes */
-#define FW_CH_ON(ch)      (*(volatile uint8_t *)(FWA(0x20001C70) + 0x30 * (ch)))
-#define FW_CH_POS(ch)     (*(volatile int16_t *)(FWA(0x20001C74) + 0x30 * (ch)))
-#define FW_CH_COUPLING(ch) (*(volatile uint8_t *)(FWA(0x20001C78) + 0x30 * (ch)))   /* 0 DC, 1 AC, 2 GND */
+/* channel records, 0x30 bytes each from 0x20001C70 (FUN_08012A54): +0 on, +4 zero line in codes. The old generation (o07,
+ * OWON's V7.1.1) has 0x18 bytes: the same first five words, then the V/div index and the V/div as a number (below) */
+#ifndef FW_CH_STRIDE
+#define FW_CH_STRIDE 0x30
+#endif
+#define FW_CH_ON(ch)      (*(volatile uint8_t *)(FWA(0x20001C70) + FW_CH_STRIDE * (ch)))
+#define FW_CH_POS(ch)     (*(volatile int16_t *)(FWA(0x20001C74) + FW_CH_STRIDE * (ch)))
+#define FW_CH_COUPLING(ch) (*(volatile uint8_t *)(FWA(0x20001C78) + FW_CH_STRIDE * (ch)))   /* 0 DC, 1 AC, 2 GND */
 /* +0x18: V/div at the probe tip, a double (FUN_08023A2C); the two words, low first */
+#ifdef FW_OLD_GEN
+/* o07: +0x14, the V/div at the probe tip as a number, 40000 = 1 V (measured in the emulator over 100 mV .. 10 V and 1X .. 10000X) */
+#define FW_CH_VDIV_I(ch)  (*(volatile int32_t *)(FWA(0x20001C80) + 4 + FW_CH_STRIDE * (ch)))
+#else
 #define FW_CH_VDIV_W(ch)  ((const volatile uint32_t *)(FWA(0x20001C88) + 0x30 * (ch)))
+#endif
 /* screen window (FUN_08040CBC / FUN_080421DC): first sample of column 0 (low word of a 64-bit
  * value), samples per column (float), first and last column with data */
 #define FW_WIN_START      (*(volatile uint32_t *)FWA(0x20000140))
@@ -336,7 +385,11 @@ __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(
 #define FW_MENU_TIMER     (*(volatile uint32_t *)FWA(0x20000398))
 /* 1 = the hidden key mode entered with Hori Hori Hori F1 F1 F2 F2 F3 F3 F4 (FUN_0803D550):
  * scope_key_handler then sends every key to FUN_08019618 */
+#ifdef FW_OLD_GEN                              /* (o07: its scope key handler 0x08039884 knows no factory key mode) */
+#define FW_FACTORY_KEYS   (0)
+#else
 #define FW_FACTORY_KEYS   (*(volatile uint8_t *)FWA(0x20002782))
+#endif
 #define FW_FACTORY_MENU   (*(volatile uint8_t *)FWA(0x200004F8))   /* 1 = the factory menu (menu 8) is unlocked: its items make the arrows calibrate */
 #define FW_SEL_CH         (*(volatile uint8_t *)FWA(0x200001CA))   /* the selected channel, 0 / 1 */
 /* trigger settings; source, slope and coupling are written as the stock menu handler does */
@@ -346,22 +399,32 @@ __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(
 #define FW_TRIG_SWEEP     (*(volatile uint8_t *)FWA(0x20001CD3))   /* 0 auto / 1 normal / 2 single */
 /* channel records (see FW_CH_ON): +0x0C bandwidth limit, +0x10 voltage ratio index 0..4, +0x28
  * current ratio index 0..2, +0x29 unit (0 V / 1 A) */
-#define FW_CH_BW(ch)      (*(volatile uint8_t *)(FWA(0x20001C7C) + 0x30 * (ch)))
-#define FW_CH_PROBE_V(ch) (*(volatile uint8_t *)(FWA(0x20001C80) + 0x30 * (ch)))
+#define FW_CH_BW(ch)      (*(volatile uint8_t *)(FWA(0x20001C7C) + FW_CH_STRIDE * (ch)))
+#define FW_CH_PROBE_V(ch) (*(volatile uint8_t *)(FWA(0x20001C80) + FW_CH_STRIDE * (ch)))
+#ifdef FW_OLD_GEN                              /* o07: volts only */
+#define FW_CH_PROBE_A(ch) (0)
+#define FW_CH_UNIT(ch)    (0)
+#else
 #define FW_CH_PROBE_A(ch) (*(volatile int8_t *)(FWA(0x20001C98) + 0x30 * (ch)))
 #define FW_CH_UNIT(ch)    (*(volatile uint8_t *)(FWA(0x20001C99) + 0x30 * (ch)))
+#endif
 #define FW_CH_CAPTURED(ch) (*(volatile uint8_t *)(FWA(0x200001D8) + (ch)))  /* 0 = not in the stopped capture (FUN_08012B38) */
 /* the stock user-ratio editor (current probe): 2 = off, else the channel being edited; the digit
  * under its cursor, 0..5; the text "1.00000V/A" per channel (15 bytes each). Both bytes are written:
  * the editor is switched on for one FUN_080106B0 call only, and the digit is kept across it. */
+#ifndef FW_OLD_GEN
 #define FW_PROBE_EDIT     (*(volatile uint8_t *)FWA(0x20000541))
 #define FW_PROBE_DIGIT    (*(volatile int8_t *)FWA(0x20000540))
 #define FW_PROBE_USER(ch) ((const char *)(FWA(0x2000E854) + 15 * (ch)))
+#endif
 #define FW_ACQ_MODE       (*(volatile uint8_t *)FWA(0x20001D08))   /* 0 sample / 1 peak detect */
 #define FW_XY             (*(volatile uint8_t *)FWA(0x20001D30))
 #define FW_REFRESH        (*(volatile uint8_t *)FWA(0x20001D34))   /* 0 high / 1 low (a 32-bit variable) */
 #define FW_COUNTER        (*(volatile uint32_t *)FWA(0x20001D38))  /* written: the stock menu key only toggles it */
-#define FW_TB_IDX         (*(volatile uint8_t *)FWA(0x20001D20))   /* time base index 0..36 */
+#define FW_TB_IDX         (*(volatile uint8_t *)FWA(0x20001D20))   /* time base index 0..FW_TB_COUNT - 1 */
+#ifndef FW_TB_COUNT                               /* (the old generation: its table gives it, 35 or 36) */
+#define FW_TB_COUNT       37u
+#endif
 #define FW_TB_TEXT(i)     (*(const char *const volatile *)(FWA(0x20001B48) + 4 * (i)))   /* its name, "1.0ms" (table built at the start) */
 #define FW_HPOS           (*(volatile int32_t *)FWA(0x20001D10))   /* horizontal position in counts */
 #define FW_ROLL           (*(volatile uint8_t *)FWA(0x20000130))   /* 1 = roll mode (FUN_08040A3C; a 32-bit variable) */
@@ -448,7 +511,11 @@ __attribute__((naked, noinline, unused)) static const char *fw_cursor_volt_text(
  * (0x3FF = nothing; written in one piece, FUN_080304E4), and the key scan FUN_0803A67C looks it up
  * in the table of the 21 key codes. A key injected over USB (`:PRACTISE:KEYSET`, `:DECode KEY`)
  * reaches the key task without either. */
+#ifdef FW_RAW_FN                                 /* (the older half of the old generation has no such word: its key task scans the matrix itself, by this routine; no key: 0x3FF) */
+#define FW_KEY_RAW        ((uint32_t)((uint16_t (*)(void))FW_RAW_FN)())
+#else
 #define FW_KEY_RAW        (*(volatile uint32_t *)FWA(0x200000C8))
+#endif
 #define FW_KEY_CODE(k)    (*(volatile uint16_t *)(FWA(0x200004C8) + 2 * (k)))
 /* The power key (PA0, high = pressed; input with pull-down, FUN_0803F3E4): GPIOA's input register. */
 #define FW_POWER_KEY      (*(volatile uint32_t *)0x40010808u & 1u)

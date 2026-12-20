@@ -202,6 +202,7 @@ TARGET_OPTIONS = {
     "a08": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "92u"},
     "c06": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "92u"},
     "c11": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "90u"},
+    "o07": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "92u"},
 }
 DEFAULT_OPTIONS = {"FW_PLOG_MAX": "128u"}
 # Where the patch's ordinary .bss goes (fw/link.ld `> RAM_BSS`, an alias memory.ld sets): the region RAM above the stock
@@ -221,6 +222,11 @@ BSS_REGION = {"c06": "RAM2", "c11": "RAM2"}
 # the build stops if they do not fit there (place); the link is checked for it (tail_check). What the tail then holds
 # runs only after the set-up, never in safe mode (checked in the emulator: c06_port.md).
 IN_IMAGE = {"c06": ("decode_ui", "strip_pixel", "strips", "wave_csv", "meter", "keepset", "theme", "reboot", "menu")}   # (menu: menu_fill, the start screen)
+def target_options():
+    """The selected target's options (the old generation's programs share o07's)."""
+    return TARGET_OPTIONS.get("o07" if getattr(TARGET, "OLD_GEN", False) else TARGET.NAME, {})
+
+
 # Targets whose TAIL must stay empty, and the build stops if it cannot. a05: its program also goes to the other models
 # (tools/model_package.py), in a package cut to the length of OWON's own program, the only length their bootloaders
 # have been seen to take; with code behind that length no such package can be made. Found at the release of step 68's
@@ -295,7 +301,7 @@ def write_target_header(folder):
               ": not defined in fw_target.h, so no source compiled for this target may use them")
     if STRINGS != LANG_WORDS:
         sys.exit(f"tools/targets/{TARGET.NAME}.py: STRINGS and LANG_WORDS differ")
-    opts = dict(DEFAULT_OPTIONS, **TARGET_OPTIONS.get(TARGET.NAME, {}))
+    opts = dict(DEFAULT_OPTIONS, **target_options())
     lines = [f"/* written by tools/build_patch.py from tools/targets/{TARGET.NAME}.py: what fw/fw_port.h describes */",
              f"#define FW_TARGET_{TARGET.NAME.upper()} 1",
              f"#define FW_SID(n) {shift_macro('n', shift_steps(STRING_SHIFT))}",
@@ -309,6 +315,24 @@ def write_target_header(folder):
              f"#define FW_CSV_DECIMALS \"{CSV_DECIMALS}\""]
     if KEY_REMOTE_LATE:
         lines.append("#define FW_KEY_REMOTE_LATE 1")
+    if getattr(TARGET, "CH_STRIDE", None):        # (o07: shorter channel records)
+        lines.append(f"#define FW_CH_STRIDE 0x{TARGET.CH_STRIDE:X}")
+    if getattr(TARGET, "OLD_GEN", False):         # (o07 and its older relatives: the program generation before V2.3.0)
+        lines.append("#define FW_OLD_GEN 1")
+        for n, a in zip(("SET", "1", "2", "STATE", "ARM", "RUN"), TARGET.OG_SWEEP):
+            lines.append(f"#define FW_OG_SWEEP_{n} 0x{a | 1:08X}u")
+        if getattr(TARGET, "OG_NO_UPDATE_ARM", False):
+            lines.append("#define FW_OG_UPDATE_ARM 1")
+        if getattr(TARGET, "OG_LOOKUPS", None):     # the keyword lookups whose list has no end: (call, list, its length; 0 = the time bases)
+            lines.append("#define FW_OG_LISTS {" + ", ".join(f"{{0x{l:08X}u, {n}}}" for l, n in sorted({(l, n) for _, l, n in TARGET.OG_LOOKUPS})) + "}")
+        if getattr(TARGET, "TB_COUNT", None):
+            lines.append(f"#define FW_TB_COUNT {TARGET.TB_COUNT}u")
+        if getattr(TARGET, "OG_ATT_CALL", None):
+            lines.append(f"#define FW_OG_D2IZ 0x{TARGET.OG_ATT_CALL[1] | 1:08X}u")
+        if getattr(TARGET, "KEY_RAW_FN", None):
+            lines.append(f"#define FW_RAW_FN 0x{TARGET.KEY_RAW_FN | 1:08X}u")
+    if getattr(TARGET, "SCAN_SITE", None):        # (o07: the key task's call of the key scan goes through key_scan_hook)
+        lines.append(f"#define FW_SCAN_FN 0x{TARGET.SCAN_SITE[1]:08X}u")
     if KEY_REMOTE_STEPS is not None:
         lines.append(f"#define FW_KEY_REMOTE_STEPS (*(volatile int8_t *)0x{KEY_REMOTE_STEPS:08X})")
     for name, macro in (("STOCK_FFT_ON", "FW_STOCK_FFT_ON"), ("STOCK_WCALC_ON", "FW_STOCK_WCALC_ON"),
@@ -346,7 +370,7 @@ def bss_region():
     name = BSS_REGION.get(TARGET.NAME, RAM[0])
     if name not in (RAM[0], RAM2[0]):
         sys.exit(f"BSS_REGION[{TARGET.NAME!r}] = {name!r}: neither {RAM[0]} nor {RAM2[0]}")
-    if name == RAM2[0] and "FW_STATE_RAM2" not in TARGET_OPTIONS.get(TARGET.NAME, {}):
+    if name == RAM2[0] and "FW_STATE_RAM2" not in target_options():
         sys.exit(f"BSS_REGION[{TARGET.NAME!r}] puts .bss into {RAM2[0]}: the state block S must be there too (FW_STATE_RAM2)")
     return RAM2 if name == RAM2[0] else RAM
 
@@ -518,8 +542,8 @@ def pool_plan(orig, data):
     english = [word(STR_TABLES + (ENGLISH * LANG_WORDS + i) * 4) for i in range(LANG_WORDS)]
     # every pointer into the pool from outside the string tables: aligned words of the image (code
     # literals, the pointer tables of units, options, wave names ...) and of the initialised data
-    other = {}
-    for off in range(0, len(orig) - 3, 4):
+    other = {}                                    # (old generation: not in the packed start-up data, which is read unpacked below)
+    for off in range(0, (POOL_HI - BASE if getattr(TARGET, "OLD_GEN", False) else len(orig)) - 3, 4):
         v = struct.unpack_from("<I", orig, off)[0]
         if POOL_LO <= v < POOL_HI and BASE + off not in tables:
             other.setdefault(v, []).append(BASE + off)
@@ -593,25 +617,27 @@ def fill_missing_handlers(img, lo, no_set, no_query):
     link; experiments/ram/scpi_table) that has a name gets a query and a setter: a missing one points at our stand-in.
     Refuses unless the records read as that layout. Returns (queries, setters) filled."""
     in_app = lambda v: BASE <= v < SLOT_END
+    size, inline, o_query, o_setter, _ = targets.node_layout(TARGET)
     filled = [0, 0]
     named = 0
     for i in range(SCPI_MAX_NODES):
-        at = lo + 16 * i - BASE
-        name, query, setter, child = struct.unpack_from("<4I", img, at)
+        at = lo + size * i - BASE
+        name, = struct.unpack_from("<I", img, at)
+        query, setter = (struct.unpack_from("<I", img, at + o)[0] for o in (o_query, o_setter))
         if not name:
             if query or setter:
                 sys.exit(f"SCPI table record {i}: handlers without a name - not the layout planned")
             continue
         named += 1
-        if not in_app(name) or any(h and (not in_app(h) or not h & 1) for h in (query, setter)):
+        if not (inline or in_app(name)) or any(h and (not in_app(h) or not h & 1) for h in (query, setter)):
             sys.exit(f"SCPI table record {i}: {name:#x} {query:#x} {setter:#x} - not the layout planned")
         for k, (h, new) in enumerate(((query, no_query), (setter, no_set))):
             if not h:
-                struct.pack_into("<I", img, at + 4 + 4 * k, new)
+                struct.pack_into("<I", img, at + (o_query, o_setter)[k], new)
                 filled[k] += 1
-    left = [i for i in range(SCPI_MAX_NODES) for k in (4, 8)
-            if struct.unpack_from("<I", img, lo + 16 * i - BASE)[0] and not struct.unpack_from("<I", img, lo + 16 * i + k - BASE)[0]]
-    if named < 100 or left:
+    left = [i for i in range(SCPI_MAX_NODES) for k in (o_query, o_setter)
+            if struct.unpack_from("<I", img, lo + size * i - BASE)[0] and not struct.unpack_from("<I", img, lo + size * i + k - BASE)[0]]
+    if named < (60 if inline else 100) or left:
         sys.exit(f"SCPI table: {named} nodes, records still without a handler: {left}")
     print(f"SCPI table: {named} nodes; {filled[0]} missing queries and {filled[1]} missing setters -> the stand-ins "
           f"(scpi_no_query {no_query:#x}, scpi_no_set {no_set:#x})")
@@ -754,7 +780,7 @@ def main():
     undefined = [l for l in run(tool("nm"), "-u", elf).splitlines() if l.strip()]
     if undefined:
         sys.exit(f"undefined symbols: {undefined}")
-    state_region = RAM2 if "FW_STATE_RAM2" in TARGET_OPTIONS.get(TARGET.NAME, {}) else RAM
+    state_region = RAM2 if "FW_STATE_RAM2" in target_options() else RAM
     # (tools/emu and tools/device_decode_test.py read the block there.) S is the first object of the region's output
     # section, which starts at the region's start or at the first boundary of its largest alignment: an 8-byte one when
     # another object of the section has 64-bit fields (meter.c's block: c11's RAM2 0x20000E44 -> S at 0x20000E48), else
@@ -836,6 +862,26 @@ def main():
     if bytes(img[DMM_KEY_SITE - BASE:DMM_KEY_SITE - BASE + 4]) != bl(DMM_KEY_SITE, DMM_KEY_FN):
         sys.exit("multimeter key handler call not found - wrong firmware?")
     put(DMM_KEY_SITE, bl(DMM_KEY_SITE, syms["dmm_key_hook"]))
+    # 5b2. a program without a remote key slot (o07): the key task's call of the key scan -> key_scan_hook
+    if getattr(TARGET, "SCAN_SITE", None):
+        site, fn = TARGET.SCAN_SITE
+        if bytes(img[site - BASE:site - BASE + 4]) != bl(site, fn):
+            sys.exit("key scan call not found - wrong firmware?")
+        put(site, bl(site, syms["key_scan_hook"]))
+    # 5b3. V2.0.4: the generator's AttALT from the AmpALT table, read backwards (its own table is one of the regions)
+    for addr, old, new in getattr(TARGET, "OG_PATCHES", ()):
+        if bytes(img[addr - BASE:addr - BASE + len(old)]) != old:
+            sys.exit(f"{addr:#x}: expected {old.hex()} - wrong firmware?")
+        put(addr, new)
+    for site, _, _ in getattr(TARGET, "OG_LOOKUPS", ()):     # the keyword lookups whose list has no end -> og_lookup (decode_ui.c)
+        if bytes(img[site - BASE:site - BASE + 4]) != bl(site, TARGET.OG_LOOKUP_FN):
+            sys.exit(f"{site:#x}: keyword lookup call not found - wrong firmware?")
+        put(site, bl(site, syms["og_lookup"]))
+    if getattr(TARGET, "OG_ATT_CALL", None):
+        site, fn = TARGET.OG_ATT_CALL
+        if bytes(img[site - BASE:site - BASE + 4]) != bl(site, fn):
+            sys.exit("AttALT preview call not found - wrong firmware?")
+        put(site, bl(site, syms["og_att_index"]))
     # 5c. set_pixel: entry -> sp_entry, which runs the two replaced instructions and, for every pointer
     # that is not a strip tag, the stock code that follows them, which it has as a copy: the same 56 bytes
     at = PIXEL_SITE - BASE

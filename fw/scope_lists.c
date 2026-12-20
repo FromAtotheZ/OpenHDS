@@ -385,7 +385,7 @@ static void trig_change(unsigned row, int dir)
     case T_SWEEP:                                 /* the `:TRIGger:SWEep` setter = the stock sweep page; it forces RUN */
         v = FW_TRIG_SWEEP;
         v = ((v < 3 ? v : 0) + (dir > 0 ? 1u : 2u)) % 3u;
-        fw_set_sweep(v == 0 ? "AUT" : v == 1 ? "NORM" : "SING");
+        fw_set_sweep(v == 0 ? FW_SWEEP_AUTO : v == 1 ? "NORM" : "SING");
         break;
     case T_COUPLING:
         FW_TRIG_COUPLING = FW_TRIG_COUPLING != 1;
@@ -424,11 +424,13 @@ static int ch_fixed(int ch)
     return FW_XY ? WHY(N_XY) : fw_is_stopped() == 1 && !FW_CH_CAPTURED(ch) ? WHY(N_STOPPED) : 0;
 }
 
+#ifndef FW_OLD_GEN
 static int user_digit(void)                       /* the digit of the user ratio that the User ratio row changes, 0..5 */
 {
     int d = FW_PROBE_DIGIT;
     return d < 0 ? 0 : d > 5 ? 5 : d;
 }
+#endif
 
 static int ch_value(unsigned row, char *out)
 {
@@ -440,8 +442,13 @@ static int ch_value(unsigned row, char *out)
     static const char *const volts[] = {"1X", "10X", "100X", "1000X", "10000X"};
     static const char *const amps_r[] = {"1.0V/A", "0.1V/A", "0.01V/A"};
 #endif
+#ifdef FW_OLD_GEN                              /* (no current probe there) */
+    _Static_assert(sizeof volts / sizeof volts[0] == FW_PROBE_V_RATIOS, "the names of the stock probe ratios");
+    (void)amps_r;
+#else
     _Static_assert(sizeof volts / sizeof volts[0] == FW_PROBE_V_RATIOS && sizeof amps_r / sizeof amps_r[0] == FW_PROBE_A_RATIOS,
                    "the names of the stock probe ratios");
+#endif
     int ch = ch_sel(), off = FW_CH_ON(ch) ? 0 : WHY(N_CH1_OFF + ch), amps = FW_CH_UNIT(ch) != 0;
     unsigned v;
     switch (row_of(SM_CHANNEL, row)) {
@@ -455,14 +462,26 @@ static int ch_value(unsigned row, char *out)
         v = FW_CH_COUPLING(ch);
         return sm_text(out, coupling[v < 3 ? v : 0]);
     case C_UNIT:
+#ifdef FW_OLD_GEN
+        return sm_text(out, "V") | MV_GREY;
+#else
         return sm_text(out, amps ? "A" : "V");
+#endif
     case C_RATIO:
+#ifndef FW_OLD_GEN
         if (amps) {
             v = (uint8_t)FW_CH_PROBE_A(ch);
             return sm_text(out, amps_r[v < FW_PROBE_A_RATIOS ? v : 0]);
         }
+#endif
         v = FW_CH_PROBE_V(ch);
         return sm_text(out, volts[v < FW_PROBE_V_RATIOS ? v : 0]);
+#ifdef FW_OLD_GEN
+    case C_USER:
+    case C_DIGIT:
+        (void)amps;
+        return sm_text(out, "-") | MV_GREY;
+#else
     case C_USER:                                  /* the free ratio of a current probe: the stock text "1.00000V/A" */
         return amps ? sm_textn(out, FW_PROBE_USER(ch), 14) : sm_text(out, "-") | MV_GREY;
     case C_DIGIT:
@@ -471,6 +490,7 @@ static int ch_value(unsigned row, char *out)
         out[0] = (char)('1' + user_digit());
         out[1] = 0;
         return MV_TEXT;
+#endif
     case C_BW:
         return sm_text(out, FW_CH_BW(ch) ? "20MHz" : "Full");
     case C_ON:
@@ -482,6 +502,7 @@ static int ch_value(unsigned row, char *out)
 /* The user-ratio text from the factor, the way the stock probe page makes it when its edit starts
  * (FUN_0802F1F8 key 2; the text routine itself takes a float). The editor is left off and its
  * digit where it was. */
+#ifndef FW_OLD_GEN
 static void user_text_sync(int ch)
 {
     int d = user_digit();
@@ -489,10 +510,16 @@ static void user_text_sync(int ch)
     FW_PROBE_DIGIT = (int8_t)d;
     FW_PROBE_EDIT = 2;
 }
+#endif
 
 static void ch_change(unsigned row, int dir)
 {
-    int ch = ch_sel(), on = FW_CH_ON(ch) != 0, amps = FW_CH_UNIT(ch) != 0, d;
+    int ch = ch_sel(), on = FW_CH_ON(ch) != 0;
+#ifndef FW_OLD_GEN
+    int amps = FW_CH_UNIT(ch) != 0, d;
+#else
+    enum { amps = 0 };
+#endif
     unsigned v, n;
     switch (row_of(SM_CHANNEL, row)) {
     case C_VDIV:                                  /* right = the stock right arrow (14): the next smaller range */
@@ -515,6 +542,7 @@ static void ch_change(unsigned row, int dir)
         v = FW_CH_COUPLING(ch);
         fw_ch_coupling(ch, (int)(((v < 3 ? v : 0) + (dir > 0 ? 1u : 2u)) % 3u));
         break;
+#ifndef FW_OLD_GEN
     case C_UNIT:                                  /* the stock probe-page key: the other unit, the factor from its ratio */
         d = user_digit();
         fw_ch_probe_key(ch, 0);
@@ -522,10 +550,12 @@ static void ch_change(unsigned row, int dir)
         if (FW_CH_UNIT(ch))
             user_text_sync(ch);
         break;
+#endif
     case C_RATIO:
         n = amps ? FW_PROBE_A_RATIOS : FW_PROBE_V_RATIOS;
         v = amps ? (uint8_t)FW_CH_PROBE_A(ch) : FW_CH_PROBE_V(ch);
         fw_ch_probe_ratio(ch, (int)(((v < n ? v : 0) + (dir > 0 ? 1u : n - 1u)) % n));
+#ifndef FW_OLD_GEN
         if (amps)
             user_text_sync(ch);
         break;
@@ -543,6 +573,7 @@ static void ch_change(unsigned row, int dir)
             break;
         d = user_digit() + (dir > 0 ? 1 : -1);
         FW_PROBE_DIGIT = (int8_t)(d < 0 ? 0 : d > 5 ? 5 : d);
+#endif
         break;
     case C_BW:
         fw_ch_bw(ch, !FW_CH_BW(ch));
@@ -582,7 +613,7 @@ static int hori_value(unsigned row, char *out)
     switch (row_of(SM_HORI, row)) {
     case H_TIME:
         v = FW_TB_IDX;
-        s = v <= 36 ? FW_TB_TEXT(v) : 0;
+        s = v < FW_TB_COUNT ? FW_TB_TEXT(v) : 0;
         return sm_text(out, s ? s : "-");
     case H_POS:                                   /* the stock text "T:1.200ms" without its "T:" */
         s = fw_hpos_text();
@@ -1433,7 +1464,7 @@ static __attribute__((noinline)) void popup_draw(uint8_t *fb, int y)
     case FW_POP(0x22):
     case FW_POP(0x23):
         i = FW_TB_IDX;
-        v = i <= 36 ? FW_TB_TEXT(i) : 0;
+        v = i < FW_TB_COUNT ? FW_TB_TEXT(i) : 0;
         p = line_put(line_put(p, end, FW_FOCUS == 3 ? "^v Timebase " : "Timebase "), end, v ? v : "-");
         v = fw_hpos_text();
         if (v[0] == 'T' && v[1] == ':')

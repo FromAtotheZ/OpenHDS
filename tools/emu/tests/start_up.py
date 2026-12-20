@@ -108,7 +108,7 @@ for mode in ("scope", "multimeter"):
     if mode == "scope":
         before = m.screenshot().fb
         m.key(TRIGGER, settle_ms=400)
-        check(m.scpi(":DECode? R TRIG").startswith("# rows list=TRIGGER") and m.screenshot().fb != before and m.rd8(0x2000279A) == 0
+        check(m.scpi(":DECode? R TRIG").startswith("# rows list=TRIGGER") and m.screenshot().fb != before and (m.t.name != "A05" or m.rd8(0x2000279A) == 0)
               if not KW else m.screenshot().fb != before, "scope: the Trigger key opens the list 2.5 s after the start")
         m.key(BACK, settle_ms=400)
         check(state(m) == MAGIC, f"scope: Back at {m.ms} ms closes it and is no safe mode (state {state(m):#x})")

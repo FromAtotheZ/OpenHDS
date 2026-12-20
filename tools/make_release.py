@@ -57,7 +57,7 @@ REPORTED = {"HDS242S_1": ("V8.8.2", "https://github.com/FromAtotheZ/OpenHDS/issu
 DISPLAY = {"HDS2202S_LS": "HDS2202S", "HDS2202SE_LS": "HDS3202S", "HDS2202_LS": "HDS2202", "HDS2102S_LS": "HDS2102S",
            "HDS2102SE_LS": "HDS310S", "HDS2102_LS": "HDS2102", "HDS242S_1": "HDS242S", "HDS242_1": "HDS242",
            "HDS272S_1": "HDS272S", "HDS272_1": "HDS272", "HDS272SE_1": "HDS307S",
-           "HDS2202SE_LSc": "HDS320S", "HDS252_1": "HO52"}
+           "HDS2202SE_LSc": "HDS320S", "HDS252_1": "HO52", "HDS2102S_1": "HDS2102S", "HDS2102_1": "HDS2102"}
 # models OWON offers no current file of their own for: name -> (the model whose file it is made from, its version start,
 # the condition shown with it, why that file is its own). OWON's files of one version differ only in the model name (S or not, 42 or 72: same
 # program, same FPGA bitstream; analysis in analysis/firmware_compare), and there is no HDS272S V8 file. A scope on
@@ -71,8 +71,15 @@ DERIVED = {"HDS272S_1": ("HDS272_1", "V8.", "only for a scope that already shows
                         "Hanmatek, who sells it, offers no update file, and an owner has installed the HDS242's under its name")}
 
 
+# the old program generation's files (V1.5.1 .. V6.1.0): OWON names their entries otherwise, as the folders in its zips show
+OLD_ENTRY = {"V1.5.1": "{}v1.5.1", "V2.0.4": "{}_v2.0.4", "V3.3.3": "{}V3", "V4.6.1": "{}V4", "V5.7.1": "{}v5.7.1", "V6.1.0": "{}v6.1.0"}
+
+
 def entry(model, version):
-    """The entry of OWON's download page for a model's file: the model as it is sold and the major version, HDS3202S_V2."""
+    """The entry of OWON's download page for a model's file: the model as it is sold and the major version, HDS3202S_V2
+    (the old generation's: OLD_ENTRY, HDS242SV3)."""
+    if version in OLD_ENTRY and not model.endswith("_LSc"):
+        return OLD_ENTRY[version].format(DISPLAY.get(model, model))
     return f"{DISPLAY.get(model, model)}_V{version.lstrip('V').split('.')[0]}"
 
 

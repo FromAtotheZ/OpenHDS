@@ -108,6 +108,7 @@ static void fake_gen_program(void) { gen_programs++; }
 static int has_gen = 1;
 static int fake_has_gen(void) { return has_gen; }
 #define FW_TB_IDX          (tb_idx)
+#define FW_TB_COUNT        37u
 #define FW_TB_TEXT(i)      ((const char *)tb_names[(i) < 37 ? (i) : 0])
 #define FW_MS              (fake_ms)
 #define fw_tb_step         fake_tb_step

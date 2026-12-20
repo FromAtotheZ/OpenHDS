@@ -71,6 +71,8 @@ def run(strips):
     check(panel(m.screenshot()) == plain, f"{tag}: Back closed it")
     if m.t.name != "C06":                        # (c06 has no meter of ours)
         m.scpi(":MODe DMM", settle_ms=2500)
+        if m.t.name.startswith("O"):             # (the old generation has no :MODe)
+            m.key(5, settle_ms=2500)
         check(m.mode == 2, f"{tag}: multimeter mode ({m.mode})")
         m.key(DOWN, settle_ms=900)               # opens the meter's list
         ends(m, tag, "meter")

@@ -72,6 +72,13 @@ def extents(T):
 # Values objects() cannot explain by its rules that were read in the object and found to be the table's (per target:
 # (object, function, value) -> how). Each was read by hand; a new one goes here only after the same reading.
 REVIEWED = {
+    "o07": {
+        # FW_CH_VDIV_I(0) (fw_api.h): the channel record's +0x14, written as FW_CH_PROBE_V's address + 4
+        ("analyze.o", "vdiv", 0x20001DC8): "FW_CH_VDIV_I(0) = 0x20001DC4 + 4",
+        # FW_MEAS_ITEM(1, 0) = 0x20001E70 + 0x30: channel 2's twelve items; they end at 0x20001ED0 = FW_REF_SHOWN, as on a05
+        ("scope_lists.o", "items_counted", 0x20001EA0): "FW_MEAS_ITEM(1, 0)",
+        ("scope_lists.o", "meas_value", 0x20001EA0): "FW_MEAS_ITEM(1, 0)",
+    },
     "c11": {
         # FW_MEAS_ITEM(row - M_ITEMS1, i) (fw_api.h: FWA(0x20001D58) + 0x30 * ch + 4 * i, c11 0x20001EB0): GCC folds the
         # row's offset into the base, r2 = 0x20001E50 + 0x30 * row with row = M_ITEMS1 (2) or M_ITEMS2 (3), so the
@@ -191,7 +198,7 @@ def objects(build, tool, T):
         moved.update({a: b for a, b in getattr(T, table, {}).items() if a != b})
     stale = set(moved) - set(known) - {k | 1 for k in known}
 
-    reviewed = REVIEWED.get(getattr(T, "NAME", ""), {})
+    reviewed = REVIEWED.get(getattr(T, "NAME", "")) or getattr(T, "REVIEWED", {})
     ext = extents(T)
 
     def note(name, where, v):
@@ -414,12 +421,15 @@ def scpi_guards(build, tool, T):
     else:
         ok.append(f"(a) the USB splitter's '#' branch is cut: {T.HASH_SITE:#010x} {T.HASH_NEW.hex()} (stock {T.HASH_OLD.hex()})")
     # the table's named records: (name, query, setter)
+    import targets                                    # (scpi_guards is called by the build too, which has it under this name)
     lo = T.SCPI_TABLE[0]
+    size, inline, o_query, o_setter, _ = targets.node_layout(T)
     recs = []
     for i in range(T.SCPI_MAX_NODES):
-        name, query, setter, _ = struct.unpack_from("<4I", img, lo + 16 * i - T.BASE)
+        rec = lo + size * i
+        name, query, setter = word(rec), word(rec + o_query), word(rec + o_setter)
         if name:
-            recs.append((text(name).decode("latin-1"), query, setter))
+            recs.append((text(rec if inline else name).decode("latin-1"), query, setter))
     # (b)
     ser = [p for p in T.SCPI_PATCHES if p[7] == b"SERial"]
     stock_set = ser[0][4] if ser else None

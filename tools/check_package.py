@@ -188,6 +188,9 @@ def use_target(name, build=None):
     for old, movs, mov, lit, _, _, name_at, _ in T.SCPI_PATCHES:
         sites += [(movs, 2), (mov, 2), (lit, 4), (name_at, len(old) + 1)]
     sites += [(a, 4) for a, _, _ in T.TABLE_PATCHES] + [(T.AUTO_OFF_SITE, len(T.AUTO_OFF_NEW))]
+    sites += [(a, 4) for a, _, _ in getattr(T, "OG_LOOKUPS", ())]      # (the old generation: lookups of lists without an end)
+    sites += [(a, len(n)) for a, _, n in getattr(T, "OG_PATCHES", ())] + ([(T.OG_ATT_CALL[0], 4)] if hasattr(T, "OG_ATT_CALL") else [])      # (o20: AttALT)
+    sites += [(T.SCAN_SITE[0], 4)] if hasattr(T, "SCAN_SITE") else []      # (o07: the key task's call of the key scan)
     sites += [(a, 1) for a, _, _ in T.CRC_BYTES] + [(T.HASH_SITE + 3, 1)] + [(a, 4) for a, _, _ in T.CJK_LISTS]
     g14 = T.GLYPH14
     kept = [(a, a + n, "a code-point list that stays") for a, n, _ in T.KEPT_LISTS]
@@ -212,7 +215,8 @@ def use_target(name, build=None):
         REGIONS=code + list(T.STRING_AREAS) + [T.SCPI_TABLE, (T.STR_TABLES, T.STR_TABLES + T.STR_LANGS * T.LANG_WORDS * 4)],
         SITES=sorted(sites), CJK_LISTS=[(a, p) for a, _, p in T.CJK_LISTS], STOCK_KEPT=kept,
         SCPI_WRAPPER=(T.SCPI_EMU.WRAPPER, bytes.fromhex("10b500bf00bf10bd")), SCPI_LITERALS=list(T.SCPI_LITERALS),
-        SCPI_RAM=(T.RAM2[2], T.SCPI_SPARE[1]), SCPI_NODES=None, SCPI_MAX=T.SCPI_MAX_NODES,
+        OLD_GEN=getattr(T, "OLD_GEN", False), OWN_ARM=getattr(T, "OG_NO_UPDATE_ARM", False),
+        SCPI_RAM=(T.RAM2[2], T.SCPI_SPARE[1]), SCPI_NODES=getattr(T, "SCPI_NODES", None), SCPI_MAX=T.SCPI_MAX_NODES, NODE_LAYOUT=targets.node_layout(T),
         SCPI_STOCK=[(T.SCPI_EMU.MAIN, T.MAIN_SITE, "main up to the patched call")] +
                    [(lo, hi, what) for what, (lo, hi, _) in T.SCPI_REWORK.FUNCTIONS.items()],
         SCPI_DEAD_LITERALS=(T.SCPI_EMU.LIT_BUILDER, T.SCPI_EMU.LIT_ADD_NODES, T.SCPI_EMU.LIT_ADD_LINKS),
@@ -263,7 +267,8 @@ def strings(image, stock, data):
     # every other pointer into the pool: aligned words of the stock image outside the string tables,
     # which the new image must still have, and the words of the initialised data
     tables = range(STR_TABLES, STR_TABLES + STR_LANGS * LANG_WORDS * 4)
-    refs = [(BASE + off, v) for off in range(0, STOCK_LEN - 3, 4)
+    packed = POOL[1] if OLD_GEN else BASE + STOCK_LEN     # (old generation: the packed start-up data behind the region table is read unpacked below)
+    refs = [(BASE + off, v) for off in range(0, packed - BASE - 3, 4)
             for v in struct.unpack_from("<I", stock, off) if lo <= v < hi and BASE + off not in tables]
     gone = [f"{a:#x}" for a, v in refs if word(image, a) != v and not any(x <= a < y for x, y in CODE_REGIONS)]
     used = [(a, v) for a, v in refs if not any(x <= a < y for x, y in CODE_REGIONS)]
@@ -284,6 +289,8 @@ def strings(image, stock, data):
         check(f"stock bytes: {what}", image[a - BASE:b - BASE] == stock[a - BASE:b - BASE], f"{a:08X}..{b - 1:08X}")
 
 
+OLD_GEN = OWN_ARM = False                     # (set by use_target: the old generation; a program without a routine that arms an update)
+NODE_LAYOUT = (16, False, 4, 8, 12)           # a node record: bytes, name inline?, offsets of query, setter, child (targets.node_layout)
 def scpi_tree(image, stock):
     """The SCPI tree as the dispatcher will read it: from the literal, through the table."""
     def word(a):
@@ -295,11 +302,12 @@ def scpi_tree(image, stock):
     check("SCPI tree: the start-up wrapper is `push; nop; nop; pop`", image[at - BASE:at - BASE + 8] == want, image[at - BASE:at - BASE + 8].hex())
     check("SCPI tree: dispatcher and child lookup read the table", all(word(a) == lo for a in SCPI_LITERALS),
           " ".join(f"{a:08X}={word(a):08X}" for a in SCPI_LITERALS))
-    nodes, links = lo, lo + 16 * SCPI_MAX         # 126 node records of 16 bytes, then the link records of 8
+    size, inline, o_query, o_setter, o_child = NODE_LAYOUT
+    nodes, links = lo, lo + size * SCPI_MAX       # 126 node records of 16 bytes (a05), then the link records of 8
     problems, seen, names, ours = [], set(), {}, set()
 
     def children(node, depth):
-        link, n = word(nodes + 16 * node + 12), 0
+        link, n = word(nodes + size * node + o_child), 0
         while link:
             if not (links < link < hi and (link - links) % 8 == 0) or link in seen or n > SCPI_MAX or depth > 6:
                 problems.append(f"node {node}: link {link:#x}")
@@ -307,8 +315,8 @@ def scpi_tree(image, stock):
             seen.add(link)
             n += 1
             child, pad = image[link - BASE], image[link - BASE + 1:link - BASE + 4]
-            name, query, setter = (word(nodes + 16 * child + k) for k in (0, 4, 8))
-            raw = text(image, name)[:-1]
+            name, query, setter = (word(nodes + size * child + k) for k in (0, o_query, o_setter))
+            raw = text(image, nodes + size * child if inline else name)[:-1]
             if not (1 < child < SCPI_MAX and pad == bytes(3) and child not in names and 0 < len(raw) < 32 and
                     all(0x30 <= c <= 0x7A for c in raw)):
                 problems.append(f"node {child}: index or name {raw!r}")
@@ -354,10 +362,12 @@ def ram2_conditions(image, stock):
            f"{at:08X}: {image[at - BASE:at - BASE + 4].hex()}, wanted {new.hex()}"}
     lo = SCPI_TABLE[0]
     recs = []
+    size, inline, o_query, o_setter, _ = NODE_LAYOUT
     for i in range(SCPI_MAX):
-        name, query, setter = (word(lo + 16 * i + k) for k in (0, 4, 8))
+        at = lo + size * i
+        name, query, setter = word(at), word(at + o_query), word(at + o_setter)
         if name:
-            recs.append((text(image, name)[:-1].decode("latin-1"), query, setter))
+            recs.append((text(image, at if inline else name)[:-1].decode("latin-1"), query, setter))
     ser = [(q, s) for n, q, s in recs if n == "SERial"]
     stock_named = sum(STOCK_SERIAL_SET in (q, s) for _, q, s in recs)
     out["b"] = "" if len(ser) == 1 and ser[0][0] == ser[0][1] and ours(ser[0][0]) and code(ser[0][0]) == RETURN_0 and \
@@ -483,6 +493,9 @@ def own_code_checks(image, stock):
                         ("the patch's code holds no system reset (AIRCR's key, the stock routines that write AIRCR)",
                          ("system reset",))):
         hits = [(a, w) for a, w in found if w.startswith(kinds)]
+        if OWN_ARM and kinds[0] == "stock flash routine" and len(hits) == 1 and "parameter page save" in hits[0][1]:
+            print(f"note  one more call of the parameter page save, {hits[0][0]:08X}: fw_update_arm is the patch's own there (og_update_arm; V4.6.1 has none)")
+            hits = []
         check(name, not hits, "; ".join(f"{a:08X}: {w}" for a, w in hits[:6]) + (f"; {len(hits)} in all" if len(hits) > 6 else ""))
 
 

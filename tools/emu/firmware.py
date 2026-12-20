@@ -284,7 +284,50 @@ C11 = Target(
     # unit's data): the patch's restart (fw/reboot.c) jumps through them, and the emulator ends the run where it lands
     # (the bootloader itself is not emulated; the rest of its area stays erased here)
     BOOT_VECTORS=(0x2000FA68, 0x08000145))
-TARGETS = (A05, A08, C06, C11)
+# OWON's V7.1.1 for the HDS272S_1 (the old program generation: V3.0.1's program; from an owner's flash dump, external/o07_extracted):
+# analysis/firmware_compare/scripts/o07_emu_addrs.py pairs A05's values. The factory block is made up: nothing of the dump's
+# own (serial, calibration) is used. No remote key and no KEYSET there (KEY_REMOTE None); the FPGA register table is in RAM,
+# filled at the start (FLUSH_REG_BYTE None).
+O07 = Target(
+    "O07", "HDS272S_1 V7.1.1 (old generation, 512 KB / 64 KB board)",
+    BOARD=Board(OLD_BOARD.name, **{**{k: v for k, v in OLD_BOARD.__dict__.items() if k != "name"},
+                                  "FLASH_BACKUP": None, "DEVICE_INFO": None, "OPTION_BYTES": None}),
+    APP_LEN=432540,
+    MAIN=0x08038A7C, MAIN_LOOP=0x08038AC2, MAIN_LOOP_CODE=bytes.fromhex("fcf707fb"),     # `bl 0x080350D4`
+    SYSTICK=0x0801E4E6,
+    DELAY_MS=0x0802CCA8, DELAY_COUNTER=0x20000080, FW_MS=0x200003D4,
+    FB=0x20002DA2,
+    FLUSH=0x080381C0, FLUSH_SHA256="3e491fc1f3e1c53c6ec625d921880c34fc9a7c4e9fdfb5c6ab7ba3a6810670f4",
+    FPGA_WRITE=0x08014B1A, FLUSH_REG_BYTE=None,
+    STACK_LO=0x2000FB48, STACK_TOP=0x2000FF48,
+    SETTINGS=0x20001DA8, USB_MODE_OFF=0x131,
+    DISK_READ=0x0803C650, DISK_WRITE=0x0803C6A0, DISK_ERASE4K=0x0803C878,
+    DISK_JEDEC=0x0803C828, DISK_WAIT=0x0803C8F0, DISK_WREN=0x0803C924,
+    CFG_FLASH_READ=0x0803C5AC,
+    USB_CLASS_DATA=0x0802C9E0, USB_EP_SEND=0x0803DDD8, USB_RX_BUF=0x2000E9E4, USB_DEV=0x20000014,
+    USB_TX_BUSY=0x20000660, USB_RX_COUNT_OFF=0x5C + 0x14,
+    SCPI_QUEUE=0x20000880, SCPI_SLOTS=10, SCPI_SLOT_SIZE=48, SCPI_READY_OFF=0x2C,
+    USB_HOST_CHECK=0x0803B320,
+    KEY_RAW=0x200000C4, KEY_LATCH=0x2000055E, KEY_REMOTE=None, MENU_TIMER=0x200003C4, STOPPED=0x20000150,
+    PATCH_SITE_TASK=0x08038B0E, PATCH_SITE_TASK_STOCK=bytes.fromhex("dcf7f9ff"),         # `bl 0x08015B04`
+    DECODE_NODE_NAME=0x801ce9c, PATCH_STATE=0x20000E10,
+    SYMBOLS=False, PATCH_REGIONS=(),
+    FACTORY_LEN=0x72C, VERSION_TEXT="V7.1.1", MODEL_NAMES=("HDS272S_1", "HDS272S"), BOOT_VECTORS=(0x2000FA68, 0x08000145))
+def _older():
+    """The older programs of that generation (OWON's V1.5.1 .. V6.1.0 downloads): tools/targets/<name>.py EMU has what differs from O07."""
+    import importlib.util
+    out, folder = [], os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "targets")
+    for f in sorted(os.listdir(folder)):
+        if f.startswith("o") and f.endswith(".py") and f != "o07.py":
+            spec = importlib.util.spec_from_file_location(f"_emu_target_{f[:-3]}", os.path.join(folder, f))
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            out.append(Target(m.PROGRAM, f"{m.MODEL} {m.VERSION} (old generation, 512 KB / 64 KB board)",
+                              **{**{k: v for k, v in O07.__dict__.items() if k not in ("name", "version")}, **m.EMU}))
+    return tuple(out)
+
+
+TARGETS = (A05, A08, C06, C11, O07) + _older()
 
 KEY_NAMES = {1: "F1", 2: "F2", 3: "F3", 4: "F4", 5: "Mode", 6: "CH", 7: "Hori", 8: "Back", 9: "System",
              10: "Save", 11: "Up", 12: "Down", 13: "Left", 14: "Right", 15: "Measure", 16: "Auto",
@@ -388,7 +431,7 @@ class Image:
         t = self.target
         return (hashlib.sha256(self.bytes_at(t.FLUSH, FLUSH_LEN)).hexdigest() == t.FLUSH_SHA256 and
                 self.bytes_at(t.FPGA_WRITE, len(FPGA_WRITE_CODE)) == FPGA_WRITE_CODE and
-                self.bytes_at(t.FLUSH_REG_BYTE, 1) == b"\x02")
+                (t.FLUSH_REG_BYTE is None or self.bytes_at(t.FLUSH_REG_BYTE, 1) == b"\x02"))
 
     def build_id(self):
         """The patch's build number (the digits after the first ` build=` that has some: the report's, or since

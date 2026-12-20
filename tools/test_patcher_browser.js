@@ -95,6 +95,9 @@ async function chromium(exe, profile) {
       await cmd("Runtime.enable");
       await cmd("DOM.enable");
       for (let i = 0; i < 100 && (await js("document.readyState")) !== "complete"; i++) await sleep(100);
+      // (the new tab's about:blank is "complete" too, before the page is there: wait for the page's own file field, which a
+      // slow machine showed as a TypeError on result-card in 3 runs of 20, 2026-12-20)
+      for (let i = 0; i < 100 && !(await js("location.protocol === 'file:' && !!document.getElementById('stock-file') && !!document.getElementById('result-card')")); i++) await sleep(100);
       const pick = async (selector, file) => {
         const { root } = await cmd("DOM.getDocument", {});
         const { nodeId } = await cmd("DOM.querySelector", { nodeId: root.nodeId, selector });
@@ -175,9 +178,10 @@ async function run(name, start, exe) {
     };
     // 1. the right files
     let p = await b.open(url);
-    if (patchPath === "-") check(await p.js("document.getElementById('patch-pick').hidden"), "the page with patches inside does not ask for a patch file");
-    else await p.pick("#patch-file", patchPath);
+    if (patchPath !== "-") await p.pick("#patch-file", patchPath);
     for (let i = 0; i < 50 && (await p.js("!document.getElementById('patch-info') || document.getElementById('patch-info').hidden")); i++) await sleep(100);
+    // (after the page has read its patches: before that, its script may not have hidden the field yet - seen once in 20, 2026-12-20)
+    if (patchPath === "-") check(await p.js("document.getElementById('patch-pick').hidden"), "the page with patches inside does not ask for a patch file");
     const info = await p.js("document.getElementById('patch-info').hidden ? '' : document.getElementById('patch-info').textContent");
     // (a page can also hold patches for stock packages made from a backup: "... OWON files and 1 stock package ...")
     const several = /^This page holds patches for (\d+) OWON files(?: and (\d+) stock package)?/.exec(info);

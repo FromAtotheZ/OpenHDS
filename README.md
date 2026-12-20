@@ -246,8 +246,14 @@ OWON's own file for that model, and it should work on all of them.
   HDS320S on V6.1.0 has run in an emulator only. A failed install needs a debug probe to recover, so they are for
   someone who has one and has backed up the scope's flash first:
   [INSTALL.md](release/INSTALL.md#which-scopes).
-- **Not supported:** scopes still on older firmware (HDS2102(S) V1.x or V2.0.x, HDS242/272 V3 to V6), which run an
-  older program. A scope takes only files of its own first version number, so these cannot move to V8 either.
+- **Experimental: older firmware.** Scopes still on an older version that OWON offers for download run an older program
+  and cannot move to a newer line (a scope takes only files of its own first version number). Since 2026-12-20 the
+  patcher page also patches OWON's files for the HDS2102 and HDS2102S on V1.5.1 and V2.0.4, and for the HDS242, HDS242S,
+  HDS272 and HDS272S on V3.3.3, V4.6.1, V5.7.1 and V6.1.0. These builds have run in an emulator only; nobody has
+  installed one. As with the newer board, they are for someone with a debug probe and a backup of the scope's flash:
+  [INSTALL.md](release/INSTALL.md#which-scopes). The PC app does not know these versions yet.
+- **Not supported:** versions that OWON offers no download of (the HDS272S on V7.x, for one): the patcher page needs
+  OWON's own file of the version the scope runs.
 - The patch removes the seven languages other than English to make room. It also uses the letters of OWON's
   large 60-pixel font that the firmware never draws (that font only writes the unit beside OWON's own multimeter
   reading; the letters those units use stay).

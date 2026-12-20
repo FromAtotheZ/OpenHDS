@@ -36,8 +36,15 @@ class Circuit:
     def make(self):
         m, w = self.m, self.m.fpga.w
         f = ((w[0x82] & 0xFFFF) << 32 | (w[0x81] & 0xFFFF) << 16 | (w[0x80] & 0xFFFF)) * 125e6 / 2 ** 48
-        rate = RATES[m.rd(0x20001BE8, 1)[0]]
-        vd = [struct.unpack("<d", m.rd(0x20001C88 + 0x30 * ch, 8))[0] for ch in (0, 1)]
+        if m.t.name.startswith("O"):             # (the old generation: whole-number V/div, 40000 = 1 V, in records of 0x18 bytes)
+            sys.path.insert(0, os.path.join(ROOT, "tools"))
+            import targets
+            ram = targets.load(m.t.name.lower()).FW_RAM
+            rate = RATES[m.rd(ram[0x20001BE8], 1)[0]]
+            vd = [struct.unpack("<i", m.rd(ram[0x20001C80] + 4 + 0x18 * ch, 4))[0] / 40000 for ch in (0, 1)]
+        else:
+            rate = RATES[m.rd(0x20001BE8, 1)[0]]
+            vd = [struct.unpack("<d", m.rd(0x20001C88 + 0x30 * ch, 8))[0] for ch in (0, 1)]
         g, ph = 1 / math.sqrt(1 + (f / FC) ** 2), -math.atan(f / FC)
         if self.peak:                            # a band-pass with Q = 30 at `peak` Hz in place of the low-pass
             x = f / self.peak

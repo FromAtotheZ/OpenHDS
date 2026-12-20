@@ -43,7 +43,8 @@ When you choose that file, the page asks which scope it is for:
   for it.
 
 An HDS272S whose About page shows V6.x (or older) refuses these files: it beeps three times, shows "upgrade
-error 4" and starts as before, unchanged. A scope only takes files of its own first version number.
+error 4" and starts as before, unchanged. A scope only takes files of its own first version number. For V3 to V6
+there are experimental builds (see "Experimental: older firmware" below).
 
 **The Hanmatek HO52** is an OWON inside (its internal name is `HDS252_1`), and Hanmatek offers no update file for it.
 From build 30469525 on the page makes its files from OWON's HDS242 V8 file. When you choose that file, the page asks
@@ -84,18 +85,49 @@ first, and can write it back.
 - The page finds the right patch by the file you give it, so a V8 file never gets a V11 patch or the other way round.
 - If you do try one, please [report](https://github.com/FromAtotheZ/OpenHDS/issues/new/choose) what happened.
 
+**Experimental: older firmware (HDS2102 / HDS2102S on V1.5.1 and V2.0.4, HDS242 / HDS242S / HDS272 / HDS272S on V3.3.3,
+V4.6.1, V5.7.1 and V6.1.0).** These scopes run an older program that OWON still offers for download, and a scope cannot
+move to a newer line (the first number of the version is tied to the board inside). Since 2026-12-20 the page also patches
+these files. The builds have run **in an emulator only**: nobody has installed one. If the scope does not start
+afterwards, the only way back is a debug probe (SWD, an ST-Link for example). So install one only if you have such a probe,
+have read out the scope's whole flash with it first ([docs/RECOVERY.md](../docs/RECOVERY.md)), and can write it back.
+
+| Your scope, and the version its About page shows | OWON's file you need (entry on OWON's download page) | Status |
+|---|---|---|
+| HDS2102S or HDS2102 on V1.5.1 | HDS2102Sv1.5.1, HDS2102v1.5.1 | **untried**, emulator only |
+| HDS2102S or HDS2102 on V2.0.4 | HDS2102S_v2.0.4, HDS2102_v2.0.4 | **untried**, emulator only |
+| HDS242S, HDS242, HDS272S or HDS272 on V3.3.3 | HDS242SV3, HDS242V3, HDS272SV3, HDS272V3 | **untried**, emulator only |
+| HDS242S, HDS242, HDS272S or HDS272 on V4.6.1 | HDS242SV4, HDS242V4, HDS272SV4, HDS272V4 | **untried**, emulator only |
+| HDS242S, HDS242, HDS272S or HDS272 on V5.7.1 | HDS242Sv5.7.1, HDS242v5.7.1, HDS272Sv5.7.1, HDS272v5.7.1 | **untried**, emulator only |
+| HDS242S, HDS242, HDS272S or HDS272 on V6.1.0 | HDS242Sv6.1.0, HDS242v6.1.0, HDS272Sv6.1.0, HDS272v6.1.0 | **untried**, emulator only |
+
+On OWON's download page, type the version in the last box as the entry shows it (`V3`, `v5.7.1`, `v2.0.4`).
+
+- **Way back:** OWON's own file of your version, installed the same way. In safe mode (Back held at power-on) the
+  scope works as with OWON's firmware, so the install route stays open as long as the scope starts.
+- **What the older program has that differs:** there is no probe unit (A) and no user ratio, so those rows are grey; the
+  wave file is in millivolts, as OWON's own export of these versions writes it; the first arrow press after a menu key
+  does nothing, as on OWON's own firmware of these versions. On V2.0.4 the generator's AttALT waveform is AmpALT played
+  backwards (V2.0.4 has too little room otherwise; OWON's later V7.1.1 does the same).
+- **Fixed on the way:** OWON's own firmware of these versions stops (the scope must be switched off) when a USB command
+  gives a value it does not know, for example `:ACQuire:DEPMem 9K`, `:ACQuire:MODe XX` or `:FUNCtion XX`. With OpenHDS such
+  a command is refused.
+- **The PC app** does not know these versions yet: their USB commands are named and answered differently.
+- **Not checked:** the bootloader of these boards. One board of this program generation has been read (an HDS272S on V7.1.1),
+  and its updater takes a file of the full program slot, which the patched file is. The others are assumed to be the same.
+- If you do try one, please [report](https://github.com/FromAtotheZ/OpenHDS/issues/new/choose) what happened, good or bad.
+
 **Not supported:**
-- **Scopes on older firmware:** HDS2102(S) on V1.x or V2.0.x, and HDS242/272 on V3 to V6. Their program is a
-  different, older one, and a scope cannot move to another major version: the version is tied to the board.
-- **The HDS272S on V6 or older:** see above.
-- **Models not in the table.**
+- **The HDS272S on V7.x** and other versions that OWON offers no download of (V7.1.1, V3.0.1): the page needs OWON's
+  file of exactly the version the scope runs.
+- **Models not in the tables.**
 
 `models.md` beside the patch files lists the exact size and SHA-256 of each OWON file.
 
 ## What you need
 
 - **Your scope's current firmware version:** on the About page of the System menu (*System*, then *System*, the
-  soft key *1/2* to turn to page 2/2, then *About*). Its first number must be the one in the table (2, 4 or 8). Your
+  soft key *1/2* to turn to page 2/2, then *About*). Its first number must be the one in the table (2, 4 or 8; for the experimental builds, the version must be exactly one of theirs). Your
   scope already runs a version of that line, so it has the right FPGA part.
 
   ![OWON's About page: model and version](../docs/img/owon_about.png)
@@ -205,9 +237,10 @@ What to know before you do it:
 
 - **Only within the same first number.** The first number of the version stands for the board inside the scope
   (V4.x is one board, V8.x another). The page makes a forced file only when your scope's version starts with the
-  same number as the file's, and refuses otherwise. A scope whose first number has no file in the table (an
-  HDS242 or HDS272 on V3 to V7, for example) has another board: there is no OpenHDS for it yet. (For V6.1.0 on
-  the HDS320S and V11.0.0 on the HDS242S there is an experimental build: see "Which scopes".)
+  same number as the file's, and refuses otherwise. A scope whose first number has no file in the tables (an
+  HDS272S on V7, for example) has another board: there is no OpenHDS for it yet. (For V6.1.0 on the HDS320S, V11.0.0
+  on the HDS242S and the older firmware of the HDS2102(S) and HDS242/272(S) there are experimental builds: see "Which
+  scopes".)
 - **You get the older program.** OpenHDS is built on OWON's V2.5.1 / V4.7.1 / V8.8.2 program. What OWON added in
   the newer version is gone while OpenHDS is installed.
 - **Going back.** OWON's file from their download page installs normally afterwards and gives you OWON's firmware

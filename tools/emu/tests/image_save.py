@@ -25,7 +25,17 @@ from unicorn.arm_const import UC_ARM_REG_R0  # noqa: E402
 
 from tools.emu import Machine  # noqa: E402
 
-WRITER = 0x080410A0
+WRITER = {"O07": 0x0803C1E8}                             # FUN_080410A0 in a05's program
+
+
+def writer(m):
+    """FUN_080410A0 in m's program (the older old-generation ones: through V7.1.1's, tools/targets/<name>.py FW_ROUTINES has it)"""
+    if m.t.name in WRITER or m.t.name == "A05":
+        return WRITER.get(m.t.name, 0x080410A0)
+    import importlib
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    t = importlib.import_module("targets").load(m.t.name.lower())
+    return t.FW_ROUTINES.get(0x080410A0) or t.FW_FLASH.get(0x080410A0) or 0x080410A0
 BMP_BYTES = 230454
 
 
@@ -37,7 +47,7 @@ def case(package, strips):
         if "path" not in seen:
             seen["path"] = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R0), 40)).split(b"\0")[0]
             seen["frame"] = bytes(m.fpga.frame) if m.fpga.frame is not None else None
-    m.uc.hook_add(UC_HOOK_CODE, hook, begin=WRITER, end=WRITER)
+    m.uc.hook_add(UC_HOOK_CODE, hook, begin=writer(m), end=writer(m))
     m.scpi(f":DECode X {1 if strips else 0}")
     m.wait_ms(1500)
     plain = bytes(m.fpga.frame) if m.fpga.frame is not None else None

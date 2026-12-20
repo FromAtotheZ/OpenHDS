@@ -37,7 +37,14 @@ def t64(m, i):
 
 
 def run(strips):
+    global TYPE, MODE, SEL, TIME, SWEEP
     m = Machine(PKG)
+    if m.t.name != "A05":                        # (the addresses above are a05's)
+        sys.path.insert(0, 'tools')
+        import targets
+        ram = targets.load(m.t.name.lower()).FW_RAM
+        TYPE, MODE, SEL, SWEEP = (ram.get(a, a) for a in (0x20001D51, 0x2000024C, 0x20002540, 0x20001CD3))
+        TIME = (ram[0x20002520], ram[0x20002520] + 8)
     m.scpi(":DECode X %d" % strips)
     m.wait_ms(800)
     m.paint_stack()

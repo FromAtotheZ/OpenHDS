@@ -370,6 +370,8 @@ async function pickPatch(stockFile, patches, choice) {
                                   : `"${choice}" is none of the patches for this file: ${list}.`);
 }
 
+// OWON names the entries of the old program generation's files otherwise (as the folders in its zips show; make_release.py OLD_ENTRY)
+const OLD_ENTRY = { "V1.5.1": "{}v1.5.1", "V2.0.4": "{}_v2.0.4", "V3.3.3": "{}V3", "V4.6.1": "{}V4", "V5.7.1": "{}v5.7.1", "V6.1.0": "{}v6.1.0" };
 // OWON's files that the patches are made from, one entry each, named as people know them: `sold` the scopes it makes
 // packages for, by the names they are sold under ("OpenHDS build N for the HDS3202S (HDS2202SE_LS, OWON V2.5.1)" says
 // HDS3202S; inside, OWON calls it HDS2202SE_LS), `entry` the file as OWON's download page shows it (HDS3202S_V2). A
@@ -391,7 +393,9 @@ function owonFiles(metas) {
     const hit = /^OpenHDS build \d+ for the (\S+) \((\S+), OWON /.exec(patchName(m));
     if (!hit) continue;
     if (!f.sold.includes(hit[1])) f.sold.push(hit[1]);
-    if (hit[2] === m.stock.model) f.entry = `${hit[1]}_V${m.stock.version.replace(/^V/, "").split(".")[0]}`;
+    if (hit[2] === m.stock.model) f.entry = OLD_ENTRY[m.stock.version] && !m.stock.model.endsWith("_LSc")
+      ? OLD_ENTRY[m.stock.version].replace("{}", hit[1])       // (the old generation's entries: HDS242SV3, HDS2102S_v2.0.4)
+      : `${hit[1]}_V${m.stock.version.replace(/^V/, "").split(".")[0]}`;
   }
   for (const f of files.values()) {
     if (!f.entry) f.entry = `${f.stock.model} ${f.stock.version}`;
