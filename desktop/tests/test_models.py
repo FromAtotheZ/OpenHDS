@@ -65,6 +65,15 @@ class Data(unittest.TestCase):
             self.assertRegex(m.version, r"^V%d\.\d+\.\d+$" % m.major)
         self.assertEqual(models.MODELS["HDS2202S_LS"].version, "V2.5.1")
 
+    def test_another_makers_name_on_the_case_is_the_same_model(self):
+        """The Hanmatek HO102S: `HANMATEK,HO102S,...,V4.7.1` to *IDN?, `HDS2102S_LS` to :MODel? (a real one)."""
+        m = models.MODELS["HDS2102S_LS"]
+        self.assertIs(models.BY_DISPLAY["HO102S"], m)
+        self.assertIs(models.identify("HO102S", "HDS2102S_LS"), m)
+        self.assertEqual(m.display, "HDS2102S")                                  # the model keeps OWON's name
+        for model in ("HDS2202S_LS", "HDS2102_LS", "HDS2102SE_LS", "HO102S"):
+            self.assertIsNone(models.identify("HO102S", model), model)
+
     def test_lookup_takes_either_name_and_nothing_else(self):
         m = models.MODELS["HDS2102S_LS"]
         self.assertIs(models.lookup("HDS2102S_LS"), m)

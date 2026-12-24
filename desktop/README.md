@@ -775,13 +775,14 @@ update package per model), and the app talks to all of them:
 | Board | Models (name on the case, internal name) | Timebases | Generator | Stock firmware |
 |---|---|---|---|---|
 | 200 MHz `_LS` | HDS2202S (HDS2202S_LS), HDS3202S (HDS2202SE_LS), HDS2202 (HDS2202_LS) | 1 ns .. 1000 s | all but the HDS2202 | V2.x |
-| 100 MHz `_LS` | HDS2102S (HDS2102S_LS), HDS310S (HDS2102SE_LS), HDS2102 (HDS2102_LS) | 2 ns .. 1000 s | all but the HDS2102 | V4.x |
+| 100 MHz `_LS` | HDS2102S (HDS2102S_LS; also sold as the Hanmatek HO102S), HDS310S (HDS2102SE_LS), HDS2102 (HDS2102_LS) | 2 ns .. 1000 s | all but the HDS2102 | V4.x |
 | older `_1` | HDS242S, HDS242, HDS272S, HDS272, HDS307S, Hanmatek HO52 (HDS242S_1, HDS242_1, HDS272S_1, HDS272_1, HDS272SE_1, HDS252_1) | 5 ns .. 1000 s | the ones with an `S` | V8.x |
 
 - On connecting, the app asks the scope who it is: the second field of `*IDN?` (the name on the
-  case) and `:MODel?` (the internal name) must both name the same model of this list. Anything
-  else gets nothing more sent to it. The model is shown in the Device dialog and in the status line
-  at the bottom of the window.
+  case) and `:MODel?` (the internal name) must both name the same model of this list. Another
+  maker's name on the case counts only where `REBADGED` in `scopelink/models.py` lists it (the
+  Hanmatek HO102S answers `HO102S` and `HDS2102S_LS`). Anything else gets nothing more sent to it.
+  The model is shown in the Device dialog and in the status line at the bottom of the window.
 - What differs between the models is kept in one place (`scopelink/models.py`): which timebases a
   model takes, and whether it has a signal generator. The app never sends a timebase the model does
   not have, nor a generator command to a model without one; the Generator page is greyed there and

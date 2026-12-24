@@ -144,6 +144,19 @@ class IdentityGate(helpers.LinkCase):
             self.assertFalse(link.identity.foreign, model)
             self.assertEqual((link.identity.model_name, link.identity.display_name), ("HDS2202S_LS", "HDS2202S"))
 
+    def test_the_hanmatek_ho102s_is_the_hds2102s(self):
+        """Its *IDN? names it HO102S, its :MODel? HDS2102S_LS (a real one, patched, build 30469525)."""
+        spec = models.MODELS["HDS2102S_LS"]
+        for firmware, kind in (("patched", Firmware.PATCHED), ("safe", Firmware.SAFE_MODE), ("stock", Firmware.STOCK)):
+            link, sim = self.make(SimScope(model="HDS2102S_LS", firmware=firmware, idn="HANMATEK,HO102S,SIM00005,V4.7.1"))
+            ident = link.identity
+            self.assertEqual((ident.foreign, ident.firmware, link.state), (False, kind, LinkState.CONNECTED), firmware)
+            self.assertIs(ident.spec, spec)
+            self.assertEqual((ident.model_name, ident.display_name), ("HDS2102S_LS", "HDS2102S"))
+        link, sim = self.make(SimScope(model="HDS2202S_LS", idn="HANMATEK,HO102S,SIM00005,V4.7.1"))
+        self.assertIsNone(link.identity.spec)                       # an HO102S that names another model gets nothing
+        self.refuses_everything(link, sim, [b"*IDN?", b":MODel?"])
+
     def test_every_model_of_the_family_in_every_firmware_state(self):
         """One program on every model of the HDS200 / HDS300 family: each one is let in, as each firmware."""
         for name, spec in models.MODELS.items():
