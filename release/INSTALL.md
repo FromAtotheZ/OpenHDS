@@ -27,10 +27,13 @@ own file for that model, and it should work on all of them.
 | HDS2202S | HDS2202S_V2 (V2.5.1) | **tested** |
 | HDS3202S | HDS3202S_V2 (V2.5.1) | should work: the same file as the HDS2202S's but for the name |
 | HDS2202 | HDS2202_V2 (V2.5.1) | should work: the same file as the HDS2202S's but for the name. It has no generator, so the generator features do nothing |
-| HDS2102S, HDS2102, HDS310S | HDS2102S_V4, HDS2102_V4, HDS310S_V4 (V4.7.1) | should work; not tried on one yet |
+| HDS2102S | HDS2102S_V4 (V4.7.1) | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/21)) |
+| Hanmatek HO102S (an HDS2102S inside) | HDS2102S_V4 (V4.7.1): the HDS2102S's file | **works**: installed by its owner, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/24)) |
+| HDS2102, HDS310S | HDS2102_V4, HDS310S_V4 (V4.7.1) | should work: the same file as the HDS2102S's but for the name |
 | HDS242S | HDS242S_V8 (V8.8.2) | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)) |
 | HDS242 | HDS242_V8 (V8.8.2) | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/13)) |
-| HDS272, HDS307S | HDS272_V8, HDS307S_V8 (V8.8.2) | should work: the same file as the HDS242S's but for the name |
+| HDS272 | HDS272_V8 (V8.8.2) | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/22)) |
+| HDS307S | HDS307S_V8 (V8.8.2) | should work: the same file as the HDS242S's but for the name |
 | HDS272S, **only if its About page shows V8.x** | HDS272_V8 (V8.8.2): the HDS272's file | should work: the same file as the HDS272's but for the name (see below) |
 | Hanmatek HO52, **only if its About page shows V8.x** | HDS242_V8 (V8.8.2): the HDS242's file | **works**: installed by its owner, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/discussions/18); see below) |
 

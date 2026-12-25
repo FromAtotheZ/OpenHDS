@@ -194,6 +194,7 @@ def t_sha256_from_the_command_line():
 
 REPORT = "https://github.com/FromAtotheZ/OpenHDS/issues/2"
 REPORT_242 = "https://github.com/FromAtotheZ/OpenHDS/issues/13"
+REPORT_2102, REPORT_272 = (f"https://github.com/FromAtotheZ/OpenHDS/issues/{n}" for n in (21, 22))
 
 
 def t_status_of_a_model():
@@ -206,8 +207,11 @@ def t_status_of_a_model():
     assert mr.tier("HDS242S_1", "V8.8.2") == mr.REPORTED_TEXT.format(REPORT)
     assert mr.tier("HDS2202SE_LS", "V2.5.1") == same("HDS2202S")
     assert mr.tier("HDS242_1", "V8.8.2") == mr.REPORTED_TEXT.format(REPORT_242)
-    assert mr.tier("HDS272_1", "V8.8.2") == same("HDS242S")
-    assert mr.tier("HDS2102S_LS", "V4.7.1") == mr.UNTRIED_TEXT
+    assert mr.tier("HDS272_1", "V8.8.2") == mr.REPORTED_TEXT.format(REPORT_272)
+    assert mr.tier("HDS2102S_LS", "V4.7.1") == mr.REPORTED_TEXT.format(REPORT_2102)
+    assert mr.tier("HDS2102_LS", "V4.7.1") == same("HDS2102S")
+    assert mr.tier("HDS272SE_1", "V8.8.2") == same("HDS242S")
+    assert mr.tier("HDS2102S_LS", "V4.9.0") == mr.UNTRIED_TEXT
     for model, version in (("HDS2202S_LS", "V2.5.2"), ("HDS2202S_LS", "V2.6"), ("HDS242S_1", "V8.9.0"),
                            ("HDS242_1", "V8.9.0"), ("HDS2202SE_LS", "V2.5.2"), ("HDS272_1", "V8.8.20")):
         assert mr.tier(model, version) == mr.UNTRIED_TEXT, f"{model} {version}: {mr.tier(model, version)}"
@@ -265,20 +269,20 @@ def t_status_column_of_models_md():
     OWON file than the one tried is untried."""
     rows = models_table(FILES)
     status = dict(rows)
-    assert [m for m, _ in rows] == ["HDS2202S", "HDS242", "HDS242S", "HO52 (V8 only)", "HDS2102S", "HDS272", "HDS272S (V8 only)",
+    assert [m for m, _ in rows] == ["HDS2202S", "HDS2102S", "HDS242", "HDS242S", "HDS272", "HO52 (V8 only)", "HDS272S (V8 only)",
                                     "HDS307S", "HDS3202S"], rows
     assert status["HO52 (V8 only)"].startswith("works: ") and "/discussions/18" in status["HO52 (V8 only)"], status["HO52 (V8 only)"]
     assert status["HDS2202S"] == mr.TESTED_TEXT and status["HDS242S"] == mr.REPORTED_TEXT.format(REPORT), rows
     assert status["HDS272S (V8 only)"] == (mr.SAME_FILE_TEXT.format("HDS272") +
                                            " (only for a scope that already shows V8.x)"), status["HDS272S (V8 only)"]
     assert status["HDS242"] == mr.REPORTED_TEXT.format(REPORT_242), status["HDS242"]
-    for m in ("HDS272", "HDS307S"):
-        assert status[m] == mr.SAME_FILE_TEXT.format("HDS242S"), (m, status[m])
+    assert status["HDS272"] == mr.REPORTED_TEXT.format(REPORT_272) and status["HDS2102S"] == mr.REPORTED_TEXT.format(REPORT_2102), status
+    assert status["HDS307S"] == mr.SAME_FILE_TEXT.format("HDS242S"), status["HDS307S"]
     status = dict(models_table(FILES, REPORTED={"HDS272_1": ("V8.8.2", "https://example.invalid/272")}))
     assert status["HDS272"].startswith("works") and "example.invalid" in status["HDS272"], status
     assert not status["HDS272S (V8 only)"].startswith(("works", "tested")), status["HDS272S (V8 only)"]
     assert "example.invalid" not in status["HDS272S (V8 only)"], status["HDS272S (V8 only)"]
-    newer = [(m, "V8.9.0" if v.startswith("V8.") else "V2.5.2" if v == "V2.5.1" else v) for m, v in FILES]
+    newer = [(m, "V8.9.0" if v.startswith("V8.") else "V2.5.2" if v == "V2.5.1" else "V4.7.2") for m, v in FILES]
     rows = models_table(newer)
     assert all(s.startswith(mr.UNTRIED_TEXT) or s.startswith(mr.SAME_FILE_TEXT.format("HDS272")) or
                s.startswith(mr.SAME_FILE_TEXT.format("HDS242")) for _, s in rows), rows

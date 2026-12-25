@@ -219,10 +219,13 @@ OWON's own file for that model, and it should work on all of them.
 |---|---|---|
 | HDS2202S | V2.5.1 | **tested**: developed and used on one of these |
 | HDS3202S, HDS2202 | V2.5.1 | should work: the same file as the HDS2202S's but for the name |
-| HDS2102S, HDS2102, HDS310S | V4.7.1 | should work; not tried on one yet |
+| HDS2102S | V4.7.1 | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/21)) |
+| Hanmatek HO102S (an HDS2102S inside) | V4.7.1 (the HDS2102S's file) | **works**: installed by its owner, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/24)) |
+| HDS2102, HDS310S | V4.7.1 | should work: the same file as the HDS2102S's but for the name |
 | HDS242S | V8.8.2 | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/2)) |
 | HDS242 | V8.8.2 | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/13)) |
-| HDS272, HDS307S | V8.8.2 | should work: the same file as the HDS242S's but for the name |
+| HDS272 | V8.8.2 | **works**: installed by a user, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/issues/22)) |
+| HDS307S | V8.8.2 | should work: the same file as the HDS242S's but for the name |
 | HDS272S, only one that already runs V8.x | V8.8.2 (made from the HDS272's file) | should work: the same file as the HDS272's but for the name |
 | Hanmatek HO52, only one that already runs V8.x | V8.8.2 (made from the HDS242's file) | **works**: installed by its owner, who reported back ([report](https://github.com/FromAtotheZ/OpenHDS/discussions/18)) |
 

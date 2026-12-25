@@ -51,7 +51,9 @@ TESTED = {"HDS2202S_LS": "V2.5.1"}                               # installed and
 # models a user installed OpenHDS on and reported working: model -> (OWON's version, the report)
 REPORTED = {"HDS242S_1": ("V8.8.2", "https://github.com/FromAtotheZ/OpenHDS/issues/2"),
             "HDS242_1": ("V8.8.2", "https://github.com/FromAtotheZ/OpenHDS/issues/13"),
-            "HDS252_1": ("V8.8.2", "https://github.com/FromAtotheZ/OpenHDS/discussions/18")}
+            "HDS252_1": ("V8.8.2", "https://github.com/FromAtotheZ/OpenHDS/discussions/18"),
+            "HDS2102S_LS": ("V4.7.1", "https://github.com/FromAtotheZ/OpenHDS/issues/21"),
+            "HDS272_1": ("V8.8.2", "https://github.com/FromAtotheZ/OpenHDS/issues/22")}
 # what OWON's download page calls each model's current file (en.owon.com.cn/download.html, Exact Search: category,
 # series, model; the version box holds "V" and the wanted major version, e.g. V8; tab "Latest Firmware")
 DISPLAY = {"HDS2202S_LS": "HDS2202S", "HDS2202SE_LS": "HDS3202S", "HDS2202_LS": "HDS2202", "HDS2102S_LS": "HDS2102S",

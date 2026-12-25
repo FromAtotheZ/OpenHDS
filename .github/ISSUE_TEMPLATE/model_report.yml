@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you. OpenHDS should work on every model in the list. So far it has been tried on the HDS2202S and, by a user, on the HDS242S, so every report from another model helps.
+        Thank you. OpenHDS should work on every model in the list. So far it has been tried on the HDS2202S and, by users, on the HDS2102S, HDS242, HDS242S, HDS272 and the Hanmatek HO52 and HO102S, so every report from another model helps.
 
         **Please do not attach or paste:**
         - OWON's firmware files (`Scope.upp`, patched or not) or anything unpacked from them
