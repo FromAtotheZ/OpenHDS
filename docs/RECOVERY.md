@@ -74,7 +74,7 @@ python tools/mcu_backup.py jlink                 (or: stlink, cmsis-dap)
 reads all of it (`summary.txt` says what the chip reports). Until 2026-12-12 it read 512 KB whatever the chip had: a
 `flash.bin` of 524,288 bytes from a scope with 1 MB is **not whole** (its calibration and part of its program are in
 the second half) and cannot restore that scope. If you took a backup before that date, run the script again and
-check the size it reports. Scopes known to have 512 KB: those on V2.5.1, V4.7.1 and V8.8.2.
+check the size it reports. Scopes known to have 512 KB: those on V2.5.1, V4.7.1, V4.9.0 and V8.8.2.
 
 The script reads the flash twice, checks that both reads are the same and not blank, and ends with
 **BACKUP OK** and the folder it wrote to (`backups/mcu_<date>_<time>/flash.bin`; git ignores `backups/`). It

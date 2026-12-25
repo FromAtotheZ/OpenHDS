@@ -444,7 +444,7 @@ def sec_strips(a):
         m.scpi(":DECode X 1")
         m.wait_ms(1500)
         T = m.t
-        site = T8.PIXEL_SITE if T.name == "A08" else 0x08033774
+        site = T8.PIXEL_SITE if T.name == T8.PROGRAM else 0x08033774
         count = [0]
         h = m.uc.hook_add(UC_HOOK_CODE, lambda uc, x, sz, _: count.__setitem__(0, count[0] + 1), begin=site, end=site)
         m.uc.ctl_flush_tb()               # (blocks translated before the hook was there do not call it)
@@ -466,7 +466,8 @@ def sec_probe(a):
     say("probe: the Ratio row of the CH list against the stock program's own answer (`:CH1:PROBe?`)")
     for path, label in ((a.p5, "patched A05"), (a.p8, "patched A08")):
         m = mk(path)
-        m.key(6)
+        m.wr(addr(m, 0x20001E4D), bytes([2]))
+        m.key(6, settle_ms=300)
         m.wait_ms(300)
         before = rows(m, "CH")
         ratio = next(i for i, l in enumerate(before) if l.split("|")[1] == "Probe ratio")
@@ -483,7 +484,7 @@ def sec_probe(a):
         if bad:
             fail(f"probe: {label}: the row and the stock reply disagree: {bad}")
         n = len({i for _, _, i in seen})
-        if n != (6 if m.t.name == "A08" else 5):
+        if n != (T8.PROBE_V_RATIOS if m.t.name == T8.PROGRAM else 5):
             fail(f"probe: {label}: {n} ratios reached")
         # the unit row: A, then the current ratios
         say(f"    (rows: {[l.split('|')[1] for l in before]})")
@@ -660,7 +661,7 @@ def sec_keep(a):
     say("keep: the first start after an install (the bootloader's mark in the parameter page)")
     build = os.path.dirname(os.path.dirname(os.path.abspath(a.p8)))
     r8 = T8.FW_ROUTINES
-    names8 = {0x08040400: "load", 0x08038CEC: "RESET", r8[0x0801C860] if 0x0801C860 in r8 else T8.FW_FLASH[0x0801C860]: "spi1",
+    names8 = {T8.KEEP_STOCK[1][0]: "load", T8.KEEP_STOCK[5][0]: "RESET", r8[0x0801C860] if 0x0801C860 in r8 else T8.FW_FLASH[0x0801C860]: "spi1",
               T8.FW_FLASH[0x0802FEA4]: "crc", T8.FW_FLASH[0x0804075C]: "save"}
     # the drive of a scope that has run the patched A08: settings changed, saved as the power key does
     m = mk(a.p8)
@@ -693,15 +694,16 @@ def sec_keep(a):
         fail("keep: an ordinary start did not keep the settings")
     c, seq = start(a.p8, disk8, True, names8k, hold=(8,))
     say(f"  ... with Back held as well: start-up calls {seq}; state block {c.rd32(c.t.PATCH_STATE):#010x} (safe mode keeps the settings like any start)")
-    # a settings file written by the other program (the patched A05: 0x868 bytes, other offsets)
-    m5 = mk(a.p5)
-    m5.scpi(":HORizontal:SCALe 200us")
-    m5.irq(0x08047480)
-    x, seq = start(a.p8, bytes(m5.disk), True, names8k)
-    say(f"  patched A08, install mark, a drive whose table.bin patched A05 saved: start-up calls {seq}; time base {x.scpi(':HORizontal:SCALe?').strip()} "
-        f"(the stock load refuses the file: the stock reset, as after installing OWON's own V4.10.0 over V4.7.1)")
-    if "RESET" not in seq or "keepset" in seq:
-        fail("keep: a settings file of the other program was not refused by the stock load")
+    # a settings file written by the other program (only refused when SETTINGS_N differs, as on a08)
+    if T8.SETTINGS_N != 0x868:
+        m5 = mk(a.p5)
+        m5.scpi(":HORizontal:SCALe 200us")
+        m5.irq(0x08047480)
+        x, seq = start(a.p8, bytes(m5.disk), True, names8k)
+        say(f"  patched {T8.PROGRAM}, install mark, a drive whose table.bin patched A05 saved: start-up calls {seq}; time base {x.scpi(':HORizontal:SCALe?').strip()} "
+            f"(the stock load refuses the file: the stock reset, as after installing OWON's own {T8.VERSION} over V4.7.1)")
+        if "RESET" not in seq or "keepset" in seq:
+            fail("keep: a settings file of the other program was not refused by the stock load")
 
 
 def sec_decode(a):
@@ -815,16 +817,22 @@ SECTIONS = {"boot": sec_boot, "safe": sec_safe, "walk": sec_walk, "stockmenus": 
 
 
 def main():
-    global OUT, CACHE
+    global OUT, CACHE, T8, VERSION
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sections", nargs="*", help="which sections (default: all): " + " ".join(SECTIONS))
-    ap.add_argument("--p8", default=os.path.join(ROOT, "fw", "build_a08", "usb", "Scope.upp"))
+    ap.add_argument("--target", default="a08", choices=("a07", "a08"), help="512 KB target to verify (default a08)")
+    ap.add_argument("--p8", default=None)
     ap.add_argument("--p5", default=os.path.join(ROOT, "fw", "build_targets_check", "usb", "Scope.upp"))
-    ap.add_argument("--s8", default=os.path.join(ROOT, "owon_firmwares", "Scope.upp"))
-    ap.add_argument("--out", default=os.path.join(ROOT, "analysis", "emu_a08", "patched"))
+    ap.add_argument("--s8", default=None)
+    ap.add_argument("--out", default=None)
     ap.add_argument("--steps", type=int, default=150, help="keys per fuzz run")
     ap.add_argument("--no-cache", action="store_true", help="boot every machine from the reset vector")
     a = ap.parse_args()
+    T8 = targets.load(a.target)
+    VERSION = T8.VERSION
+    a.p8 = a.p8 or os.path.join(ROOT, "fw", f"build_{a.target}", "usb", "Scope.upp")
+    a.s8 = a.s8 or (os.path.join(ROOT, "fw", f"build_{a.target}", "stock", "Scope.upp") if T8.STOCK_UPP is None else os.path.join(ROOT, "owon_firmwares", "Scope.upp"))
+    a.out = a.out or os.path.join(ROOT, "analysis", f"emu_{a.target}", "patched")
     CACHE = not a.no_cache
     OUT = a.out
     os.makedirs(OUT, exist_ok=True)

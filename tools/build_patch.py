@@ -199,6 +199,7 @@ def bl(src, dst, link=True):
 # as on a08), and the packet log gives up 38 entries (12 bytes each) so that the whole of it fits with room to spare
 # (analysis/firmware_compare/c11_table.md "RAM", c11_port.md). The 8 bytes above the stack stay unused.
 TARGET_OPTIONS = {
+    "a07": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "90u"},
     "a08": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "92u"},
     "c06": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "92u"},
     "c11": {"FW_STATE_RAM2": "1", "FW_PLOG_MAX": "90u"},

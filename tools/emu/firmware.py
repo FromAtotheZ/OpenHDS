@@ -166,7 +166,37 @@ A05 = Target(
     SYMBOLS=True,                               # analysis/functions.tsv names this program's functions
     # where our patch puts its code (fw/link.ld), for the fault report
     PATCH_REGIONS=((0x0804A498, 0x0804D7A0), (0x0804E404, 0x08050B60), (0x080627D0, 0x08063FA8),
-                   (0x08064EF4, 0x0806EB34)))
+                   (0x08064EF4, 0x0806EB34)),
+    FACTORY_LEN=0x674, VERSION_TEXT="V2.5.1", MODEL_NAMES=("HDS2202S_LS", "HDS2202S"),
+    BOOT_VECTORS=(0x2000FA68, 0x08000145))
+# HDS2102S_LS V4.9.0 (external/a07_extracted/mcu_app.bin, from a verified MCU dump; between A05 and A08).
+# 512 KB / 64 KB board (OLD_BOARD); every address paired from A05 and verified against the V4.9.0 image.
+# PATCH_STATE: S at RAM2 0x20000D6C's first 8-byte boundary (0x20000D70; build_patch.py TARGET_OPTIONS a07).
+A07 = Target(
+    "A07", "HDS2102S_LS V4.9.0",
+    APP_LEN=458836,
+    MAIN=0x0803D414, MAIN_LOOP=0x0803D45A, MAIN_LOOP_CODE=bytes.fromhex("fbf7e1ff"),     # `bl 0x08039420` (watchdog kick)
+    SYSTICK=0x0801FEE2,
+    DELAY_MS=0x08030424, DELAY_COUNTER=0x20000080, FW_MS=0x200003A8,
+    FB=0x20002C32,
+    FLUSH=0x0803CBD8, FLUSH_SHA256="995208e7b79bc45b5628764b0fdd0d3c10e4cc935901745926ff7cdce4b8cd4e",
+    FPGA_WRITE=0x080154D6, FLUSH_REG_BYTE=0x08047F59,
+    STACK_LO=0x2000FA48, STACK_TOP=0x2000FE48,
+    SETTINGS=0x20001CC0, USB_MODE_OFF=0x165,
+    DISK_READ=0x08041AB8, DISK_WRITE=0x08041B08, DISK_ERASE4K=0x08041CE0,
+    DISK_JEDEC=0x08041C90, DISK_WAIT=0x08041D58, DISK_WREN=0x08041D8C,
+    CFG_FLASH_READ=0x08041A14,
+    USB_CLASS_DATA=0x08030138, USB_EP_SEND=0x0804386C, USB_RX_BUF=0x2000E8E1, USB_DEV=0x20000014,
+    USB_TX_BUSY=0x20000620, USB_RX_COUNT_OFF=0x5C + 0x14,
+    SCPI_QUEUE=0x20000834, SCPI_SLOTS=10, SCPI_SLOT_SIZE=44, SCPI_READY_OFF=0x28,
+    USB_HOST_CHECK=0x08040180,
+    KEY_RAW=0x200000C8, KEY_LATCH=0x2000050E, KEY_REMOTE=0x20000504, MENU_TIMER=0x20000398, STOPPED=0x20000158,
+    PATCH_SITE_TASK=0x0803D4A6, PATCH_SITE_TASK_STOCK=bytes.fromhex("d8f72dfd"),         # `bl 0x08015F04`
+    DECODE_NODE_NAME=0x0801E09C, PATCH_STATE=0x20000D70,     # RAM2 0x20000D6C, S at its first 8-byte boundary
+    SYMBOLS=False,
+    PATCH_REGIONS=((0x0804A528, 0x0804D830), (0x0804E494, 0x08050BF0), (0x08062860, 0x08064038), (0x08064F84, 0x0806EBC4)),
+    FACTORY_LEN=0x674, VERSION_TEXT="V4.9.0", MODEL_NAMES=("HDS2102S_LS", "HDS2102S"),
+    BOOT_VECTORS=(0x2000FA68, 0x08000145))
 # HDS2102S_LS V4.10.0 (external/all_versions_unpacked/app_A08.bin, from owon_firmwares/Scope.upp). How each
 # value was verified is in analysis/emu_a08/README.md. Guesses: STACK_LO (the stack taken as 1024 bytes
 # again). PATCH_STATE: where a build of the patch for A08 keeps its state block (the start of RAM2, in the stock
@@ -327,7 +357,7 @@ def _older():
     return tuple(out)
 
 
-TARGETS = (A05, A08, C06, C11, O07) + _older()
+TARGETS = (A05, A07, A08, C06, C11, O07) + _older()
 
 KEY_NAMES = {1: "F1", 2: "F2", 3: "F3", 4: "F4", 5: "Mode", 6: "CH", 7: "Hori", 8: "Back", 9: "System",
              10: "Save", 11: "Up", 12: "Down", 13: "Left", 14: "Right", 15: "Measure", 16: "Auto",

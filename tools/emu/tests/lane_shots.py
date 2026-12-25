@@ -43,7 +43,9 @@ class Record:
 
 # FW_WIN_SPC, FW_TB_IDX, FW_WIN_START (fw/fw_api.h) per stock program: the a05 addresses, and for a package built for
 # a08 (tools/build_patch.py --target a08) what tools/targets/a08.py FW_RAM gives for them
-WINDOW = {"A05": (0x20001BE0, 0x20001D20, 0x20000140), "A08": (0x20001C98, 0x20001DD8, 0x20000138),
+WINDOW = {"A05": (0x20001BE0, 0x20001D20, 0x20000140),
+          "A07": (0x20001C40, 0x20001D80, 0x20000140),     # (tools/targets/a07.py FW_RAM)
+          "A08": (0x20001C98, 0x20001DD8, 0x20000138),
           "C11": (0x20001D38, 0x20001E78, 0x20000138),     # (tools/targets/c11.py FW_RAM, 2026-12-14)
           "O07": (0x20001D24, 0x20001E38, 0x20000138),     # (tools/targets/o07.py FW_RAM, 2026-12-20)
           "C06": (0x20001CE0, 0x20001E20, 0x20000128)}     # (tools/targets/c06.py FW_RAM, 2026-12-14)

@@ -98,6 +98,8 @@ TREE_LITERALS = ("LIT_DISPATCH", "LIT_LOOKUP", "LIT_BUILDER", "LIT_ADD_NODES", "
 PROGRAM = {
     "a05": {"loop": (0x0803D4DE, 0x0803D53A), "stack": (0x2000F9E8, 0x2000FDE8), "checksum": 0x0802FEA4,
             "marks": [(0x0803D4B6, "FUN_0803F250 returned"), (0x0803D4D8, "init calls done")]},
+    "a07": {"loop": (0x0803D45A, 0x0803D4B6), "stack": (0x2000FA48, 0x2000FE48), "checksum": 0x0802FDF8,
+            "marks": [(0x0803D432, "FUN_0803F1CC returned"), (0x0803D454, "init calls done")]},
     "a08": {"loop": (0x0803D6CE, 0x0803D72A), "stack": (0x2000FAD0, 0x2000FED0), "checksum": 0x080300FC,
             "marks": [(0x0803D6A6, "FUN_0803F4C0 returned"), (0x0803D6C8, "init calls done")]},
     "o07": {"loop": (0x08038AC2, 0x08038B1E), "stack": (0x2000FB48, 0x2000FF48), "checksum": 0x0802C6C8,

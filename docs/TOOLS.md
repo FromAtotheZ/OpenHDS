@@ -11,8 +11,9 @@ the first lines, for its options. Run them from the project folder.
 | Tool | What it does | Needs |
 |---|---|---|
 | `tools/setup_stock.py` | Checks OWON's update file and unpacks it into `extracted/` | OWON's `Scope.upp` |
+| `tools/extract_dump.py` | Slices `mcu_app.bin`, unpacks `sram_init.bin` and builds an app-only `header.bin` from a read-only MCU flash backup (for targets with no OWON `.upp`, such as `a07` or `c11`) | `flash.bin` backup |
 | `tools/build_patch.py` | Compiles `fw/`, applies the patch to the stock image, writes `fw/build/usb/Scope.upp`. Options `--target NAME` (the stock image's table, default `a05`), `--out DIR`, `--build-id N`, `--trace` | stock file, Arm toolchain |
-| `tools/targets/` | One table per stock image (`a05.py`: OWON's V2.5.1; `a08.py`: OWON's HDS2102S_LS V4.10.0; `c06.py` and `c11.py`: the newer 1 MB board; `o15.py` to `o61.py`: the old program generation; see below): every address, expected byte pattern, checksum, flash / RAM region and input file the build and the SCPI rework (`experiments/ram/scpi_table`) use, and what the sources' stock addresses and numbers are in that image | - |
+| `tools/targets/` | One table per stock image (`a05.py`: OWON's V2.5.1; `a07.py`: OWON's HDS2102S_LS V4.9.0 from a flash backup; `a08.py`: OWON's HDS2102S_LS V4.10.0; `c06.py` and `c11.py`: the newer 1 MB board; `o15.py` to `o61.py`: the old program generation; see below): every address, expected byte pattern, checksum, flash / RAM region and input file the build and the SCPI rework (`experiments/ram/scpi_table`) use, and what the sources' stock addresses and numbers are in that image | - |
 | `tools/target_check.py` | Checks a build against its target's table: no stock address in `fw/` written past `fw/fw_port.h`, every address constant in the objects a value of the table, every patched site and call as planned. `build_patch.py` runs it; by hand: `--target a08` | a build |
 | `tools/stack_check.py` | Deepest stack use of the patch's call chains (limit 520 bytes). `--target NAME` for another stock image | a build |
 | `tools/check_package.py` | Checks the finished image and package independently of the build script; also that the patch's own code holds no way to write the flash (no flash controller register, no unlock key, no stock erase or program routine but keepset's parameter page save) and no system reset | a build |
@@ -52,7 +53,7 @@ the first lines, for its options. Run them from the project folder.
 
 Needs the stock file, `unicorn` and `pillow`. See [tools/emu/README.md](../tools/emu/README.md).
 
-### Building for another stock program (`--target a08`)
+### Building for another stock program (`--target a07`, `--target a08`)
 
 The sources in `fw/` name every address, string number, popup number and label region of OWON's program as the
 program the patch was written on has them ("a05" = V2.5.1 = V4.7.1 = V8.8.2), in the forms of `fw/fw_port.h`
@@ -61,9 +62,37 @@ program the patch was written on has them ("a05" = V2.5.1 = V4.7.1 = V8.8.2), in
 program. For a05 every value is the number in the sources, and the package is the same, byte for byte.
 
 ```
+python tools/build_patch.py --target a07 --out fw/build_a07 --build-id N    # needs V4.9.0 extracted from a flash backup into external/a07_extracted/
+python tools/emu/tests/a08_patched.py --target a07                          # the a07 build in the emulator, against stock V4.9.0 and the a05 build
 python tools/build_patch.py --target a08 --out fw/build_a08 --build-id N    # needs OWON's V4.10.0 file unpacked into external/a08_extracted/
 python tools/emu/tests/a08_patched.py                                       # the a08 build in the emulator, against stock V4.10.0 and the a05 build
 ```
+
+`a07` is OWON's HDS2102S_LS V4.9.0 (512 KB board; installed and verified on a real HDS2102S). Because OWON does not
+publish a V4.9.0 update file, the three build inputs in `external/a07_extracted/` (`mcu_app.bin`, `sram_init.bin` and
+`header.bin`) are extracted locally from a read-only MCU flash backup of the scope:
+
+1. Take a full, read-only SWD flash backup (`flash.bin`), read twice and compared ([RECOVERY.md](RECOVERY.md) part 4:
+   `python tools/mcu_backup.py`, or a read-only `pyocd -t cortex_m -M attach` read over header `CO4`).
+2. Extract the build inputs from `flash.bin`:
+   ```
+   python tools/extract_dump.py path/to/flash.bin
+   ```
+   The script auto-detects the application start and length directly from the dump's Cortex-M vector table and Keil
+   scatter region table (checking that the rest of the slot is blank `0xFF` and leaving out the bootloader and the
+   unit's settings, calibration and serial pages), unpacks `sram_init.bin` with `tools/keil_rwdata.py`, and finds the
+   factory block in the tail pages to construct an app-only `UpgradePack` `header.bin` from its version and model
+   strings. Known targets (such as `a07` or `c11`) are matched automatically (or enforced with `--target NAME`); for a
+   newer or unmapped version, pass `--out DIR` to extract without a target table.
+3. Build the packages:
+   ```
+   python tools/build_patch.py --target a07
+   ```
+   This writes the application-only OpenHDS update `fw/build_a07/usb/Scope.upp` and also packs the unmodified stock
+   application as `fw/build_a07/stock/Scope.upp` (the way back over USB).
+
+Keep `flash.bin` and `external/a07_extracted/` private and never commit or share them (`.gitignore` excludes
+`backups/` and `external/`): the backup holds OWON's firmware and the scope's serial number and calibration.
 
 a08 is OWON's HDS2102S_LS V4.10.0. **Its build has run in the emulator only and has never been on a scope; it is
 not part of a release.** What it is, what was checked, the risks and a checklist for a first test:

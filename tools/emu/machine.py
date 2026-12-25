@@ -156,6 +156,8 @@ class Machine:
             flash, made_up_info = F.made_up_flash(B, T)
         elif os.path.exists(B.FLASH_BACKUP):
             flash[:] = F.read_file(B.FLASH_BACKUP)[:B.FLASH_SIZE]
+        elif getattr(T, "FACTORY_LEN", None):
+            flash, made_up_info = F.made_up_flash(B, T)
         else:
             self.note(f"no flash backup at {B.FLASH_BACKUP}: the factory block (model, calibration) is erased")
         flash[B.BASE - F.FLASH_LO:B.BASE - F.FLASH_LO + len(self.image.data)] = self.image.data
@@ -179,7 +181,7 @@ class Machine:
         uc.mem_map(F.INFO_LO, F.INFO_SIZE, UC_PROT_READ | UC_PROT_WRITE)
         uc.mem_write(F.INFO_LO, b"\xff" * F.INFO_SIZE)
         for path, addr in ((B.DEVICE_INFO, 0x1FFFF7E0), (B.OPTION_BYTES, 0x1FFFF800)):
-            if path is None:
+            if path is None or (not os.path.exists(path) and addr in made_up_info):
                 data = made_up_info[addr]
             elif os.path.exists(path):
                 data = F.read_file(path)[:0x20]

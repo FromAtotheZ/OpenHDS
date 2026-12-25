@@ -25,6 +25,7 @@ ARGS = [a for a in sys.argv[1:] if a != "--target" and (sys.argv.index(a) == 0 o
 # highest object the stock code names to the SP.
 STOCK_STACK = {
     "a05": (0x400, "read: the highest .bss object ends at 0x2000F9E8, 0x400 below the SP 0x2000FDE8 (analysis/memory_reclaim.md 2)"),
+    "a07": (0x400, "read: highest .bss object ends at 0x2000FA48 (a05 + 0x60), 0x400 below SP 0x2000FE48; Auto reaches 972 B in emu"),
     "a08": (0x400, "taken as a05's (SP 0x2000FED0; not derived: analysis/emu_a08/README.md STACK_LO)"),
     "c06": (0x400, "read: microlib start-up, no heap; the highest object the code names, a 16-byte sprintf buffer at "
                    "0x20017BB8 (V6 0x08049D5A), ends 0x400 below the SP 0x20017FC8; the Auto key reaches 972 bytes of it "
