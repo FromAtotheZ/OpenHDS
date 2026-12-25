@@ -76,8 +76,12 @@ _ALL = (
     Model("HDS252_1", "HO52", "V8.8.2", TIMEBASES_5NS, False),
 )
 MODELS = MappingProxyType({m.name: m for m in _ALL})          # by internal name
-BY_DISPLAY = MappingProxyType({m.display: m for m in _ALL})   # by the name on the case
-assert len(MODELS) == len(BY_DISPLAY) == len(_ALL), "a model name twice"
+# other names on the case (field 2 of `*IDN?`) for a model above: the same board, the same internal name. The
+# Hanmatek HO102S answers `HANMATEK,HO102S,<serial>,V4.7.1` to *IDN? and `HDS2102S_LS` to :MODel?
+REBADGED = MappingProxyType({"HO102S": MODELS["HDS2102S_LS"]})
+assert len(MODELS) == len({m.display for m in _ALL}) == len(_ALL), "a model name twice"
+assert not set(REBADGED) & {m.display for m in _ALL}, "a rebadged name is also a model's own name"
+BY_DISPLAY = MappingProxyType({**{m.display: m for m in _ALL}, **REBADGED})   # by the name on the case
 DEFAULT = MODELS["HDS2202S_LS"]                               # the model the project was made on
 
 _VERSION = re.compile(r"V(\d+)(?:\.\d+)*")
